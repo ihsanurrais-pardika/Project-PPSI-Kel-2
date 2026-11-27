@@ -43,9 +43,9 @@ def set_params(p: GAParams, store=None, actor: Optional[str] = None) -> GAParams
 def load_inputs(source: str, department: Optional[str], store):
     """Return all domain inputs and the feasible schedule used as the GA draft."""
     if source == "demo":
-        from run_solver import generate_fti_dataset
+        from scripts.run_solver import generate_fti_dataset
         from app.engine.scheduler import CPSATSchedulerService
-        from app.engine.domain_models import SolverConfig
+        from app.models.domain import SolverConfig
 
         courses, rooms, slots, lecturers, groups = generate_fti_dataset()
         draft = CPSATSchedulerService(config=SolverConfig(max_time_in_seconds=20.0)).solve(

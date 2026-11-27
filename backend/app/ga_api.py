@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import ga_service
-from app.db_store import mysql_store
+from app.db.mysql_store import mysql_store
 from app.engine.params import GAParams
 
 router = APIRouter(prefix="/api/ga", tags=["Genetic Algorithm"])
