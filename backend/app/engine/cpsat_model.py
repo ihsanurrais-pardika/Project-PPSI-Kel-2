@@ -100,6 +100,8 @@ class CPSATSchedulerModel:
             return False
         if room.room_type != "Umum" and course.room_type != room.room_type:
             return False
+        if course.requires_accessibility and room.floor != 1 and "Akses Datar" not in room.features:
+            return False
         return True
 
     def is_lecturer_available(self, course: CourseClass, start_slot: TimeSlot) -> bool:

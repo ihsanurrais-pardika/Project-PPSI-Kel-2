@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
 from app.engine.cpsat_model import CPSATSchedulerModel
-from app.engine.ga.params import GAParams
+from app.engine.params import GAParams
 
 Gene = Tuple[int, str]  # (start_slot_index, room_id)
 HARD_WEIGHT = 10_000
@@ -167,6 +167,9 @@ class GAProblem:
 
         for i, (s, _r) in enumerate(genes):
             c = self.courses[i]
+            preferred_days = {day.strip().casefold() for day in c.preferred_days}
+            if preferred_days and self.slots_by_index[s].day.casefold() not in preferred_days:
+                pref += 1
             for t in range(c.duration):
                 sl = self.slots_by_index[s + t]
                 for l in c.lecturer_ids:
@@ -240,6 +243,8 @@ class GAProblem:
         should_stop: Optional[Callable[[], bool]] = None,
     ) -> GAResult:
         p = self.p
+        if len(draft) != len(self.courses):
+            raise ValueError("Jumlah gen pada kromosom draf harus sama dengan jumlah kelas.")
         seed = p.seed if p.seed is not None else random.SystemRandom().randrange(2**31)
         rng = random.Random(seed)
         t0 = time.time()
@@ -283,6 +288,8 @@ class GAProblem:
                 break
 
         if base.fitness <= best.fitness:  # jaminan tidak lebih buruk dari draf
+            best = base
+        if best.hard > 0 and base.hard == 0:
             best = base
 
         moved = sum(1 for a, b in zip(best.genes, draft) if a != b)
@@ -334,6 +341,7 @@ def apply_genes_to_result(problem: GAProblem, draft_result, genes: List[Gene]):
             it.end_time = occ[-1].time_label.split("-")[-1].strip()
         it.room_id, it.room_name = room.id, room.name
         it.room_capacity, it.room_type, it.floor = room.capacity, room.room_type, room.floor
+        it.db_ruang_id = int(room.id) if room.id.isdigit() else it.db_ruang_id
         it.building = getattr(room, "building", None) or it.building
 
     order = {"Senin": 1, "Selasa": 2, "Rabu": 3, "Kamis": 4, "Jumat": 5}
