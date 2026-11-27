@@ -9,7 +9,7 @@ backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
-from app.engine.domain_models import CourseClass, Lecturer, Room, StudentGroup, TimeSlot
+from app.models.domain import CourseClass, Lecturer, Room, StudentGroup, TimeSlot
 from app.engine.genetic import GAProblem
 from app.engine.params import GAParams
 from app.schemas.schedule_dto import (
