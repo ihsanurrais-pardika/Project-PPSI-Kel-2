@@ -1,10 +1,11 @@
-from typing import Optional
+from typing import Literal, Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import ga_service
 from app.db_store import mysql_store
-from app.engine.ga.params import GAParams
+from app.engine.params import GAParams
 
 router = APIRouter(prefix="/api/ga", tags=["Genetic Algorithm"])
 
@@ -14,83 +15,114 @@ def get_store():
 
 
 class OptimizeRequest(BaseModel):
-    params: Optional[GAParams] = None   # kosong = pakai parameter tersimpan
-    source: str = "db"                  # "db" atau "demo" (tanpa database)
+    params: Optional[GAParams] = None
+    source: Literal["db", "demo"] = "db"
     department: Optional[str] = None
-    actor_role: str = "admin"
     actor_email: Optional[str] = None
 
 
-def _need_admin(role: str):
-    if role != "admin":
-        raise HTTPException(403, "Hanya Admin yang dapat menjalankan atau mengubah optimasi.")
+def _need_admin(store, actor_email: Optional[str]) -> None:
+    if not hasattr(store, "is_admin_actor") or not store.is_admin_actor(actor_email):
+        raise HTTPException(403, "Hanya akun Admin/Superadmin aktif yang dapat mengakses optimasi.")
+
+
+def _get_run_or_log(run_id: int, store):
+    run = ga_service.get_run(run_id)
+    if run is not None:
+        return run, True
+    if hasattr(store, "get_ga_run_log"):
+        run = store.get_ga_run_log(run_id)
+        if run is not None:
+            return run, False
+    raise HTTPException(404, "Run tidak ditemukan.")
 
 
 @router.get("/params", response_model=GAParams)
-def read_params():
-    return ga_service.get_params()
+def read_params(store=Depends(get_store)):
+    return ga_service.get_params(store)
 
 
 @router.put("/params", response_model=GAParams)
-def write_params(p: GAParams, actor_role: str = "admin"):
-    _need_admin(actor_role)
-    return ga_service.set_params(p)
+def write_params(
+    p: GAParams,
+    actor_email: Optional[str] = None,
+    store=Depends(get_store),
+):
+    _need_admin(store, actor_email)
+    try:
+        return ga_service.set_params(p, store, actor_email)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/optimize", status_code=202)
 def optimize(req: OptimizeRequest, store=Depends(get_store)):
-    _need_admin(req.actor_role)
-    params = req.params or ga_service.get_params()
+    _need_admin(store, req.actor_email)
+    params = req.params or ga_service.get_params(store)
     if params.elite_count >= params.population_size:
         raise HTTPException(400, "elite_count harus lebih kecil dari population_size.")
     try:
-        return ga_service.start_run(params, req.source, req.department, store, req.actor_email or "admin")
-    except NotImplementedError as e:
-        raise HTTPException(501, str(e))
-    except ValueError as e:
-        raise HTTPException(400, str(e))
+        return ga_service.start_run(params, req.source, req.department, store, req.actor_email)
+    except NotImplementedError as exc:
+        raise HTTPException(501, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/runs")
-def runs():
-    return ga_service.list_runs()
+def runs(actor_email: Optional[str] = None, store=Depends(get_store)):
+    _need_admin(store, actor_email)
+    return ga_service.list_runs(store)
 
 
 @router.get("/runs/{run_id}")
-def run_status(run_id: int):
-    r = ga_service.get_run(run_id)
-    if not r:
-        raise HTTPException(404, "Run tidak ditemukan.")
-    return ga_service.public_view(r)
+def run_status(run_id: int, actor_email: Optional[str] = None, store=Depends(get_store)):
+    _need_admin(store, actor_email)
+    run, is_active = _get_run_or_log(run_id, store)
+    return ga_service.public_view(run) if is_active else run
 
 
 @router.get("/runs/{run_id}/report")
-def run_report(run_id: int):
-    r = ga_service.get_run(run_id)
-    if not r:
-        raise HTTPException(404, "Run tidak ditemukan.")
-    if r["status"] != "COMPLETED":
-        raise HTTPException(409, f"Run belum selesai (status {r['status']}).")
-    return {"run_id": run_id, "seed": r["seed"], "params": r["params"], **r["report"]}
+def run_report(run_id: int, actor_email: Optional[str] = None, store=Depends(get_store)):
+    _need_admin(store, actor_email)
+    run, is_active = _get_run_or_log(run_id, store)
+    if run["status"] not in ("COMPLETED", "CANCELLED"):
+        raise HTTPException(409, f"Run belum selesai (status {run['status']}).")
+    report = run["report"] if is_active else ga_service.persisted_report(run)
+    return {"run_id": run_id, "seed": run["seed"], "params": run["params"], **report}
 
 
 @router.post("/runs/{run_id}/cancel")
-def cancel(run_id: int):
-    r = ga_service.get_run(run_id)
-    if not r:
-        raise HTTPException(404, "Run tidak ditemukan.")
-    r["cancel"] = True
+def cancel(run_id: int, actor_email: Optional[str] = None, store=Depends(get_store)):
+    _need_admin(store, actor_email)
+    run, is_active = _get_run_or_log(run_id, store)
+    if not is_active or run["status"] != "RUNNING":
+        raise HTTPException(409, "Run tidak sedang berjalan pada server ini.")
+    run["cancel"] = True
     return {"ok": True}
 
 
 @router.post("/runs/{run_id}/apply")
-def apply_run(run_id: int, actor_role: str = "admin", store=Depends(get_store)):
-    _need_admin(actor_role)
-    r = ga_service.get_run(run_id)
-    if not r or r["status"] != "COMPLETED":
-        raise HTTPException(409, "Run belum selesai.")
-    if r["report"]["hard_violations_after"] > 0:
+def apply_run(run_id: int, actor_email: Optional[str] = None, store=Depends(get_store)):
+    _need_admin(store, actor_email)
+    run, is_active = _get_run_or_log(run_id, store)
+    if not is_active or run["status"] != "COMPLETED":
+        raise HTTPException(409, "Hasil run tidak tersedia untuk diterapkan.")
+    if run["source"] != "db":
+        raise HTTPException(400, "Run demo tidak dapat diterapkan ke jadwal database.")
+    if run["report"]["hard_violations_after"] > 0:
         raise HTTPException(400, "Hasil masih punya bentrok wajib.")
     if not hasattr(store, "save_ga_result"):
-        raise HTTPException(501, "MySQLDataStore belum punya save_ga_result(). Kirim db_store.py.")
-    return store.save_ga_result(r["result"], r["report"], r["params"], r["seed"])
+        raise HTTPException(501, "Penyimpanan hasil Genetic Algorithm belum tersedia.")
+    try:
+        result = store.save_ga_result(
+            run["result"],
+            run["report"],
+            run["params"],
+            run["seed"],
+            run["process_id"],
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    run["applied"] = True
+    return result

@@ -58,3 +58,37 @@ Atau dari dalam folder `backend`:
 cd backend
 python run_demo.py
 ```
+
+## 5. Genetic Algorithm (GA)
+
+GA mengoptimasi draf CP-SAT yang tersimpan di database, dengan hard constraint tetap dijaga saat repair. Parameter dan riwayat run (seed aktual, parameter, penalti sebelum/sesudah, serta status) dicatat ke `konfigurasi_algoritma` dan `proses_optimasi`.
+
+Sebelum pertama kali memakai endpoint GA, terapkan migrasi database dari root proyek:
+
+```powershell
+npx prisma migrate deploy
+```
+
+Endpoint yang tersedia:
+
+- `GET /api/ga/params` dan `PUT /api/ga/params?actor_email=...`
+- `POST /api/ga/optimize` — memulai optimasi secara asynchronous; `params` boleh dihilangkan untuk memakai konfigurasi tersimpan.
+- `GET /api/ga/runs?actor_email=...` dan `GET /api/ga/runs/{run_id}?actor_email=...`
+- `GET /api/ga/runs/{run_id}/report?actor_email=...` — melihat penalti sebelum/sesudah dan fitness per generasi.
+- `POST /api/ga/runs/{run_id}/apply?actor_email=...` — menyimpan hasil sebagai versi jadwal draf baru; tidak menerbitkan jadwal otomatis.
+
+Contoh body untuk memulai optimasi:
+
+```json
+{
+  "source": "db",
+  "actor_email": "admin@kampus.ac.id",
+  "params": {
+    "population_size": 40,
+    "generations": 80,
+    "seed": 2024
+  }
+}
+```
+
+Email pemicu harus terdaftar sebagai akun Admin/Superadmin aktif di database.

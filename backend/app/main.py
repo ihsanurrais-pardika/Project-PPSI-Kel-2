@@ -30,6 +30,7 @@ from app.schemas.schedule_dto import SolverResultOutput, DiagnosticsOutput, Room
 from app.engine.diagnostics import ScheduleDiagnostics
 from app.engine.manual_schedule import ScheduleConflictException
 from app.modul4_exports import build_offerings_excel, build_offerings_pdf
+from app.ga_api import router as ga_router
 
 app = FastAPI(
     title="SIPRAMA FTI UNAND - Unified API & CP-SAT Engine",
@@ -44,6 +45,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(ga_router)
 
 
 def get_store():

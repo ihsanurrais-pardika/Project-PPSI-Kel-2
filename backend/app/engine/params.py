@@ -1,5 +1,5 @@
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class GAParams(BaseModel):
@@ -22,3 +22,11 @@ class GAParams(BaseModel):
     max_daily_slots_lecturer: int = Field(4, ge=1)   # batas slot mengajar dosen/hari
     max_daily_slots_group: int = Field(5, ge=1)      # batas slot kuliah rombel/hari
     max_consecutive_slots: int = Field(3, ge=1)      # batas mengajar beruntun
+
+    @model_validator(mode="after")
+    def validate_population_settings(self) -> "GAParams":
+        if self.elite_count >= self.population_size:
+            raise ValueError("elite_count harus lebih kecil dari population_size.")
+        if self.tournament_size > self.population_size:
+            raise ValueError("tournament_size tidak boleh melebihi population_size.")
+        return self

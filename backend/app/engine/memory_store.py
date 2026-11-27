@@ -372,6 +372,8 @@ class InMemoryDataStore:
                     sks=c.sks,
                     room_type=r_type,
                     is_mandatory=c.is_mandatory,
+                    preferred_days=c.preferensi_hari,
+                    requires_accessibility=c.requires_accessibility,
                 )
             )
 
