@@ -26,6 +26,7 @@ from app.routes import (  # noqa: E402
     pertemuan,
     rooms,
     schedule,
+    settings,
     validation,
 )
 
@@ -52,6 +53,7 @@ app.include_router(rooms.router)
 app.include_router(schedule.router)
 app.include_router(validation.router)
 app.include_router(pertemuan.router)
+app.include_router(settings.router)
 
 
 if __name__ == "__main__":

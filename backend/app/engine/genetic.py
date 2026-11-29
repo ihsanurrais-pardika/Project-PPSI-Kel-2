@@ -21,9 +21,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from app.engine.cpsat_model import CPSATSchedulerModel
 from app.engine.params import GAParams
+from app.models.domain import TimeSlot
 
 Gene = Tuple[int, str]  # (start_slot_index, room_id)
-HARD_WEIGHT = 10_000
 
 
 @dataclass
@@ -52,13 +52,17 @@ class GAProblem:
     def __init__(self, courses, rooms, slots, lecturers, groups, params: GAParams):
         self.courses = list(courses)
         self.rooms = list(rooms)
+        self.rooms_by_id = {room.id: room for room in rooms}
         self.p = params
+        self.slots = sorted(slots, key=lambda slot: slot.index)
         self.slots_by_index = {s.index: s for s in slots}
         self.lecturers = {l.id: l for l in lecturers}
-        self.days = sorted({s.day for s in slots}, key=lambda d: min(x.index for x in slots if x.day == d))
+        self.slots_by_day: Dict[str, List[TimeSlot]] = defaultdict(list)
+        for slot in self.slots:
+            self.slots_by_day[slot.day].append(slot)
         self.locked: set = set()
 
-        # Domain valid tiap kelas (hard constraint statis) memakai logika CP-SAT yang sama
+        
         helper = CPSATSchedulerModel(self.courses, self.rooms, list(slots), list(lecturers), list(groups))
         self.domain: List[List[Gene]] = []
         empty = []
@@ -75,6 +79,46 @@ class GAProblem:
             self.domain.append(dom)
         if empty:
             raise ValueError(f"Kelas tanpa slot/ruang valid: {', '.join(empty[:10])}")
+        self.hard_weight = self._hard_violation_weight_bound()
+
+    def _hard_violation_weight_bound(self) -> int:
+        group_ids = {group_id for course in self.courses for group_id in course.group_ids}
+        max_gap = len(group_ids) * sum(
+            max(0, len(day_slots) - 2) for day_slots in self.slots_by_day.values()
+        )
+        max_preference = 0
+        max_waste = 0
+        for i, course in enumerate(self.courses):
+            preference_costs = []
+            waste_costs = []
+            for start, room_id in self.domain[i]:
+                preference_costs.append(
+                    sum(
+                        self.lecturers.get(lecturer_id).time_preferences.get(slot.id, 0)
+                        for lecturer_id in course.lecturer_ids
+                        if self.lecturers.get(lecturer_id)
+                        for slot in (
+                            self.slots_by_index[start + offset]
+                            for offset in range(course.duration)
+                        )
+                    )
+                )
+                waste_costs.append(
+                    max(0, self.rooms_by_id[room_id].capacity - course.size)
+                )
+            max_preference += max(preference_costs, default=0)
+            max_waste += max(waste_costs, default=0)
+
+        max_spread = len({lecturer_id for c in self.courses for lecturer_id in c.lecturer_ids}) * len(
+            self.slots_by_day
+        )
+        maximum_soft_score = (
+            self.p.w_gap * max_gap
+            + self.p.w_pref * max_preference
+            + self.p.w_spread * max_spread
+            + self.p.w_waste * max_waste
+        )
+        return maximum_soft_score + 1
 
     # ------------------------------------------------------------------ hard
     def _cells(self, i: int, start: int, room: str):
@@ -140,81 +184,62 @@ class GAProblem:
         return genes
 
     # ------------------------------------------------------------------ soft
-    @staticmethod
-    def _gaps_and_runs(daily_idx: set, max_run: int) -> Tuple[int, int]:
-        xs = sorted(daily_idx)
-        span = xs[-1] - xs[0] + 1
-        gaps = span - len(xs)
-        excess, run = 0, 1
-        for k in range(1, len(xs) + 1):
-            if k < len(xs) and xs[k] == xs[k - 1] + 1:
-                run += 1
-            else:
-                excess += max(0, run - max_run)
-                run = 1
-        return gaps, excess
-
-    def _variance(self, per_day: Dict[str, int]) -> float:
-        loads = [per_day.get(d, 0) for d in self.days]
-        mean = sum(loads) / len(loads)
-        return sum((x - mean) ** 2 for x in loads) / len(loads)
-
     def penalty(self, genes: List[Gene]) -> Dict[str, float]:
-        p = self.p
-        pref = 0.0
-        lec_day: Dict[Tuple[str, str], set] = defaultdict(set)
-        grp_day: Dict[Tuple[str, str], set] = defaultdict(set)
-
+        group_day_slots: Dict[Tuple[str, str], set] = defaultdict(set)
+        lecturer_days = set()
+        gap = 0
+        pref = 0
+        waste = 0
         for i, (s, _r) in enumerate(genes):
             c = self.courses[i]
-            preferred_days = {day.strip().casefold() for day in c.preferred_days}
-            if preferred_days and self.slots_by_index[s].day.casefold() not in preferred_days:
-                pref += 1
+            room = self.rooms_by_id[_r]
+            waste += max(0, room.capacity - c.size)
             for t in range(c.duration):
                 sl = self.slots_by_index[s + t]
                 for l in c.lecturer_ids:
                     lec = self.lecturers.get(l)
                     prefs = getattr(lec, "time_preferences", None) or {}
                     pref += prefs.get(sl.id, 0)
-                    lec_day[(l, sl.day)].add(sl.daily_index)
+                    lecturer_days.add((l, sl.day))
                 for g in c.group_ids:
-                    grp_day[(g, sl.day)].add(sl.daily_index)
+                    group_day_slots[(g, sl.day)].add(sl.index)
 
-        condition = 0.0   # jam kosong dosen/mahasiswa + mengajar beruntun berlebih
-        daily_load = 0.0  # beban harian melebihi batas
-        lec_load: Dict[str, Dict[str, int]] = defaultdict(dict)
-        grp_load: Dict[str, Dict[str, int]] = defaultdict(dict)
+        for (_group_id, day), occupied_indices in group_day_slots.items():
+            day_slots = self.slots_by_day[day]
+            if len(day_slots) <= 2:
+                continue
+            positions = {
+                slot.index: position for position, slot in enumerate(day_slots)
+            }
+            occupied_positions = {positions[index] for index in occupied_indices}
+            if len(occupied_positions) < 2:
+                continue
+            first, last = min(occupied_positions), max(occupied_positions)
+            gap += sum(
+                position not in occupied_positions
+                for position in range(first + 1, last)
+            )
 
-        for (l, day), idx in lec_day.items():
-            gaps, excess = self._gaps_and_runs(idx, p.max_consecutive_slots)
-            condition += gaps + excess
-            daily_load += max(0, len(idx) - p.max_daily_slots_lecturer)
-            lec_load[l][day] = len(idx)
-        for (g, day), idx in grp_day.items():
-            gaps, _ = self._gaps_and_runs(idx, 99)
-            condition += gaps
-            daily_load += max(0, len(idx) - p.max_daily_slots_group)
-            grp_load[g][day] = len(idx)
-
-        balance = sum(self._variance(d) for d in lec_load.values())
-        balance += sum(self._variance(d) for d in grp_load.values())
-
-        pref, condition, daily_load, balance = (round(x, 2) for x in (pref, condition, daily_load, balance))
+        spread = len(lecturer_days)
         weighted = (
-            pref * p.w_pref + condition * p.w_condition
-            + daily_load * p.w_daily_load + balance * p.w_balance
+            self.p.w_gap * gap
+            + self.p.w_pref * pref
+            + self.p.w_spread * spread
+            + self.p.w_waste * waste
         )
         return {
-            "pref": pref, "condition": condition,
-            "daily_load": daily_load, "balance": balance,
-            "weighted": round(weighted, 2),
+            "gap_penalty": gap,
+            "pref_penalty": pref,
+            "spread_penalty": spread,
+            "waste_penalty": waste,
+            "weighted": weighted,
         }
 
     # ------------------------------------------------------------------- GA
     def _ind(self, genes: List[Gene]) -> Individual:
         hard = self.hard_violations(genes)
         pen = self.penalty(genes)
-        return Individual(genes, hard, pen, hard * HARD_WEIGHT + pen["weighted"])
+        return Individual(genes, hard, pen, hard * self.hard_weight + pen["weighted"])
 
     def mutate(self, genes: List[Gene], rng: random.Random, rate: float) -> None:
         for i in range(len(genes)):
