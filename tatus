@@ -1,0 +1,467 @@
+[1mdiff --cc backend/app/main.py[m
+[1mindex af99d12,b663186..0000000[m
+[1m--- a/backend/app/main.py[m
+[1m+++ b/backend/app/main.py[m
+[36m@@@ -22,15 -15,17 +15,27 @@@[m [mbackend_dir = os.path.dirname(os.path.d[m
+  if backend_dir not in sys.path:[m
+      sys.path.insert(0, backend_dir)[m
+  [m
+[32m++[m
+[32m +from database import authenticate_from_database[m
+[32m +from app.engine.memory_store import ClassItem, data_store[m
+[32m +from app.db_store import mysql_store[m
+[32m +from app.engine.domain_models import ObjectiveWeights, SolverConfig[m
+[32m +from app.schemas.schedule_dto import SolverResultOutput, DiagnosticsOutput, RoomUtilizationResponse[m
+[32m +from app.engine.diagnostics import ScheduleDiagnostics[m
+[32m +from app.engine.manual_schedule import ScheduleConflictException[m
+[32m +from app.modul4_exports import build_offerings_excel, build_offerings_pdf[m
+[32m +from app.ga_api import router as ga_router[m
+[32m+ from app.dependencies import get_store  # noqa: E402,F401[m
+[32m+ from app.routes import (  # noqa: E402[m
+[32m+     auth,[m
+[32m+     courses,[m
+[32m+     departemen,[m
+[32m+     health,[m
+[32m+     pertemuan,[m
+[32m+     rooms,[m
+[32m+     schedule,[m
+[32m+     validation,[m
+[32m+ )[m
+  [m
+  app = FastAPI([m
+      title="SIPRAMA FTI UNAND - Unified API & CP-SAT Engine",[m
+[36m@@@ -45,828 -40,15 +50,16 @@@[m [mapp.add_middleware[m
+      allow_methods=["*"],[m
+      allow_headers=["*"],[m
+  )[m
+[32m +app.include_router(ga_router)[m
+  [m
+[31m- [m
+[31m- def get_store():[m
+[31m-     """Dependency default ke MySQLDataStore (dapat di-override di unit test)."""[m
+[31m-     return mysql_store[m
+[31m- [m
+[31m- [m
+[31m- # -------------------------------------------------------------[m
+[31m- # Request Schemas[m
+[31m- # -------------------------------------------------------------[m
+[31m- class LoginRequest(BaseModel):[m
+[31m-     identifier: str[m
+[31m-     password: str[m
+[31m- [m
+[31m- [m
+[31m- class AdjustClassRequest(BaseModel):[m
+[31m-     name: Optional[str] = None[m
+[31m-     class_label: Optional[str] = None[m
+[31m-     sks: Optional[int] = None[m
+[31m-     enrolled_count: Optional[int] = None[m
+[31m-     room_type_needed: Optional[str] = None[m
+[31m-     rombel_key: Optional[str] = None[m
+[31m-     requires_room: Optional[bool] = None[m
+[31m-     lecturer_names: Optional[List[str]] = None[m
+[31m-     lecturer_ids: Optional[List[str]] = None[m
+[31m-     reason: Optional[str] = None[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class OfferingRombelPayload(BaseModel):[m
+[31m-     class_label: str[m
+[31m-     enrolled_count: int[m
+[31m- [m
+[31m- [m
+[31m- class CreateOfferingRequest(BaseModel):[m
+[31m-     course_code: str[m
+[31m-     name: str[m
+[31m-     department: str = "SI"[m
+[31m-     semester: int = 1[m
+[31m-     sks: int = 3[m
+[31m-     sks_teori: Optional[int] = None[m
+[31m-     sks_praktik: Optional[int] = None[m
+[31m-     is_mandatory: bool = True[m
+[31m-     requires_room: bool = True[m
+[31m-     room_type_needed: Optional[str] = None[m
+[31m-     primary_lecturer_name: str[m
+[31m-     tandem_lecturer_names: List[str] = [][m
+[31m-     classes: List[OfferingRombelPayload][m
+[31m-     preferred_days: List[str] = [][m
+[31m-     preferred_time_slot: Optional[str] = None[m
+[31m-     avoid_friday: bool = False[m
+[31m-     special_note: Optional[str] = None[m
+[31m-     as_draft: bool = False[m
+[31m-     update_existing: bool = False[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class CancelClassRequest(BaseModel):[m
+[31m-     reason: str[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class RestoreClassRequest(BaseModel):[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class AdjustRombelsRequest(BaseModel):[m
+[31m-     target_count: int[m
+[31m-     default_capacity: int = 40[m
+[31m-     reason: str = "Penyesuaian jumlah rombel departemen"[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class SubmitDepartemenRequest(BaseModel):[m
+[31m-     department: str[m
+[31m-     catatan: Optional[str] = None[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class RoomPayload(BaseModel):[m
+[31m-     code: Optional[str] = None[m
+[31m-     kode_ruang: Optional[str] = None[m
+[31m-     name: Optional[str] = None[m
+[31m-     nama_ruang: Optional[str] = None[m
+[31m-     building: Optional[str] = None[m
+[31m-     gedung: Optional[str] = None[m
+[31m-     floor: Optional[int] = None[m
+[31m-     lantai: Optional[int] = None[m
+[31m-     capacity: Optional[int] = None[m
+[31m-     kapasitas: Optional[int] = None[m
+[31m-     kode_prodi: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class GenerateScheduleRequest(BaseModel):[m
+[31m-     department: Optional[str] = None[m
+[31m-     max_classes: Optional[int] = None[m
+[31m-     w_gap: int = 10[m
+[31m-     w_pref: int = 4[m
+[31m-     w_spread: int = 3[m
+[31m-     w_waste: int = 1[m
+[31m-     max_time_seconds: float = 60.0[m
+[31m-     num_workers: int = 8[m
+[31m- [m
+[31m- [m
+[31m- class VersionActionRequest(BaseModel):[m
+[31m-     version_id: Optional[int] = None[m
+[31m- [m
+[31m- [m
+[31m- class WadekDecisionRequest(BaseModel):[m
+[31m-     approved: bool[m
+[31m-     note: str = ""[m
+[31m-     version_id: Optional[int] = None[m
+[31m- [m
+[31m- [m
+[31m- class UpdateScheduleItemRequest(BaseModel):[m
+[31m-     day: Optional[str] = None[m
+[31m-     start_time: Optional[str] = None[m
+[31m-     end_time: Optional[str] = None[m
+[31m-     room_id: Optional[str | int] = None[m
+[31m-     sks: Optional[int] = None[m
+[31m-     reason: Optional[str] = None[m
+[31m-     actor_role: Optional[str] = "admin"[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class SwapScheduleItemsRequest(BaseModel):[m
+[31m-     jadwal_id_a: str | int[m
+[31m-     jadwal_id_b: str | int[m
+[31m-     a_sks: Optional[int] = None[m
+[31m-     reason: Optional[str] = None[m
+[31m-     actor_role: Optional[str] = "admin"[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class ResolveValidationIssueRequest(BaseModel):[m
+[31m-     decision: str = "TOLERANSI_DITERIMA"[m
+[31m-     actor_role: Optional[str] = "admin"[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- class AutoFixValidationRequest(BaseModel):[m
+[31m-     version_id: Optional[int] = None[m
+[31m-     actor_role: Optional[str] = "admin"[m
+[31m-     actor_email: Optional[str] = None[m
+[31m- [m
+[31m- [m
+[31m- # -------------------------------------------------------------[m
+[31m- # 1. Health & Autentikasi MySQL[m
+[31m- # -------------------------------------------------------------[m
+[31m- @app.get("/")[m
+[31m- def get_root(store=Depends(get_store)):[m
+[31m-     is_mysql = store is mysql_store[m
+[31m-     return {[m
+[31m-         "message": "SIPRAMA FTI UNAND Scheduling API is Running",[m
+[31m-         "engine": "Google OR-Tools CP-SAT",[m
+[31m-         "database": "MySQL (siprama_db)" if is_mysql else "In-Memory (Test Mode)",[m
+[31m-         "docs_url": "/docs",[m
+[31m-     }[m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/health")[m
+[31m- def get_health(store=Depends(get_store)):[m
+[31m-     classes = store.get_classes()[m
+[31m-     rooms = store.get_rooms()[m
+[31m-     slots = store.get_slots()[m
+[31m-     return {[m
+[31m-         "status": "healthy",[m
+[31m-         "engine": "CP-SAT",[m
+[31m-         "database": "MySQL" if store is mysql_store else "In-Memory",[m
+[31m-         "total_classes": len(classes),[m
+[31m-         "total_rooms": len(rooms),[m
+[31m-         "total_slots": len(slots),[m
+[31m-         "total_lecturers": len(getattr(store, "lecturers", {})),[m
+[31m-     }[m
+[31m- [m
+[31m- [m
+[31m- @app.post("/api/auth/login")[m
+[31m- @app.post("/api/login")[m
+[31m- def login(req: LoginRequest):[m
+[31m-     auth_res = authenticate_from_database(req.identifier, req.password)[m
+[31m-     if not auth_res["success"]:[m
+[31m-         raise HTTPException([m
+[31m-             status_code=auth_res.get("status_code", status.HTTP_401_UNAUTHORIZED),[m
+[31m-             detail=auth_res.get("detail", "Sandi atau NIP/NIM/Email Anda salah."),[m
+[31m-         )[m
+[31m-     return auth_res[m
+[31m- [m
+[31m- [m
+[31m- # -------------------------------------------------------------[m
+[31m- # 2. Master Mata Kuliah & CRUD Kelas (MySQL)[m
+[31m- # -------------------------------------------------------------[m
+[31m- @app.get("/api/courses")[m
+[31m- def list_courses(store=Depends(get_store)):[m
+[31m-     if hasattr(store, "get_courses"):[m
+[31m-         return store.get_courses()[m
+[31m-     return [][m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/semester/active")[m
+[31m- def get_active_semester(store=Depends(get_store)):[m
+[31m-     if hasattr(store, "get_active_semester_info"):[m
+[31m-         return store.get_active_semester_info()[m
+[31m-     return {[m
+[31m-         "id_semester": 1,[m
+[31m-         "tahun_ajaran": "2026/2027",[m
+[31m-         "jenis_semester": "Ganjil",[m
+[31m-         "semester_label": "2026/2027 Ganjil",[m
+[31m-         "kuota_minimum_kelas": getattr(store, "kuota_minimum_kelas", 15),[m
+[31m-     }[m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/lecturers")[m
+[31m- def list_lecturers([m
+[31m-     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),[m
+[31m-     store=Depends(get_store),[m
+[31m- ):[m
+[31m-     if hasattr(store, "get_lecturers_raw"):[m
+[31m-         return store.get_lecturers_raw(department=department)[m
+[31m-     return [][m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/classes", response_model=List[ClassItem])[m
+[31m- def list_classes([m
+[31m-     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),[m
+[31m-     semester: Optional[int] = Query(None, description="Filter semester: 1, 3, 5, 7"),[m
+[31m-     search: Optional[str] = Query(None, description="Pencarian kode/nama/dosen"),[m
+[31m-     room_type: Optional[str] = Query(None, description="Filter tipe ruang: Teori atau Lab"),[m
+[31m-     include_cancelled: bool = Query(False, description="Sertakan kelas yang dibatalkan"),[m
+[31m-     store=Depends(get_store),[m
+[31m- ):[m
+[31m-     return store.get_classes([m
+[31m-         department=department,[m
+[31m-         semester=semester,[m
+[31m-         search=search,[m
+[31m-         room_type=room_type,[m
+[31m-         include_cancelled=include_cancelled,[m
+[31m-     )[m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/classes/below-quota")[m
+[31m- def list_classes_below_quota([m
+[31m-     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),[m
+[31m-     store=Depends(get_store),[m
+[31m- ):[m
+[31m-     return store.get_below_quota_classes(department=department)[m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/classes/export-excel")[m
+[31m- def export_classes_excel([m
+[31m-     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),[m
+[31m-     semester: Optional[int] = Query(None, description="Filter semester"),[m
+[31m-     include_cancelled: bool = Query(False, description="Sertakan kelas dibatalkan"),[m
+[31m-     store=Depends(get_store),[m
+[31m- ):[m
+[31m-     classes = store.get_classes([m
+[31m-         department=department,[m
+[31m-         semester=semester,[m
+[31m-         include_cancelled=include_cancelled,[m
+[31m-     )[m
+[31m-     sem_info = ([m
+[31m-         store.get_active_semester_info()[m
+[31m-         if hasattr(store, "get_active_semester_info")[m
+[31m-         else {"semester_label": "2026/2027 Ganjil", "kuota_minimum_kelas": 15}[m
+[31m-     )[m
+[31m-     xlsx_bytes = build_offerings_excel([m
+[31m-         classes=classes,[m
+[31m-         department=department,[m
+[31m-         semester_label=sem_info["semester_label"],[m
+[31m-         kuota_minimum=sem_info["kuota_minimum_kelas"],[m
+[31m-     )[m
+[31m-     dept_suffix = f"_{department.lower()}" if department else "_all"[m
+[31m-     filename = f"kebutuhan_perkuliahan{dept_suffix}.xlsx"[m
+[31m-     return Response([m
+[31m-         content=xlsx_bytes,[m
+[31m-         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",[m
+[31m-         headers={"Content-Disposition": f'attachment; filename="{filename}"'},[m
+[31m-     )[m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/classes/export-pdf")[m
+[31m- def export_classes_pdf([m
+[31m-     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),[m
+[31m-     semester: Optional[int] = Query(None, description="Filter semester"),[m
+[31m-     include_cancelled: bool = Query(False, description="Sertakan kelas dibatalkan"),[m
+[31m-     store=Depends(get_store),[m
+[31m- ):[m
+[31m-     classes = store.get_classes([m
+[31m-         department=department,[m
+[31m-         semester=semester,[m
+[31m-         include_cancelled=include_cancelled,[m
+[31m-     )[m
+[31m-     sem_info = ([m
+[31m-         store.get_active_semester_info()[m
+[31m-         if hasattr(store, "get_active_semester_info")[m
+[31m-         else {"semester_label": "2026/2027 Ganjil", "kuota_minimum_kelas": 15}[m
+[31m-     )[m
+[31m-     pdf_bytes = build_offerings_pdf([m
+[31m-         classes=classes,[m
+[31m-         department=department,[m
+[31m-         semester_label=sem_info["semester_label"],[m
+[31m-         kuota_minimum=sem_info["kuota_minimum_kelas"],[m
+[31m-     )[m
+[31m-     dept_suffix = f"_{department.lower()}" if department else "_all"[m
+[31m-     filename = f"surat_usulan_kebutuhan{dept_suffix}.pdf"[m
+[31m-     return Response([m
+[31m-         content=pdf_bytes,[m
+[31m-         media_type="application/pdf",[m
+[31m-         headers={"Content-Disposition": f'attachment; filename="{filename}"'},[m
+[31m-     )[m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/classes/export-csv")[m
+[31m- def export_classes_csv([m
+[31m-     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),[m
+[31m-     pure_only: bool = Query(False, description="Hanya kode prodi murni tanpa MWU/AND"),[m
+[31m-     store=Depends(get_store),[m
+[31m- ):[m
+[31m-     classes = store.get_classes(department=department)[m
+[31m-     if pure_only:[m
+[31m-         allowed_prefixes = {[m
+[31m-             "TK": ("CCE", "ECS", "SCE", "SSC"),[m
+[31m-             "SI": ("DSI", "PSI", "TSI"),[m
+[31m-             "IF": ("DIF", "TIF"),[m
+[31m-         }[m
+[31m-         if department and department.upper() in allowed_prefixes:[m
+[31m-             target_prefixes = allowed_prefixes[department.upper()][m
+[31m-             classes = [c for c in classes if c.course_code.upper().startswith(target_prefixes)][m
+[31m- [m
+[31m-     output = io.StringIO()[m
+[31m-     writer = csv.writer(output)[m
+[31m-     writer.writerow([[m
+[31m-         "id", "course_code", "department", "semester", "name", "class_label",[m
+[31m-         "sks", "enrolled_count", "enrolled_is_estimated", "room_type_needed",[m
+[31m-         "is_mandatory", "is_elective", "rombel_key", "requires_room",[m
+[31m-         "requires_accessibility", "is_transition_course", "lecturer_ids", "lecturer_names"[m
+[31m-     ])[m
+[31m-     for c in classes:[m
+[31m-         writer.writerow([[m
+[31m-             c.id, c.course_code, c.department, c.semester, c.name, c.class_label,[m
+[31m-             c.sks, c.enrolled_count, c.enrolled_is_estimated, c.room_type_needed,[m
+[31m-             c.is_mandatory, c.is_elective, c.rombel_key, c.requires_room,[m
+[31m-             c.requires_accessibility, c.is_transition_course,[m
+[31m-             ";".join(c.lecturer_ids), "/".join(c.lecturer_names)[m
+[31m-         ])[m
+[31m-     dept_suffix = f"_{department.lower()}" if department else "_all"[m
+[31m-     pure_suffix = "_pure" if pure_only else ""[m
+[31m-     filename = f"classes_fti{dept_suffix}{pure_suffix}_2026.csv"[m
+[31m-     return Response([m
+[31m-         content=output.getvalue(),[m
+[31m-         media_type="text/csv",[m
+[31m-         headers={"Content-Disposition": f'attachment; filename="{filename}"'}[m
+[31m-     )[m
+[31m- [m
+[31m- [m
+[31m- @app.get("/api/classes/{class_id}", response_model=ClassItem)[m
+[31m- def get_class_detail(class_id: str, store=Depends(get_store)):[m
+[31m-     item = store.get_class(class_id)[m
+[31m-     if not item:[m
+[31m-         raise HTTPException([m
+[31m-             status_code=status.HTTP_404_NOT_FOUND,[m
+[31m-             detail=f"Kelas dengan ID {class_id} tidak ditemukan",[m
+[31m-         )[m
+[31m-     return item[m
+[31m- [m
+[31m- [m
+[31m- @app.post("/api/classes", response_model=ClassItem, status_code=status.HTTP_201_CREATED)[m
+[31m- def create_class(item: ClassItem, store=Depends(get_store)):[m
+[31m-     if hasattr(store, "get_class") and store is data_store:[m
+[31m-         existing = store.get_class(item.id)[m
+[31m-         if existing:[m
+[31m-             raise HTTPException([m
+[31m-                 status_code=status.HTTP_400_BAD_REQUEST,[m
+[31m-                 detail=f"Kelas dengan ID {item.id} sudah ada",[m
+[31m-             )[m
+[31m-     try:[m
+[31m-         return store.add_class(item)[m
+[31m-     except ValueError as exc:[m
+[31m-         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))[m
+[31m- [m
+[31m- [m
+[31m- @app.put("/api/classes/{class_id}", response_model=ClassItem)[m
+[31m- def adjust_class(class_id: str, req: AdjustClassRequest, store=Depends(get_store)):[m
+[31m-     try:[m
+[31m-         updated = store.update_class(class_id, req.model_dump(exclude_unset=True))[m
+[31m-     except ValueError as exc:[m
+[31m-         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))[m
+[31m-     if not updated:[m
+[31m-         raise HTTPException([m
+[31m-             status_code=status.HTTP_404_NOT_FOUND,[m
+[31m-             detail=f"Kelas dengan ID {class_id} tidak ditemukan untuk disesuaikan",[m
+[31m-         )[m
+[31m-     return updated[m
+[31m- [m
+[31m- [m
+[31m- @app.post("/api/classes/{class_id}/cancel", response_model=ClassItem)[m
+[31m- def cancel_class_soft(class_id: str, req: CancelClassRequest, store=Depends(get_store)):[m
+[31m-     try:[m
+[31m-         return store.cancel_class(class_id, reason=req.reason, actor_email=req.actor_email)[m
+[31m-     except LookupError as exc:[m
+[31m-         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))[m
+[31m-     except ValueError as exc:[m
+[31m-         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))[m
+[31m- [m
+[31m- [m
+[31m- @app.post("/api/classes/{class_id}/restore", response_model=ClassItem)[m
+[31m- def restore_cancelled_class([m
+[31m-     class_id: str, req: RestoreClassRequest = RestoreClassRequest(), store=Depends(get_store)[m
+[31m- ):[m
+[31m-     try:[m
+[31m-         return store.restore_class(class_id, actor_email=req.actor_email)[m
+[31m-     except LookupError as exc:[m
+[31m-         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))[m
+[31m- [m
+[31m- [m
+[31m- @app.delete("/api/classes/{class_id}")[m
+[31m- def cancel_or_delete_class(class_id: str, store=Depends(get_store)):[m
+[31m-     success = store.delete_class(class_id)[m
+[31m-     if not success:[m
+[31m-         raise HTTPException([m
+[31m-             status_code=status.HTTP_404_NOT_FOUND,[m
+[31m-             detail=f"Kelas dengan ID {class_id} tidak ditemukan untuk dihapus",[m
+[31m-         )[m
+[31m-     return {"message": f"Kelas {class_id} berhasil dibatalkan/dihapus", "class_id": class_id}[m
+[31m- [m
+[31m- [m
+[31m- @app.post("/api/classes/reset-csv")[m
+[31m- def reset_classes_to_csv(store=Depends(get_store)):[m
+[31m-     count = store.reset_to_csv()[m
+[31m-     return {[m
+[31m-         "message": "Data kelas berhasil disinkronkan kembali dari CSV.",[
