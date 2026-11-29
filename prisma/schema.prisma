@@ -257,6 +257,11 @@ model KonfigurasiAlgoritma {
   bobot_kondisi_pribadi Decimal @db.Decimal(8, 4)
   bobot_beban_harian    Decimal @db.Decimal(8, 4)
   bobot_pemerataan      Decimal @db.Decimal(8, 4)
+  bobot_gap             Decimal @default(10) @db.Decimal(8, 4)
+  bobot_preferensi_dosen Decimal @default(4) @db.Decimal(8, 4)
+  bobot_sebaran_dosen   Decimal @default(3) @db.Decimal(8, 4)
+  bobot_pemborosan_ruang Decimal @default(1) @db.Decimal(8, 4)
+  parameter_lengkap     Json?
 
   pembuat Pengguna @relation(fields: [id_pembuat], references: [id_pengguna])
 
@@ -279,6 +284,12 @@ model ProsesOptimasi {
   generasi_tercapai Int?
   penalti_sebelum  Decimal?  @db.Decimal(14, 4)
   penalti_sesudah  Decimal?  @db.Decimal(14, 4)
+  seed_random      Int?
+  penalti_sebelum_detail Json?
+  penalti_sesudah_detail Json?
+  laporan_lengkap Json?
+  durasi_detik     Float?
+  pesan_error      String?   @db.Text
 
   konfigurasi  KonfigurasiAlgoritma @relation(fields: [id_konfigurasi], references: [id_konfigurasi])
   versi_awal   JadwalVersi          @relation("VersiAwal", fields: [id_versi_awal], references: [id_versi])
@@ -434,4 +445,17 @@ model PerubahanKebutuhan {
   @@index([id_mk])
   @@index([id_pengguna])
   @@map("perubahan_kebutuhan")
+}
+
+// ============================================================
+// PENGATURAN SISTEM
+// ============================================================
+
+model PengaturanSistem {
+  id_pengaturan   Int      @id @default(1)
+  data_pengaturan Json
+  diubah_oleh     String?  @db.VarChar(150)
+  diperbarui_pada DateTime @default(now()) @updatedAt @db.Timestamp(6)
+
+  @@map("pengaturan_sistem")
 }

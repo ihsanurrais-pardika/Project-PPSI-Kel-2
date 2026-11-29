@@ -15,6 +15,8 @@ backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
+
+from app.ga_api import router as ga_router
 from app.dependencies import get_store  # noqa: E402,F401
 from app.routes import (  # noqa: E402
     auth,
@@ -24,6 +26,7 @@ from app.routes import (  # noqa: E402
     pertemuan,
     rooms,
     schedule,
+    settings,
     validation,
 )
 
@@ -40,6 +43,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(ga_router)
 
 app.include_router(health.router)
 app.include_router(auth.router)
@@ -49,6 +53,7 @@ app.include_router(rooms.router)
 app.include_router(schedule.router)
 app.include_router(validation.router)
 app.include_router(pertemuan.router)
+app.include_router(settings.router)
 
 
 if __name__ == "__main__":

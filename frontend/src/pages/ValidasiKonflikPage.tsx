@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ValidationIssueDTO, ValidationSuggestion } from '../services/api';
+import { OptimizationComparisonCard } from '../components/OptimizationComparisonCard';
 import {
   DepartmentCode,
   getDepartmentBadgeStyle,
@@ -420,6 +421,12 @@ export const ValidasiKonflikPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Perbandingan Penalti Sebelum & Sesudah Optimasi (Admin) */}
+      <OptimizationComparisonCard
+        comparison={validationReport?.optimization_comparison}
+        audience="admin"
+      />
 
       {/* Bar Auto-Fix ringkas (muncul hanya jika ada bentrok wajib) */}
       {hasHardConflicts && (

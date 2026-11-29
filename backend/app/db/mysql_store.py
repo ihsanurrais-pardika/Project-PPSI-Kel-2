@@ -6,6 +6,7 @@ dan Alur Approval Wakil Dekan I) langsung ke tabel MySQL (siprama_db) yang dikel
 
 import os
 import csv
+import json
 import subprocess
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Any, Tuple
@@ -24,6 +25,7 @@ from app.models.domain import (
     RoomType,
 )
 from app.engine.scheduler import CPSATSchedulerService
+from app.engine.params import GAParams
 from app.engine.diagnostics import ScheduleDiagnostics
 from app.schemas.schedule_dto import (
     SolverResultOutput,
@@ -208,6 +210,405 @@ class MySQLDataStore:
         cursor.execute("SELECT id_pengguna FROM pengguna ORDER BY id_pengguna ASC LIMIT 1;")
         fallback = cursor.fetchone()
         return int(fallback["id_pengguna"]) if fallback else None
+
+    def _resolve_ga_actor_user(self, cursor, actor_email: Optional[str]) -> int:
+        if actor_email:
+            cursor.execute(
+                "SELECT id_pengguna FROM pengguna WHERE LOWER(email) = LOWER(%s) LIMIT 1;",
+                (actor_email,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError(f"Akun pemicu {actor_email} tidak ditemukan.")
+            return int(row["id_pengguna"])
+        actor_id = self._resolve_actor_user(cursor, ("SUPERADMIN", "ADMIN"))
+        if actor_id is None:
+            raise RuntimeError("Akun Admin tidak ditemukan di tabel pengguna.")
+        return actor_id
+
+    def is_admin_actor(self, actor_email: Optional[str]) -> bool:
+        if not actor_email:
+            return False
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT peran FROM pengguna
+                    WHERE LOWER(email) = LOWER(%s) AND status_aktif = TRUE
+                    LIMIT 1;
+                    """,
+                    (actor_email,),
+                )
+                row = cursor.fetchone()
+                return bool(row and str(row["peran"]).strip().upper() in ("ADMIN", "SUPERADMIN"))
+        finally:
+            conn.close()
+
+    def _insert_ga_configuration(self, cursor, params: GAParams, actor_id: int) -> int:
+        cursor.execute(
+            """
+            INSERT INTO konfigurasi_algoritma (
+                id_pembuat, nama_konfigurasi, ukuran_populasi,
+                peluang_crossover, peluang_mutasi, maks_generasi,
+                bobot_preferensi_hari, bobot_kondisi_pribadi,
+                bobot_beban_harian, bobot_pemerataan, bobot_gap,
+                bobot_preferensi_dosen, bobot_sebaran_dosen,
+                bobot_pemborosan_ruang, parameter_lengkap
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+            """,
+            (
+                actor_id,
+                f"GA: Pop {params.population_size}, Gen {params.generations}",
+                params.population_size,
+                params.crossover_rate,
+                params.mutation_rate,
+                params.generations,
+                params.w_pref,
+                params.w_gap,
+                params.w_waste,
+                params.w_spread,
+                params.w_gap,
+                params.w_pref,
+                params.w_spread,
+                params.w_waste,
+                json.dumps(params.model_dump(), separators=(",", ":")),
+            ),
+        )
+        return int(cursor.lastrowid)
+
+    @staticmethod
+    def _decode_json(value: Any) -> Any:
+        if isinstance(value, (str, bytes, bytearray)):
+            return json.loads(value)
+        return value
+
+    def get_ga_params(self) -> GAParams:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT parameter_lengkap, ukuran_populasi, peluang_crossover,
+                           peluang_mutasi, maks_generasi, bobot_gap,
+                           bobot_preferensi_dosen, bobot_sebaran_dosen,
+                           bobot_pemborosan_ruang
+                    FROM konfigurasi_algoritma
+                    WHERE nama_konfigurasi LIKE 'GA:%'
+                    ORDER BY id_konfigurasi DESC LIMIT 1;
+                    """
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return GAParams()
+                values = self._decode_json(row["parameter_lengkap"]) or {}
+                values.setdefault("population_size", int(row["ukuran_populasi"]))
+                values.setdefault("crossover_rate", float(row["peluang_crossover"]))
+                values.setdefault("mutation_rate", float(row["peluang_mutasi"]))
+                values.setdefault("generations", int(row["maks_generasi"]))
+                if not {"w_gap", "w_pref", "w_spread", "w_waste"}.issubset(values):
+                    values.update(
+                        {
+                            "w_gap": int(row["bobot_gap"]),
+                            "w_pref": int(row["bobot_preferensi_dosen"]),
+                            "w_spread": int(row["bobot_sebaran_dosen"]),
+                            "w_waste": int(row["bobot_pemborosan_ruang"]),
+                        }
+                    )
+                return GAParams.model_validate(values)
+        finally:
+            conn.close()
+
+    def save_ga_params(self, params: GAParams, actor_email: Optional[str] = None) -> GAParams:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                actor_id = self._resolve_ga_actor_user(cursor, actor_email)
+                self._insert_ga_configuration(cursor, params, actor_id)
+            conn.commit()
+        finally:
+            conn.close()
+        return params
+
+    def get_objective_weights_for_version(self, version_id: int) -> ObjectiveWeights:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT po.algoritma, ka.bobot_gap, ka.bobot_preferensi_dosen,
+                           ka.bobot_sebaran_dosen, ka.bobot_pemborosan_ruang,
+                           ka.bobot_preferensi_hari, ka.bobot_kondisi_pribadi,
+                           ka.bobot_beban_harian, ka.bobot_pemerataan
+                    FROM proses_optimasi po
+                    JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+                    WHERE po.id_versi_hasil = %s
+                    ORDER BY po.id_proses DESC LIMIT 1;
+                    """,
+                    (version_id,),
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return ObjectiveWeights()
+
+                weights = {
+                    "w_gap": int(row["bobot_gap"]),
+                    "w_pref": int(row["bobot_preferensi_dosen"]),
+                    "w_spread": int(row["bobot_sebaran_dosen"]),
+                    "w_waste": int(row["bobot_pemborosan_ruang"]),
+                }
+                defaults = {"w_gap": 10, "w_pref": 4, "w_spread": 3, "w_waste": 1}
+                if row["algoritma"] == "CP-SAT" and weights == defaults:
+                    legacy_weights = {
+                        "w_gap": int(row["bobot_kondisi_pribadi"]),
+                        "w_pref": int(row["bobot_preferensi_hari"]),
+                        "w_spread": int(row["bobot_pemerataan"]),
+                        "w_waste": int(row["bobot_beban_harian"]),
+                    }
+                    if legacy_weights != defaults:
+                        weights = legacy_weights
+                return ObjectiveWeights(**weights)
+        finally:
+            conn.close()
+
+    def create_ga_run(
+        self, params: GAParams, actor_email: Optional[str], source_version_id: int
+    ) -> int:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "SELECT id_semester FROM jadwal_versi WHERE id_versi = %s LIMIT 1;",
+                    (source_version_id,),
+                )
+                if not cursor.fetchone():
+                    raise ValueError("Versi jadwal awal tidak ditemukan.")
+                actor_id = self._resolve_ga_actor_user(cursor, actor_email)
+                config_id = self._insert_ga_configuration(cursor, params, actor_id)
+                cursor.execute(
+                    """
+                    INSERT INTO proses_optimasi (
+                        id_konfigurasi, id_versi_awal, id_pemicu, algoritma,
+                        status_proses, seed_random
+                    ) VALUES (%s, %s, %s, 'GENETIC_ALGORITHM', 'RUNNING', %s);
+                    """,
+                    (config_id, source_version_id, actor_id, params.seed),
+                )
+                process_id = int(cursor.lastrowid)
+            conn.commit()
+            return process_id
+        finally:
+            conn.close()
+
+    def update_ga_run(
+        self,
+        process_id: int,
+        status: str,
+        generations: int,
+        seed: Optional[int],
+        penalty_before: Optional[Dict[str, float]],
+        penalty_after: Optional[Dict[str, float]],
+        elapsed_seconds: Optional[float],
+        error: Optional[str] = None,
+        report: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE proses_optimasi
+                    SET waktu_selesai = NOW(), status_proses = %s,
+                        generasi_tercapai = %s, seed_random = %s,
+                        penalti_sebelum = %s, penalti_sesudah = %s,
+                        penalti_sebelum_detail = %s, penalti_sesudah_detail = %s,
+                        durasi_detik = %s, pesan_error = %s, laporan_lengkap = %s
+                    WHERE id_proses = %s;
+                    """,
+                    (
+                        status,
+                        generations,
+                        seed,
+                        penalty_before.get("weighted") if penalty_before else None,
+                        penalty_after.get("weighted") if penalty_after else None,
+                        json.dumps(penalty_before) if penalty_before else None,
+                        json.dumps(penalty_after) if penalty_after else None,
+                        elapsed_seconds,
+                        error,
+                        json.dumps(report) if report else None,
+                        process_id,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError(f"Proses GA {process_id} tidak ditemukan.")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def get_ga_run_logs(self, limit: int = 50) -> List[Dict[str, Any]]:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT po.id_proses, po.status_proses, po.generasi_tercapai,
+                           po.seed_random, po.penalti_sebelum_detail,
+                           po.penalti_sesudah_detail, po.durasi_detik, po.pesan_error,
+                           po.waktu_mulai, po.waktu_selesai, po.id_versi_awal,
+                           po.id_versi_hasil, ka.parameter_lengkap
+                    FROM proses_optimasi po
+                    JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+                    WHERE po.algoritma = 'GENETIC_ALGORITHM'
+                    ORDER BY po.id_proses DESC LIMIT %s;
+                    """,
+                    (limit,),
+                )
+                rows = cursor.fetchall()
+                return [
+                    self._ga_run_row(row)
+                    for row in rows
+                ]
+        finally:
+            conn.close()
+
+    def _ga_run_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        pen_before = self._decode_json(row["penalti_sebelum_detail"])
+        pen_after = self._decode_json(row["penalti_sesudah_detail"])
+        report = self._decode_json(row.get("laporan_lengkap"))
+        improvement_pct = None
+        if isinstance(report, dict) and report.get("improvement_pct") is not None:
+            improvement_pct = report.get("improvement_pct")
+        elif isinstance(pen_before, dict) and isinstance(pen_after, dict):
+            bw = float(pen_before.get("weighted") or 0)
+            aw = float(pen_after.get("weighted") or 0)
+            improvement_pct = round((bw - aw) / bw * 100, 1) if bw > 0 else 0.0
+        return {
+            "run_id": int(row["id_proses"]),
+            "status": row["status_proses"],
+            "generation": row["generasi_tercapai"] or 0,
+            "seed": row["seed_random"],
+            "params": self._decode_json(row["parameter_lengkap"]),
+            "penalty_before": pen_before,
+            "penalty_after": pen_after,
+            "improvement_pct": improvement_pct,
+            "report": report,
+            "elapsed_seconds": float(row["durasi_detik"]) if row["durasi_detik"] is not None else None,
+            "error": row["pesan_error"],
+            "started_at": row["waktu_mulai"].isoformat() if row["waktu_mulai"] else None,
+            "finished_at": row["waktu_selesai"].isoformat() if row["waktu_selesai"] else None,
+            "source_version_id": int(row["id_versi_awal"]),
+            "result_version_id": int(row["id_versi_hasil"]) if row["id_versi_hasil"] else None,
+        }
+
+    def get_ga_run_log(self, process_id: int) -> Optional[Dict[str, Any]]:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT po.id_proses, po.status_proses, po.generasi_tercapai,
+                           po.seed_random, po.penalti_sebelum_detail,
+                           po.penalti_sesudah_detail, po.durasi_detik, po.pesan_error,
+                           po.laporan_lengkap, po.waktu_mulai, po.waktu_selesai,
+                           po.id_versi_awal, po.id_versi_hasil, ka.parameter_lengkap
+                    FROM proses_optimasi po
+                    JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+                    WHERE po.algoritma = 'GENETIC_ALGORITHM' AND po.id_proses = %s
+                    LIMIT 1;
+                    """,
+                    (process_id,),
+                )
+                row = cursor.fetchone()
+                return self._ga_run_row(row) if row else None
+        finally:
+            conn.close()
+
+    def save_ga_result(
+        self,
+        result: SolverResultOutput,
+        report: Dict[str, Any],
+        params: Dict[str, Any],
+        seed: int,
+        process_id: int,
+    ) -> Dict[str, Any]:
+        if result.version_id is None:
+            raise ValueError("Versi jadwal awal tidak tersedia untuk menyimpan hasil GA.")
+
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT jv.id_semester, jv.nomor_versi, po.id_pemicu
+                    FROM proses_optimasi po
+                    JOIN jadwal_versi jv ON po.id_versi_awal = jv.id_versi
+                    WHERE po.id_proses = %s AND po.id_versi_awal = %s
+                    LIMIT 1;
+                    """,
+                    (process_id, result.version_id),
+                )
+                source = cursor.fetchone()
+                if not source:
+                    raise ValueError("Log proses atau versi jadwal awal tidak ditemukan.")
+
+                semester_id = int(source["id_semester"])
+                cursor.execute(
+                    "SELECT COALESCE(MAX(nomor_versi), 0) AS max_ver FROM jadwal_versi WHERE id_semester = %s;",
+                    (semester_id,),
+                )
+                next_version = int(cursor.fetchone()["max_ver"]) + 1
+                cursor.execute(
+                    """
+                    INSERT INTO jadwal_versi (id_semester, nomor_versi, tahap, status_versi, dibuat_oleh)
+                    VALUES (%s, %s, 'DRAFT_ADMIN', 'DRAFT', %s);
+                    """,
+                    (semester_id, next_version, int(source["id_pemicu"])),
+                )
+                version_id = int(cursor.lastrowid)
+
+                for item in result.schedule:
+                    if item.db_kelas_id is None or item.db_ruang_id is None:
+                        raise ValueError(f"ID database kelas/ruang tidak tersedia untuk {item.class_id}.")
+                    cursor.execute(
+                        """
+                        INSERT INTO jadwal_kuliah (id_versi, id_kelas, id_ruang, hari, jam_mulai, jam_selesai)
+                        VALUES (%s, %s, %s, %s, %s, %s);
+                        """,
+                        (
+                            version_id,
+                            item.db_kelas_id,
+                            item.db_ruang_id,
+                            item.day,
+                            f"{item.start_time}:00",
+                            f"{item.end_time}:00",
+                        ),
+                    )
+                    item.jadwal_id = int(cursor.lastrowid)
+
+                cursor.execute(
+                    "UPDATE proses_optimasi SET id_versi_hasil = %s WHERE id_proses = %s;",
+                    (version_id, process_id),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError(f"Proses GA {process_id} tidak ditemukan.")
+            conn.commit()
+        finally:
+            conn.close()
+
+        result.version_id = version_id
+        result.version_number = next_version
+        result.tahap = "DRAFT_ADMIN"
+        result.status_versi = "DRAFT"
+        result.approval_status = "Menunggu Persetujuan"
+        return {
+            "ok": True,
+            "process_id": process_id,
+            "version_id": version_id,
+            "version_number": next_version,
+            "seed": seed,
+            "parameters": params,
+            "improvement_pct": report["improvement_pct"],
+        }
 
     def _resolve_pengaju_for_dept(self, cursor, dept: str) -> int:
         role_map = {
@@ -1057,23 +1458,49 @@ class MySQLDataStore:
     # Generator Jadwal CP-SAT + Penyimpanan ke `jadwal_versi` & `jadwal_kuliah`
     # -----------------------------------------------------------------
     def _build_course_inputs(
-        self, department: Optional[str] = None, max_classes: Optional[int] = None
+        self,
+        department: Optional[str] = None,
+        max_classes: Optional[int] = None,
+        db_class_ids: Optional[List[int]] = None,
     ) -> Tuple[List[CourseClass], Dict[str, int], List[Lecturer], List[StudentGroup]]:
-        all_classes = self.get_classes(department=department)
+        if db_class_ids is None:
+            all_classes = self.get_classes(department=department)
+        else:
+            unique_ids = sorted(set(db_class_ids))
+            if not unique_ids:
+                return [], {}, [], []
+            placeholders = ",".join(["%s"] * len(unique_ids))
+            conn = get_db_connection()
+            try:
+                with conn.cursor() as cursor:
+                    rows, db_lecturers = self._fetch_class_rows(
+                        cursor,
+                        f"WHERE k.id_kelas IN ({placeholders})",
+                        tuple(unique_ids),
+                    )
+            finally:
+                conn.close()
+            all_classes = [self._row_to_class_item(row, db_lecturers) for row in rows]
+
         req_classes = [c for c in all_classes if c.requires_room]
         if max_classes and len(req_classes) > max_classes:
             req_classes = req_classes[:max_classes]
 
-        conn = get_db_connection()
-        id_map: Dict[str, int] = {}
-        try:
-            with conn.cursor() as cursor:
-                cursor.execute(
-                    "SELECT k.id_kelas, CONCAT(mk.kode_mk, '-', k.kode_kelas) AS cid FROM kelas k JOIN mata_kuliah mk ON k.id_mk = mk.id_mk;"
-                )
-                id_map = {r["cid"]: int(r["id_kelas"]) for r in cursor.fetchall()}
-        finally:
-            conn.close()
+        if db_class_ids is None:
+            conn = get_db_connection()
+            try:
+                with conn.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT k.id_kelas, CONCAT(mk.kode_mk, '-', k.kode_kelas) AS cid FROM kelas k JOIN mata_kuliah mk ON k.id_mk = mk.id_mk;"
+                    )
+                    id_map = {r["cid"]: int(r["id_kelas"]) for r in cursor.fetchall()}
+            finally:
+                conn.close()
+        else:
+            id_map = {
+                f"{row['kode_mk']}-{row['kode_kelas']}": int(row["id_kelas"])
+                for row in rows
+            }
 
         course_classes: List[CourseClass] = []
         lecturers_map: Dict[str, Lecturer] = {}
@@ -1098,18 +1525,72 @@ class MySQLDataStore:
                 sks=c.sks,
                 room_type=r_type,
                 is_mandatory=c.is_mandatory,
+                preferred_days=c.preferensi_hari,
+                requires_accessibility=c.requires_accessibility,
             )
             course_classes.append(cc)
 
             for idx_l, lid in enumerate(c.lecturer_ids):
                 if lid not in lecturers_map:
                     lname = c.lecturer_names[idx_l] if idx_l < len(c.lecturer_names) else lid
-                    lecturers_map[lid] = Lecturer(id=lid, name=lname, department=c.department)
+                    lecturers_map[lid] = Lecturer(
+                        id=lid,
+                        name=lname,
+                        department=c.department,
+                    )
             for gid in group_ids:
                 if gid not in groups_map:
                     groups_map[gid] = StudentGroup(id=gid, name=gid, department=c.department, semester=c.semester)
 
         return course_classes, id_map, list(lecturers_map.values()), list(groups_map.values())
+
+    def get_domain_inputs(
+        self,
+        db_class_ids: Optional[List[int]] = None,
+    ) -> Tuple[List[CourseClass], List[Room], List[TimeSlot], List[Lecturer], List[StudentGroup]]:
+        courses, _, lecturers, groups = self._build_course_inputs(db_class_ids=db_class_ids)
+        preferences = self._load_ga_lecturer_preferences()
+        for lecturer in lecturers:
+            lecturer.time_preferences = preferences.get(lecturer.id, {})
+        return courses, self.get_rooms(), self.slots, lecturers, groups
+
+    def _load_ga_lecturer_preferences(self) -> Dict[str, Dict[str, int]]:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT d.nidn, pd.hari, pd.jam_mulai_hindari, pd.jam_selesai_hindari, pd.tingkat
+                    FROM preferensi_dosen pd
+                    JOIN dosen d ON pd.id_dosen = d.id_dosen
+                    WHERE pd.id_semester = (
+                        SELECT id_semester FROM semester_akademik ORDER BY id_semester DESC LIMIT 1
+                    );
+                    """
+                )
+                rows = cursor.fetchall()
+        finally:
+            conn.close()
+
+        preferences: Dict[str, Dict[str, int]] = {}
+        for row in rows:
+            day = normalize_day_name(str(row["hari"]))
+            avoid_start = parse_time_to_minutes(format_db_time(row["jam_mulai_hindari"]))
+            avoid_end = parse_time_to_minutes(format_db_time(row["jam_selesai_hindari"]))
+            if avoid_end <= avoid_start:
+                raise ValueError(f"Rentang preferensi dosen tidak valid pada hari {day}.")
+            level = str(row["tingkat"]).strip().upper()
+            weight = 3 if "TINGGI" in level else 2 if "SEDANG" in level else 1
+            for slot in self.slots:
+                if slot.day != day:
+                    continue
+                slot_start, slot_end = slot.time_label.split(" - ", 1)
+                starts_at = parse_time_to_minutes(slot_start)
+                ends_at = parse_time_to_minutes(slot_end)
+                if max(starts_at, avoid_start) < min(ends_at, avoid_end):
+                    prefs = preferences.setdefault(row["nidn"], {})
+                    prefs[slot.id] = max(prefs.get(slot.id, 0), weight)
+        return preferences
 
     def run_preflight(self, department: Optional[str] = None) -> DiagnosticsOutput:
         courses, _, lecturers, groups = self._build_course_inputs(department=department)
@@ -1212,8 +1693,10 @@ class MySQLDataStore:
                         id_pembuat, nama_konfigurasi, ukuran_populasi,
                         peluang_crossover, peluang_mutasi, maks_generasi,
                         bobot_preferensi_hari, bobot_kondisi_pribadi,
-                        bobot_beban_harian, bobot_pemerataan
-                    ) VALUES (%s, %s, %s, 0, 0, %s, %s, %s, %s, %s);
+                        bobot_beban_harian, bobot_pemerataan, bobot_gap,
+                        bobot_preferensi_dosen, bobot_sebaran_dosen,
+                        bobot_pemborosan_ruang
+                    ) VALUES (%s, %s, %s, 0, 0, %s, %s, %s, %s, %s, %s, %s, %s, %s);
                     """,
                     (
                         admin_id,
@@ -1224,6 +1707,10 @@ class MySQLDataStore:
                         float(wt.w_gap),
                         float(wt.w_waste),
                         float(wt.w_spread),
+                        float(wt.w_gap),
+                        float(wt.w_pref),
+                        float(wt.w_spread),
+                        float(wt.w_waste),
                     ),
                 )
                 id_konfig = int(cursor.lastrowid)
@@ -2184,6 +2671,110 @@ class MySQLDataStore:
             "issues": all_items,
         }
 
+    def _get_latest_ga_comparison(
+        self, cursor, version_id: Optional[int] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Ambil ringkasan perbandingan penalti sebelum/sesudah optimasi GA dari proses_optimasi."""
+        row = None
+        if version_id is not None:
+            cursor.execute(
+                """
+                SELECT po.id_proses, po.id_versi_awal, po.id_versi_hasil, po.status_proses,
+                       po.generasi_tercapai, po.seed_random, po.penalti_sebelum, po.penalti_sesudah,
+                       po.penalti_sebelum_detail, po.penalti_sesudah_detail, po.laporan_lengkap,
+                       po.durasi_detik, po.waktu_selesai,
+                       ka.ukuran_populasi, ka.maks_generasi, ka.peluang_crossover, ka.peluang_mutasi,
+                       ka.bobot_gap, ka.bobot_preferensi_dosen, ka.bobot_sebaran_dosen, ka.bobot_pemborosan_ruang
+                FROM proses_optimasi po
+                JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+                WHERE po.algoritma = 'GENETIC_ALGORITHM'
+                  AND po.status_proses = 'COMPLETED'
+                  AND (po.id_versi_hasil = %s OR po.id_versi_awal = %s)
+                ORDER BY po.id_proses DESC
+                LIMIT 1;
+                """,
+                (version_id, version_id),
+            )
+            row = cursor.fetchone()
+
+        if not row:
+            cursor.execute(
+                """
+                SELECT po.id_proses, po.id_versi_awal, po.id_versi_hasil, po.status_proses,
+                       po.generasi_tercapai, po.seed_random, po.penalti_sebelum, po.penalti_sesudah,
+                       po.penalti_sebelum_detail, po.penalti_sesudah_detail, po.laporan_lengkap,
+                       po.durasi_detik, po.waktu_selesai,
+                       ka.ukuran_populasi, ka.maks_generasi, ka.peluang_crossover, ka.peluang_mutasi,
+                       ka.bobot_gap, ka.bobot_preferensi_dosen, ka.bobot_sebaran_dosen, ka.bobot_pemborosan_ruang
+                FROM proses_optimasi po
+                JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+                WHERE po.algoritma = 'GENETIC_ALGORITHM'
+                  AND po.status_proses = 'COMPLETED'
+                ORDER BY po.id_proses DESC
+                LIMIT 1;
+                """
+            )
+            row = cursor.fetchone()
+
+        if not row:
+            return None
+
+        before = self._decode_json(row.get("penalti_sebelum_detail")) or {}
+        after = self._decode_json(row.get("penalti_sesudah_detail")) or {}
+        full_report = self._decode_json(row.get("laporan_lengkap")) or {}
+
+        before_weighted = float(before.get("weighted", row.get("penalti_sebelum") or 0))
+        after_weighted = float(after.get("weighted", row.get("penalti_sesudah") or 0))
+        improvement_pct = (
+            round((before_weighted - after_weighted) / before_weighted * 100, 2)
+            if before_weighted > 0
+            else 0.0
+        )
+
+        before_norm = {
+            "gap_penalty": int(before.get("gap_penalty", 0)),
+            "pref_penalty": int(before.get("pref_penalty", 0)),
+            "spread_penalty": int(before.get("spread_penalty", 0)),
+            "waste_penalty": int(before.get("waste_penalty", 0)),
+            "weighted": before_weighted,
+        }
+        after_norm = {
+            "gap_penalty": int(after.get("gap_penalty", 0)),
+            "pref_penalty": int(after.get("pref_penalty", 0)),
+            "spread_penalty": int(after.get("spread_penalty", 0)),
+            "waste_penalty": int(after.get("waste_penalty", 0)),
+            "weighted": after_weighted,
+        }
+        ts = row.get("waktu_selesai")
+        return {
+            "run_id": int(row["id_proses"]),
+            "source_version_id": row.get("id_versi_awal"),
+            "result_version_id": row.get("id_versi_hasil"),
+            "status": row.get("status_proses"),
+            "seed": row.get("seed_random"),
+            "generations_run": int(row.get("generasi_tercapai") or 0),
+            "elapsed_seconds": float(row.get("durasi_detik") or 0.0),
+            "before": before_norm,
+            "after": after_norm,
+            "improvement_pct": improvement_pct,
+            "moved_classes": full_report.get("moved_classes"),
+            "total_classes": full_report.get("total_classes"),
+            "hard_violations_before": full_report.get("hard_violations_before", 0),
+            "hard_violations_after": full_report.get("hard_violations_after", 0),
+            "fitness_history": full_report.get("fitness_history") or [],
+            "params": {
+                "population_size": int(row.get("ukuran_populasi") or 40),
+                "generations": int(row.get("maks_generasi") or 80),
+                "crossover_rate": float(row.get("peluang_crossover") or 0.85),
+                "mutation_rate": float(row.get("peluang_mutasi") or 0.03),
+                "w_gap": int(row.get("bobot_gap") or 10),
+                "w_pref": int(row.get("bobot_preferensi_dosen") or 4),
+                "w_spread": int(row.get("bobot_sebaran_dosen") or 3),
+                "w_waste": int(row.get("bobot_pemborosan_ruang") or 1),
+            },
+            "waktu_selesai": ts.isoformat() if hasattr(ts, "isoformat") else (str(ts) if ts else None),
+        }
+
     def get_validation_report(self, version_id: Optional[int] = None) -> Dict[str, Any]:
         conn = get_db_connection()
         try:
@@ -2210,8 +2801,10 @@ class MySQLDataStore:
                             "compliance_pct": 100.0,
                         },
                         "issues": [],
+                        "optimization_comparison": self._get_latest_ga_comparison(cursor, None),
                     }
                 report = self._sync_and_build_validation(cursor, vid)
+                report["optimization_comparison"] = self._get_latest_ga_comparison(cursor, vid)
             conn.commit()
             return report
         except Exception:
