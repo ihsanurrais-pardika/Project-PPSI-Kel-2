@@ -10,7 +10,7 @@ from typing import List, Dict, Tuple, Optional, Set
 from collections import defaultdict
 from ortools.sat.python import cp_model
 
-from app.engine.domain_models import (
+from app.models.domain import (
     CourseClass,
     Room,
     TimeSlot,
@@ -99,6 +99,8 @@ class CPSATSchedulerModel:
         if room.capacity < course.size:
             return False
         if room.room_type != "Umum" and course.room_type != room.room_type:
+            return False
+        if course.requires_accessibility and room.floor != 1 and "Akses Datar" not in room.features:
             return False
         return True
 
@@ -248,9 +250,11 @@ class CPSATSchedulerModel:
                     has_next[i] = next_ind
 
                 # Variabel gap[i] = 1 jika slot i kosong tapi ada kuliah sebelum dan sesudahnya:
-                # gap >= has_prev + has_next - 1 - z
                 for i in range(1, m - 1):
                     gap_var = self.model.NewBoolVar(f"gap_{g.id}_{day_slots[i].id}")
+                    self.model.Add(gap_var <= has_prev[i])
+                    self.model.Add(gap_var <= has_next[i])
+                    self.model.Add(gap_var + z_vars[i] <= 1)
                     self.model.Add(gap_var >= has_prev[i] + has_next[i] - 1 - z_vars[i])
                     self.gap_vars.append(gap_var)
 
