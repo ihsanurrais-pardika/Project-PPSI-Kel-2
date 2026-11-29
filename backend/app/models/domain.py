@@ -98,6 +98,8 @@ class CourseClass:
     sks: int = 2
     room_type: str = RoomType.TEORI.value
     is_mandatory: bool = True
+    preferred_days: List[str] = field(default_factory=list)
+    requires_accessibility: bool = False
 
 
 @dataclass
