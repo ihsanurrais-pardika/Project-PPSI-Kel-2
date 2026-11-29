@@ -67,7 +67,7 @@ python backend/scripts/run_solver.py
 
 ## 5. Genetic Algorithm (GA)
 
-GA mengoptimasi draf CP-SAT yang tersimpan di database, dengan hard constraint tetap dijaga saat repair. Parameter dan riwayat run (seed aktual, parameter, penalti sebelum/sesudah, serta status) dicatat ke `konfigurasi_algoritma` dan `proses_optimasi`.
+GA mengoptimasi draf CP-SAT yang tersimpan di database, dengan hard constraint tetap dijaga saat repair. Fitness GA memakai komponen dan rumus objective yang sama dengan CP-SAT: penalti gap rombel, preferensi waktu dosen, sebaran hari mengajar dosen, dan pemborosan kapasitas ruang. Untuk sumber `db`, GA mewarisi bobot aktual dari run pembentuk versi jadwal; bobot default keduanya adalah `10/4/3/1`. Skor hard-constraint GA diprioritaskan terpisah dari objective soft constraint. Parameter dan riwayat run (seed aktual, parameter, penalti sebelum/sesudah, serta status) dicatat ke `konfigurasi_algoritma` dan `proses_optimasi`.
 
 Sebelum pertama kali memakai endpoint GA, terapkan migrasi database dari root proyek:
 

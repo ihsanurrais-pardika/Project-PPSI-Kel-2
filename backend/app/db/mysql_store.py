@@ -252,8 +252,10 @@ class MySQLDataStore:
                 id_pembuat, nama_konfigurasi, ukuran_populasi,
                 peluang_crossover, peluang_mutasi, maks_generasi,
                 bobot_preferensi_hari, bobot_kondisi_pribadi,
-                bobot_beban_harian, bobot_pemerataan, parameter_lengkap
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                bobot_beban_harian, bobot_pemerataan, bobot_gap,
+                bobot_preferensi_dosen, bobot_sebaran_dosen,
+                bobot_pemborosan_ruang, parameter_lengkap
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
             """,
             (
                 actor_id,
@@ -263,9 +265,13 @@ class MySQLDataStore:
                 params.mutation_rate,
                 params.generations,
                 params.w_pref,
-                params.w_condition,
-                params.w_daily_load,
-                params.w_balance,
+                params.w_gap,
+                params.w_waste,
+                params.w_spread,
+                params.w_gap,
+                params.w_pref,
+                params.w_spread,
+                params.w_waste,
                 json.dumps(params.model_dump(), separators=(",", ":")),
             ),
         )
@@ -284,8 +290,9 @@ class MySQLDataStore:
                 cursor.execute(
                     """
                     SELECT parameter_lengkap, ukuran_populasi, peluang_crossover,
-                           peluang_mutasi, maks_generasi, bobot_preferensi_hari,
-                           bobot_kondisi_pribadi, bobot_beban_harian, bobot_pemerataan
+                           peluang_mutasi, maks_generasi, bobot_gap,
+                           bobot_preferensi_dosen, bobot_sebaran_dosen,
+                           bobot_pemborosan_ruang
                     FROM konfigurasi_algoritma
                     WHERE nama_konfigurasi LIKE 'GA:%'
                     ORDER BY id_konfigurasi DESC LIMIT 1;
@@ -294,16 +301,20 @@ class MySQLDataStore:
                 row = cursor.fetchone()
                 if not row:
                     return GAParams()
-                values = self._decode_json(row["parameter_lengkap"]) or {
-                    "population_size": int(row["ukuran_populasi"]),
-                    "crossover_rate": float(row["peluang_crossover"]),
-                    "mutation_rate": float(row["peluang_mutasi"]),
-                    "generations": int(row["maks_generasi"]),
-                    "w_pref": float(row["bobot_preferensi_hari"]),
-                    "w_condition": float(row["bobot_kondisi_pribadi"]),
-                    "w_daily_load": float(row["bobot_beban_harian"]),
-                    "w_balance": float(row["bobot_pemerataan"]),
-                }
+                values = self._decode_json(row["parameter_lengkap"]) or {}
+                values.setdefault("population_size", int(row["ukuran_populasi"]))
+                values.setdefault("crossover_rate", float(row["peluang_crossover"]))
+                values.setdefault("mutation_rate", float(row["peluang_mutasi"]))
+                values.setdefault("generations", int(row["maks_generasi"]))
+                if not {"w_gap", "w_pref", "w_spread", "w_waste"}.issubset(values):
+                    values.update(
+                        {
+                            "w_gap": int(row["bobot_gap"]),
+                            "w_pref": int(row["bobot_preferensi_dosen"]),
+                            "w_spread": int(row["bobot_sebaran_dosen"]),
+                            "w_waste": int(row["bobot_pemborosan_ruang"]),
+                        }
+                    )
                 return GAParams.model_validate(values)
         finally:
             conn.close()
@@ -318,6 +329,47 @@ class MySQLDataStore:
         finally:
             conn.close()
         return params
+
+    def get_objective_weights_for_version(self, version_id: int) -> ObjectiveWeights:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT po.algoritma, ka.bobot_gap, ka.bobot_preferensi_dosen,
+                           ka.bobot_sebaran_dosen, ka.bobot_pemborosan_ruang,
+                           ka.bobot_preferensi_hari, ka.bobot_kondisi_pribadi,
+                           ka.bobot_beban_harian, ka.bobot_pemerataan
+                    FROM proses_optimasi po
+                    JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+                    WHERE po.id_versi_hasil = %s
+                    ORDER BY po.id_proses DESC LIMIT 1;
+                    """,
+                    (version_id,),
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return ObjectiveWeights()
+
+                weights = {
+                    "w_gap": int(row["bobot_gap"]),
+                    "w_pref": int(row["bobot_preferensi_dosen"]),
+                    "w_spread": int(row["bobot_sebaran_dosen"]),
+                    "w_waste": int(row["bobot_pemborosan_ruang"]),
+                }
+                defaults = {"w_gap": 10, "w_pref": 4, "w_spread": 3, "w_waste": 1}
+                if row["algoritma"] == "CP-SAT" and weights == defaults:
+                    legacy_weights = {
+                        "w_gap": int(row["bobot_kondisi_pribadi"]),
+                        "w_pref": int(row["bobot_preferensi_hari"]),
+                        "w_spread": int(row["bobot_pemerataan"]),
+                        "w_waste": int(row["bobot_beban_harian"]),
+                    }
+                    if legacy_weights != defaults:
+                        weights = legacy_weights
+                return ObjectiveWeights(**weights)
+        finally:
+            conn.close()
 
     def create_ga_run(
         self, params: GAParams, actor_email: Optional[str], source_version_id: int
@@ -420,15 +472,26 @@ class MySQLDataStore:
             conn.close()
 
     def _ga_run_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        pen_before = self._decode_json(row["penalti_sebelum_detail"])
+        pen_after = self._decode_json(row["penalti_sesudah_detail"])
+        report = self._decode_json(row.get("laporan_lengkap"))
+        improvement_pct = None
+        if isinstance(report, dict) and report.get("improvement_pct") is not None:
+            improvement_pct = report.get("improvement_pct")
+        elif isinstance(pen_before, dict) and isinstance(pen_after, dict):
+            bw = float(pen_before.get("weighted") or 0)
+            aw = float(pen_after.get("weighted") or 0)
+            improvement_pct = round((bw - aw) / bw * 100, 1) if bw > 0 else 0.0
         return {
             "run_id": int(row["id_proses"]),
             "status": row["status_proses"],
             "generation": row["generasi_tercapai"] or 0,
             "seed": row["seed_random"],
             "params": self._decode_json(row["parameter_lengkap"]),
-            "penalty_before": self._decode_json(row["penalti_sebelum_detail"]),
-            "penalty_after": self._decode_json(row["penalti_sesudah_detail"]),
-            "report": self._decode_json(row.get("laporan_lengkap")),
+            "penalty_before": pen_before,
+            "penalty_after": pen_after,
+            "improvement_pct": improvement_pct,
+            "report": report,
             "elapsed_seconds": float(row["durasi_detik"]) if row["durasi_detik"] is not None else None,
             "error": row["pesan_error"],
             "started_at": row["waktu_mulai"].isoformat() if row["waktu_mulai"] else None,
@@ -1630,8 +1693,10 @@ class MySQLDataStore:
                         id_pembuat, nama_konfigurasi, ukuran_populasi,
                         peluang_crossover, peluang_mutasi, maks_generasi,
                         bobot_preferensi_hari, bobot_kondisi_pribadi,
-                        bobot_beban_harian, bobot_pemerataan
-                    ) VALUES (%s, %s, %s, 0, 0, %s, %s, %s, %s, %s);
+                        bobot_beban_harian, bobot_pemerataan, bobot_gap,
+                        bobot_preferensi_dosen, bobot_sebaran_dosen,
+                        bobot_pemborosan_ruang
+                    ) VALUES (%s, %s, %s, 0, 0, %s, %s, %s, %s, %s, %s, %s, %s, %s);
                     """,
                     (
                         admin_id,
@@ -1642,6 +1707,10 @@ class MySQLDataStore:
                         float(wt.w_gap),
                         float(wt.w_waste),
                         float(wt.w_spread),
+                        float(wt.w_gap),
+                        float(wt.w_pref),
+                        float(wt.w_spread),
+                        float(wt.w_waste),
                     ),
                 )
                 id_konfig = int(cursor.lastrowid)
@@ -2602,6 +2671,110 @@ class MySQLDataStore:
             "issues": all_items,
         }
 
+    def _get_latest_ga_comparison(
+        self, cursor, version_id: Optional[int] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Ambil ringkasan perbandingan penalti sebelum/sesudah optimasi GA dari proses_optimasi."""
+        row = None
+        if version_id is not None:
+            cursor.execute(
+                """
+                SELECT po.id_proses, po.id_versi_awal, po.id_versi_hasil, po.status_proses,
+                       po.generasi_tercapai, po.seed_random, po.penalti_sebelum, po.penalti_sesudah,
+                       po.penalti_sebelum_detail, po.penalti_sesudah_detail, po.laporan_lengkap,
+                       po.durasi_detik, po.waktu_selesai,
+                       ka.ukuran_populasi, ka.maks_generasi, ka.peluang_crossover, ka.peluang_mutasi,
+                       ka.bobot_gap, ka.bobot_preferensi_dosen, ka.bobot_sebaran_dosen, ka.bobot_pemborosan_ruang
+                FROM proses_optimasi po
+                JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+                WHERE po.algoritma = 'GENETIC_ALGORITHM'
+                  AND po.status_proses = 'COMPLETED'
+                  AND (po.id_versi_hasil = %s OR po.id_versi_awal = %s)
+                ORDER BY po.id_proses DESC
+                LIMIT 1;
+                """,
+                (version_id, version_id),
+            )
+            row = cursor.fetchone()
+
+        if not row:
+            cursor.execute(
+                """
+                SELECT po.id_proses, po.id_versi_awal, po.id_versi_hasil, po.status_proses,
+                       po.generasi_tercapai, po.seed_random, po.penalti_sebelum, po.penalti_sesudah,
+                       po.penalti_sebelum_detail, po.penalti_sesudah_detail, po.laporan_lengkap,
+                       po.durasi_detik, po.waktu_selesai,
+                       ka.ukuran_populasi, ka.maks_generasi, ka.peluang_crossover, ka.peluang_mutasi,
+                       ka.bobot_gap, ka.bobot_preferensi_dosen, ka.bobot_sebaran_dosen, ka.bobot_pemborosan_ruang
+                FROM proses_optimasi po
+                JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+                WHERE po.algoritma = 'GENETIC_ALGORITHM'
+                  AND po.status_proses = 'COMPLETED'
+                ORDER BY po.id_proses DESC
+                LIMIT 1;
+                """
+            )
+            row = cursor.fetchone()
+
+        if not row:
+            return None
+
+        before = self._decode_json(row.get("penalti_sebelum_detail")) or {}
+        after = self._decode_json(row.get("penalti_sesudah_detail")) or {}
+        full_report = self._decode_json(row.get("laporan_lengkap")) or {}
+
+        before_weighted = float(before.get("weighted", row.get("penalti_sebelum") or 0))
+        after_weighted = float(after.get("weighted", row.get("penalti_sesudah") or 0))
+        improvement_pct = (
+            round((before_weighted - after_weighted) / before_weighted * 100, 2)
+            if before_weighted > 0
+            else 0.0
+        )
+
+        before_norm = {
+            "gap_penalty": int(before.get("gap_penalty", 0)),
+            "pref_penalty": int(before.get("pref_penalty", 0)),
+            "spread_penalty": int(before.get("spread_penalty", 0)),
+            "waste_penalty": int(before.get("waste_penalty", 0)),
+            "weighted": before_weighted,
+        }
+        after_norm = {
+            "gap_penalty": int(after.get("gap_penalty", 0)),
+            "pref_penalty": int(after.get("pref_penalty", 0)),
+            "spread_penalty": int(after.get("spread_penalty", 0)),
+            "waste_penalty": int(after.get("waste_penalty", 0)),
+            "weighted": after_weighted,
+        }
+        ts = row.get("waktu_selesai")
+        return {
+            "run_id": int(row["id_proses"]),
+            "source_version_id": row.get("id_versi_awal"),
+            "result_version_id": row.get("id_versi_hasil"),
+            "status": row.get("status_proses"),
+            "seed": row.get("seed_random"),
+            "generations_run": int(row.get("generasi_tercapai") or 0),
+            "elapsed_seconds": float(row.get("durasi_detik") or 0.0),
+            "before": before_norm,
+            "after": after_norm,
+            "improvement_pct": improvement_pct,
+            "moved_classes": full_report.get("moved_classes"),
+            "total_classes": full_report.get("total_classes"),
+            "hard_violations_before": full_report.get("hard_violations_before", 0),
+            "hard_violations_after": full_report.get("hard_violations_after", 0),
+            "fitness_history": full_report.get("fitness_history") or [],
+            "params": {
+                "population_size": int(row.get("ukuran_populasi") or 40),
+                "generations": int(row.get("maks_generasi") or 80),
+                "crossover_rate": float(row.get("peluang_crossover") or 0.85),
+                "mutation_rate": float(row.get("peluang_mutasi") or 0.03),
+                "w_gap": int(row.get("bobot_gap") or 10),
+                "w_pref": int(row.get("bobot_preferensi_dosen") or 4),
+                "w_spread": int(row.get("bobot_sebaran_dosen") or 3),
+                "w_waste": int(row.get("bobot_pemborosan_ruang") or 1),
+            },
+            "waktu_selesai": ts.isoformat() if hasattr(ts, "isoformat") else (str(ts) if ts else None),
+        }
+
     def get_validation_report(self, version_id: Optional[int] = None) -> Dict[str, Any]:
         conn = get_db_connection()
         try:
@@ -2628,8 +2801,10 @@ class MySQLDataStore:
                             "compliance_pct": 100.0,
                         },
                         "issues": [],
+                        "optimization_comparison": self._get_latest_ga_comparison(cursor, None),
                     }
                 report = self._sync_and_build_validation(cursor, vid)
+                report["optimization_comparison"] = self._get_latest_ga_comparison(cursor, vid)
             conn.commit()
             return report
         except Exception:

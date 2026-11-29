@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from app.engine.genetic import GAProblem, apply_genes_to_result, genes_from_result
 from app.engine.params import GAParams
+from app.models.domain import ObjectiveWeights
 
 _lock = threading.Lock()
 _runs: Dict[int, Dict[str, Any]] = {}
@@ -53,7 +54,7 @@ def load_inputs(source: str, department: Optional[str], store):
         )
         if draft.status not in ("OPTIMAL", "FEASIBLE"):
             raise ValueError(f"Draf demo tidak dapat dijadwalkan (status {draft.status}).")
-        return courses, rooms, slots, lecturers, groups, draft
+        return courses, rooms, slots, lecturers, groups, draft, ObjectiveWeights()
 
     if source != "db":
         raise ValueError("source harus bernilai 'db' atau 'demo'.")
@@ -79,7 +80,12 @@ def load_inputs(source: str, department: Optional[str], store):
     missing_ids = scheduled_id_set - {course.id for course in courses}
     if missing_ids:
         raise ValueError(f"Data kelas tidak lengkap untuk jadwal: {', '.join(sorted(missing_ids)[:10])}.")
-    return courses, rooms, slots, lecturers, groups, draft
+    weights = (
+        store.get_objective_weights_for_version(draft.version_id)
+        if draft.version_id is not None and hasattr(store, "get_objective_weights_for_version")
+        else ObjectiveWeights()
+    )
+    return courses, rooms, slots, lecturers, groups, draft, weights
 
 
 def start_run(
@@ -93,7 +99,15 @@ def start_run(
     if department:
         _department_code(department)
     inputs = load_inputs(source, department, store)
-    courses, _, _, _, _, draft = inputs
+    courses, _, _, _, _, draft, weights = inputs
+    params = params.model_copy(
+        update={
+            "w_gap": weights.w_gap,
+            "w_pref": weights.w_pref,
+            "w_spread": weights.w_spread,
+            "w_waste": weights.w_waste,
+        }
+    )
     process_id = None
 
     if source == "db":
@@ -140,7 +154,7 @@ def _execute(run_id: int, params: GAParams, inputs, department: Optional[str], s
     run = _runs[run_id]
     process_id = run["process_id"]
     try:
-        courses, rooms, slots, lecturers, groups, draft = inputs
+        courses, rooms, slots, lecturers, groups, draft, _weights = inputs
         problem = GAProblem(courses, rooms, slots, lecturers, groups, params)
         if department:
             target_department = _department_code(department)

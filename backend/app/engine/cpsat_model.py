@@ -250,9 +250,11 @@ class CPSATSchedulerModel:
                     has_next[i] = next_ind
 
                 # Variabel gap[i] = 1 jika slot i kosong tapi ada kuliah sebelum dan sesudahnya:
-                # gap >= has_prev + has_next - 1 - z
                 for i in range(1, m - 1):
                     gap_var = self.model.NewBoolVar(f"gap_{g.id}_{day_slots[i].id}")
+                    self.model.Add(gap_var <= has_prev[i])
+                    self.model.Add(gap_var <= has_next[i])
+                    self.model.Add(gap_var + z_vars[i] <= 1)
                     self.model.Add(gap_var >= has_prev[i] + has_next[i] - 1 - z_vars[i])
                     self.gap_vars.append(gap_var)
 

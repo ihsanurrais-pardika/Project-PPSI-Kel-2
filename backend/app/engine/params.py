@@ -13,15 +13,11 @@ class GAParams(BaseModel):
     stagnation_limit: int = Field(30, ge=1, le=1000)
     seed: Optional[int] = Field(None, ge=0, le=2**31 - 1)
 
-    # Bobot soft constraint (selaras kolom bobot_* di KonfigurasiAlgoritma)
-    w_pref: float = Field(4, ge=0)        # bobot_preferensi_hari
-    w_condition: float = Field(3, ge=0)   # bobot_kondisi_pribadi
-    w_daily_load: float = Field(2, ge=0)  # bobot_beban_harian
-    w_balance: float = Field(1, ge=0)     # bobot_pemerataan
-
-    max_daily_slots_lecturer: int = Field(4, ge=1)   # batas slot mengajar dosen/hari
-    max_daily_slots_group: int = Field(5, ge=1)      # batas slot kuliah rombel/hari
-    max_consecutive_slots: int = Field(3, ge=1)      # batas mengajar beruntun
+    # Bobot objective yang sama dengan ObjectiveWeights pada model CP-SAT.
+    w_gap: int = Field(10, ge=0)
+    w_pref: int = Field(4, ge=0)
+    w_spread: int = Field(3, ge=0)
+    w_waste: int = Field(1, ge=0)
 
     @model_validator(mode="after")
     def validate_population_settings(self) -> "GAParams":
