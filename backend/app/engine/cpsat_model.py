@@ -8,7 +8,13 @@ Mengimplementasikan spesifikasi formal task.md:
 
 from typing import List, Dict, Tuple, Optional, Set
 from collections import defaultdict
-from ortools.sat.python import cp_model
+
+try:
+    from ortools.sat.python import cp_model
+    ORTOOLS_AVAILABLE = True
+except (ImportError, OSError):
+    cp_model = None  # type: ignore
+    ORTOOLS_AVAILABLE = False
 
 from app.models.domain import (
     CourseClass,
@@ -56,7 +62,7 @@ class CPSATSchedulerModel:
             self.slots_by_day[s.day].append(s)
 
         # CP-SAT Model instance
-        self.model = cp_model.CpModel()
+        self.model = cp_model.CpModel() if ORTOOLS_AVAILABLE else None
 
         # Variabel keputusan
         # y[c_id, r_id, s_id] = 1 jika kelas c mulai di ruang r pada slot s
@@ -323,7 +329,7 @@ class CPSATSchedulerModel:
             self.model.Minimize(sum(objective_expr))
 
     def extract_solution(
-        self, solver: cp_model.CpSolver
+        self, solver: "cp_model.CpSolver"
     ) -> Tuple[List[ScheduledClassOutput], PenaltyBreakdown]:
         """
         Mengekstrak hasil pemecahan solver menjadi struktur DTO.
