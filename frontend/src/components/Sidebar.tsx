@@ -162,9 +162,11 @@ export const Sidebar: React.FC = () => {
     <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 select-none h-screen sticky top-0 overflow-y-auto">
       {/* Brand & Logo */}
       <div className="p-5 border-b border-slate-100 flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center text-white font-extrabold text-base shadow-md shadow-blue-500/20">
-          FTI
-        </div>
+        <img
+          src="/LOGO_FTI_SOSMED-03.png"
+          alt="Logo FTI UNAND"
+          className="w-10 h-10 object-contain rounded-xl shrink-0"
+        />
         <div>
           <div className="font-extrabold text-xs tracking-tight text-slate-900 leading-tight">
             UNIVERSITAS ANDALAS
