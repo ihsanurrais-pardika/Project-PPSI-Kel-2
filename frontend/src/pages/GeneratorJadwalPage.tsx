@@ -33,19 +33,30 @@ export const GeneratorJadwalPage: React.FC = () => {
     submitScheduleToWadek,
     latestCPSATResult,
     backendClasses,
+    rooms,
+    validationReport,
+    activeSemesterInfo,
   } = useApp();
 
   const [selectedDeptScope, setSelectedDeptScope] = useState<'ALL' | 'TK' | 'SI' | 'IF'>('ALL');
   const [isRunningSolver, setIsRunningSolver] = useState(false);
   const [solverProgress, setSolverProgress] = useState(100);
 
-  const activeClasses = backendClasses.filter((c) => c.requires_room);
+  const activeClasses = backendClasses.filter((c) => c.requires_room && c.status_kelas !== 'DIBATALKAN');
   const scopeCounts = {
-    ALL: activeClasses.length || 191,
+    ALL: activeClasses.length,
     TK: activeClasses.filter((c) => c.department.toUpperCase() === 'TK').length,
     SI: activeClasses.filter((c) => c.department.toUpperCase() === 'SI').length,
     IF: activeClasses.filter((c) => c.department.toUpperCase() === 'IF').length,
   };
+
+  const totalRoomsCount = rooms.length;
+  const labRoomsCount = rooms.filter((r) => r.type === 'Laboratorium').length;
+  const theoryRoomsCount = Math.max(0, totalRoomsCount - labRoomsCount);
+  const roomBreakdownLabel =
+    labRoomsCount > 0
+      ? `${theoryRoomsCount} Teori + ${labRoomsCount} Lab`
+      : `${totalRoomsCount} Ruang Terbuka (Umum)`;
 
   const handleRerunSolver = async () => {
     setIsRunningSolver(true);
@@ -73,9 +84,12 @@ export const GeneratorJadwalPage: React.FC = () => {
       setIsRunningSolver(false);
       if (res && (res.status === 'OPTIMAL' || res.status === 'FEASIBLE')) {
         showToast(
-          `Komputasi CP-SAT Selesai: Status ${res.status} (${res.wall_time_seconds}s) dengan 0 bentrok!`,
+          `Komputasi CP-SAT Selesai: Status ${res.status} (${res.wall_time_seconds}s) • ${res.scheduled_classes}/${res.total_classes} kelas!`,
           'success'
         );
+      } else if (res) {
+        const reason = res.diagnostics?.conflict_notes?.[0] || `Solver berhenti dengan status ${res.status}.`;
+        showToast(reason, 'warning');
       }
     } catch (e: any) {
       clearInterval(progressInterval);
@@ -106,12 +120,14 @@ export const GeneratorJadwalPage: React.FC = () => {
         }
       : {
           batchId: '#SCH-CP-SAT-FTI-2026',
-          academicYear: '2025/2026 Ganjil',
-          solver: 'Google OR-Tools CP-SAT v9.15',
-          status: 'OPTIMAL',
-          executionTimeSeconds: 0.42,
-          scheduledClasses: backendClasses.filter((c) => c.requires_room).length || 191,
-          totalClasses: backendClasses.length || 196,
+          academicYear: activeSemesterInfo
+            ? `${activeSemesterInfo.tahun_ajaran} ${activeSemesterInfo.jenis_semester}`
+            : '2026/2027 Ganjil',
+          solver: 'Google OR-Tools CP-SAT',
+          status: 'BELUM_DIJALANKAN',
+          executionTimeSeconds: 0,
+          scheduledClasses: 0,
+          totalClasses: activeClasses.length,
         };
 
     const blob = new Blob([JSON.stringify(logData, null, 2)], { type: 'application/json' });
@@ -123,18 +139,22 @@ export const GeneratorJadwalPage: React.FC = () => {
     showToast('Log eksekusi solver CP-SAT (.JSON) berhasil diunduh.', 'success');
   };
 
-  // Metrik riil dari solver
-  const scheduledCount = latestCPSATResult
-    ? latestCPSATResult.scheduled_classes
-    : backendClasses.filter((c) => c.requires_room).length || 191;
-  const wallTime = latestCPSATResult ? `${latestCPSATResult.wall_time_seconds}s` : '0.42s';
-  const solverStatus = latestCPSATResult ? latestCPSATResult.status : 'OPTIMAL';
+  // Metrik riil dari solver & laporan validasi backend
+  const hasSolverRun = Boolean(latestCPSATResult);
+  const scheduledCount = latestCPSATResult ? latestCPSATResult.scheduled_classes : activeClasses.length;
+  const totalTargetCount = latestCPSATResult ? latestCPSATResult.total_classes : activeClasses.length;
+  const wallTime = latestCPSATResult ? `${latestCPSATResult.wall_time_seconds}s` : '—';
+  const solverStatus = latestCPSATResult ? latestCPSATResult.status : 'BELUM DIJALANKAN';
+  const solverSuccess = solverStatus === 'OPTIMAL' || solverStatus === 'FEASIBLE';
+  const hardConflictsCount = validationReport?.summary?.hard_conflicts_count ?? (solverSuccess ? 0 : null);
+  const softWarningsCount = validationReport?.summary?.soft_warnings_count ?? null;
+  const isConstraintHealthy = solverSuccess && (hardConflictsCount === null || hardConflictsCount === 0);
   const penalties = latestCPSATResult?.penalty_breakdown || {
     gap_penalty: 0,
     pref_penalty: 0,
-    spread_penalty: 8,
-    waste_penalty: 54,
-    total_weighted_penalty: 78,
+    spread_penalty: 0,
+    waste_penalty: 0,
+    total_weighted_penalty: 0,
   };
 
   return (
@@ -236,7 +256,9 @@ export const GeneratorJadwalPage: React.FC = () => {
               Alur Pipeline Solver CP-SAT
             </h3>
             <p className="text-xs text-slate-500">
-              Status Eksekusi • {solverStatus} (0 Bentrok Ruang & Dosen)
+              Status Eksekusi • {solverStatus}
+              {hardConflictsCount !== null ? ` (${hardConflictsCount} Bentrok Keras)` : ''}
+              {selectedDeptScope !== 'ALL' ? ` • Mode Prodi ${selectedDeptScope} (menimpa versi draft)` : ''}
             </p>
           </div>
           <span className="text-xs font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">
@@ -285,7 +307,21 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-bold text-slate-800 truncate">4. 7 Hard Constraints</div>
-              <div className="text-[10px] text-emerald-600 font-semibold truncate">7/7 Valid 100%</div>
+              <div
+                className={`text-[10px] font-semibold truncate ${
+                  !hasSolverRun
+                    ? 'text-slate-400'
+                    : isConstraintHealthy
+                    ? 'text-emerald-600'
+                    : 'text-amber-600'
+                }`}
+              >
+                {!hasSolverRun
+                  ? 'Menunggu Eksekusi'
+                  : isConstraintHealthy
+                  ? '7/7 Valid 100%'
+                  : `${hardConflictsCount ?? '?'} Konflik Terdeteksi`}
+              </div>
             </div>
           </div>
 
@@ -325,20 +361,38 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-800">{scheduledCount} Kelas</div>
-          <p className="text-xs text-slate-500 mt-1">100% Terjadwal di Ruangan</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {hasSolverRun
+              ? `${scheduledCount} dari ${totalTargetCount} kelas terjadwal`
+              : `${totalTargetCount} kelas aktif siap dijadwalkan`}
+          </p>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Dosen Bebas Konflik
+              Validasi Anti-Bentrok
             </span>
             <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
               <Users className="w-4 h-4" />
             </div>
           </div>
-          <div className="mt-2 text-2xl font-bold text-indigo-700">0 Bentrok</div>
-          <p className="text-xs text-slate-500 mt-1">Mendukung Team Teaching Tandem</p>
+          <div
+            className={`mt-2 text-2xl font-bold ${
+              hardConflictsCount === null
+                ? 'text-slate-400'
+                : hardConflictsCount === 0
+                ? 'text-indigo-700'
+                : 'text-rose-600'
+            }`}
+          >
+            {hardConflictsCount === null ? '—' : `${hardConflictsCount} Bentrok`}
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            {softWarningsCount !== null
+              ? `${softWarningsCount} Peringatan Transit / Kapasitas`
+              : 'Sweep-Line Jam Aktual & Jeda Jumat'}
+          </p>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
@@ -350,8 +404,8 @@ export const GeneratorJadwalPage: React.FC = () => {
               <Building className="w-4 h-4" />
             </div>
           </div>
-          <div className="mt-2 text-2xl font-bold text-purple-700">16 Ruangan</div>
-          <p className="text-xs text-slate-500 mt-1">11 Teori + 5 Lab Terpadu</p>
+          <div className="mt-2 text-2xl font-bold text-purple-700">{totalRoomsCount} Ruangan</div>
+          <p className="text-xs text-slate-500 mt-1">{roomBreakdownLabel}</p>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
@@ -388,9 +442,25 @@ export const GeneratorJadwalPage: React.FC = () => {
                 </div>
               </div>
               <div className="text-right">
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  7 / 7 VALID
+                <span
+                  className={`inline-flex items-center gap-1 text-xs font-bold border px-2.5 py-1 rounded-md ${
+                    !hasSolverRun
+                      ? 'text-slate-600 bg-slate-100 border-slate-200'
+                      : isConstraintHealthy
+                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                      : 'text-rose-700 bg-rose-50 border-rose-200'
+                  }`}
+                >
+                  {isConstraintHealthy ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                  )}
+                  {!hasSolverRun
+                    ? 'BELUM DIUJI'
+                    : isConstraintHealthy
+                    ? '7 / 7 VALID'
+                    : `${hardConflictsCount ?? '?'} BENTROK KERAS`}
                 </span>
                 <span className="block text-[10px] text-slate-400 mt-0.5">Google OR-Tools</span>
               </div>
@@ -409,9 +479,11 @@ export const GeneratorJadwalPage: React.FC = () => {
               <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
                 <div>
                   <div className="font-semibold text-slate-800">4.2 Larangan Tumpang Tindih Ruang</div>
-                  <div className="text-[11px] text-slate-500">Satu ruang hanya boleh dipakai 1 kelas per slot waktu (AddNoOverlap).</div>
+                  <div className="text-[11px] text-slate-500">Satu ruang bebas irisan jam aktual (checkpoint sweep-line).</div>
                 </div>
-                <span className="font-bold text-emerald-600 shrink-0">0 Bentrok</span>
+                <span className="font-bold text-emerald-600 shrink-0">
+                  {isConstraintHealthy ? '0 Bentrok' : solverStatus}
+                </span>
               </div>
 
               <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
@@ -432,16 +504,16 @@ export const GeneratorJadwalPage: React.FC = () => {
 
               <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
                 <div>
-                  <div className="font-semibold text-slate-800">4.5 Kapasitas &amp; Kesesuaian Tipe Ruang</div>
-                  <div className="text-[11px] text-slate-500">Cap_r &ge; Size_c dan Lab wajib di Lab, Teori di Teori.</div>
+                  <div className="font-semibold text-slate-800">4.5 Kapasitas, Tipe Ruang &amp; Aksesibilitas Lantai 1</div>
+                  <div className="text-[11px] text-slate-500">Cap_r &ge; Size_c, kesesuaian Teori/Lab/Umum, &amp; prioritas Lantai 1 bagi kelas difabel.</div>
                 </div>
                 <span className="font-bold text-emerald-600 shrink-0">100% Sesuai</span>
               </div>
 
               <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
                 <div>
-                  <div className="font-semibold text-slate-800">4.6 Batas Hari (Day Boundary) &amp; 4.7 Halangan Dosen</div>
-                  <div className="text-[11px] text-slate-500">Kuliah tidak melompati hari dan menghormati slot halangan dosen.</div>
+                  <div className="font-semibold text-slate-800">4.6 Jeda Sholat Jumat, Batas Hari &amp; 4.7 Halangan Dosen</div>
+                  <div className="text-[11px] text-slate-500">Menghindari Jumat 11:55–13:20, batas 19:00 WIB, dan slot halangan wajib dosen.</div>
                 </div>
                 <span className="font-bold text-emerald-600 shrink-0">Zero Error</span>
               </div>
@@ -458,10 +530,11 @@ export const GeneratorJadwalPage: React.FC = () => {
               <span>WALLTIME: {wallTime}</span>
             </div>
             <div className="space-y-1 text-slate-300">
-              <p>Model: Google OR-Tools CP-SAT | Branching: PORTFOLIO_SEARCH</p>
-              <p>Workers: {cpsatParams.numWorkers} Threads | Linearization level: {cpsatParams.linearizationLevel}</p>
-              <p className="text-emerald-400 font-semibold">
-                &gt;&gt;&gt; Solution Status: {solverStatus} with 0 Hard Constraint Violations.
+              <p>Model: Google OR-Tools CP-SAT + 2-Phase LNS Fix-and-Optimize</p>
+              <p>Workers: {cpsatParams.numWorkers} Threads | Checkpoint: Continuous Clock Grid</p>
+              <p className={isConstraintHealthy ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'}>
+                &gt;&gt;&gt; Solution Status: {solverStatus}
+                {hardConflictsCount !== null ? ` (${hardConflictsCount} Hard Violations)` : '.'}
               </p>
             </div>
           </div>
@@ -645,7 +718,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                     <td className="py-2.5 px-4">
                       <div className="font-semibold text-slate-900">{item.course_name}</div>
                       <div className="text-[10px] text-slate-400">
-                        {item.department} • Semester {item.semester} • {item.duration} SKS
+                        {item.department} • Semester {item.semester} • {item.sks ?? item.duration} SKS
                       </div>
                     </td>
                     <td className="py-2.5 px-2 text-center">
@@ -701,7 +774,9 @@ export const GeneratorJadwalPage: React.FC = () => {
               Draft Jadwal CP-SAT Siap Diajukan ke Wakil Dekan I
             </h4>
             <p className="text-xs text-slate-500">
-              100% Bebas Bentrok Ruang dan Dosen (Status: {solverStatus}).
+              {isConstraintHealthy
+                ? `Bebas Bentrok Ruang, Dosen, & Rombel (Status: ${solverStatus}).`
+                : `Status terakhir: ${solverStatus}. Jalankan optimasi sebelum mengirim draf ke Wakil Dekan I.`}
             </p>
           </div>
         </div>
