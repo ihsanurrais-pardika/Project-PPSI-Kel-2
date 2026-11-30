@@ -12,7 +12,28 @@ async function parseError(res: Response, fallback: string): Promise<string> {
   } catch {
     // ignore
   }
-  return `${fallback}: ${res.statusText}`;
+  return `${fallback}: ${res.statusText || `HTTP ${res.status}`}`;
+}
+
+async function fetchWithFallback(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, init);
+  } catch (err) {
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (!API_BASE_URL && isLocalHost) {
+      try {
+        return await fetch(`http://127.0.0.1:8000${path}`, init);
+      } catch {
+        // lanjutkan ke pesan error yang jelas
+      }
+    }
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Tidak dapat terhubung ke server backend di port 8000 (${reason}). Pastikan uvicorn backend & MySQL sedang berjalan.`
+    );
+  }
 }
 
 export interface BackendCourseItem {
@@ -607,7 +628,7 @@ export const apiService = {
   },
 
   async generateScheduleCPSAT(params: GenerateScheduleParams = {}): Promise<SolverResultResponse> {
-    const res = await fetch(`${API_BASE_URL}/api/schedule/generate`, {
+    const res = await fetchWithFallback('/api/schedule/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -617,8 +638,20 @@ export const apiService = {
   },
 
   async getLatestSchedule(): Promise<SolverResultResponse | null> {
-    const res = await fetch(`${API_BASE_URL}/api/schedule/latest`);
+    const res = await fetchWithFallback('/api/schedule/latest');
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat jadwal terbaru'));
+    return res.json();
+  },
+
+  async getScheduleVersions(limit = 50): Promise<ScheduleVersionSummary[]> {
+    const res = await fetchWithFallback(`/api/schedule/versions?limit=${limit}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat daftar versi jadwal'));
+    return res.json();
+  },
+
+  async getScheduleVersionDetail(versionId: number): Promise<SolverResultResponse> {
+    const res = await fetchWithFallback(`/api/schedule/versions/${versionId}`);
+    if (!res.ok) throw new Error(await parseError(res, `Gagal memuat jadwal Versi #${versionId}`));
     return res.json();
   },
 
@@ -1037,6 +1070,24 @@ export interface GARunStatusDTO {
   applied?: boolean;
   error?: string | null;
   report?: Omit<GARunReportDTO, 'run_id' | 'seed' | 'params'> | null;
+}
+
+export interface ScheduleVersionSummary {
+  version_id: number;
+  version_number: number;
+  tahap: string;
+  status_versi: string;
+  approval_status: 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
+  semester_label: string;
+  scheduled_classes: number;
+  algorithm: string;
+  solver_status: string;
+  total_penalty: number | null;
+  penalty_detail?: GAPenaltyDetailDTO | null;
+  duration_seconds: number | null;
+  seed?: number | null;
+  creator_name?: string | null;
+  created_at?: string | null;
 }
 
 export interface GARunSummaryDTO {
