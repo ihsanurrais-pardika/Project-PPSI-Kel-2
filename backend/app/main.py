@@ -7,8 +7,9 @@ Rooms/Slots, CP-SAT Schedule + Approval Wadek I, Validasi Konflik, & Pertemuan).
 import os
 import sys
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 # Pastikan direktori backend ada dalam path bila file dieksekusi langsung
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,6 +41,29 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Mengembalikan JSON 500 dengan header CORS agar UI menampilkan pesan error asli."""
+    msg = str(exc)
+    if "Unknown column" in msg:
+        detail = (
+            f"Skema database MySQL belum mutakhir ({msg}). "
+            "Jalankan 'npx prisma migrate deploy' pada folder root proyek lalu restart backend."
+        )
+    else:
+        detail = f"Kesalahan server internal: {msg}"
+
+    origin = request.headers.get("origin") or "*"
+    return JSONResponse(
+        status_code=500,
+        content={"detail": detail},
+        headers={
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+        },
+    )
 
 app.include_router(health.router)
 app.include_router(auth.router)

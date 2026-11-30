@@ -166,6 +166,13 @@ class InMemoryDataStore:
                         semester=int(row.get("semester", 1)),
                     )
 
+                pref_hari_csv = [
+                    x.strip()
+                    for x in (row.get("preferensi_hari") or "").split(",")
+                    if x.strip()
+                ]
+                pref_waktu_csv = (row.get("preferensi_waktu") or "").strip() or None
+
                 item = ClassItem(
                     id=c_id,
                     course_code=row.get("course_code", "").strip(),
@@ -185,6 +192,8 @@ class InMemoryDataStore:
                     is_transition_course=row.get("is_transition_course", "").lower() == "true",
                     lecturer_ids=l_ids,
                     lecturer_names=l_names,
+                    preferensi_hari=pref_hari_csv,
+                    preferensi_waktu=pref_waktu_csv,
                     sks_teori=max(0, int(row.get("sks", 2)) - (1 if "lab" in row.get("room_type_needed", "").lower() else 0)),
                     sks_praktik=1 if "lab" in row.get("room_type_needed", "").lower() else 0,
                     below_min_quota=(
@@ -342,6 +351,9 @@ class InMemoryDataStore:
                     sks=c.sks,
                     room_type=r_type,
                     is_mandatory=c.is_mandatory,
+                    requires_accessibility=c.requires_accessibility,
+                    preferred_days=list(c.preferensi_hari or []),
+                    preferred_time_slot=c.preferensi_waktu,
                 )
             )
 

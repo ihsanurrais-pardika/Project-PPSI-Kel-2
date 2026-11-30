@@ -12,7 +12,28 @@ async function parseError(res: Response, fallback: string): Promise<string> {
   } catch {
     // ignore
   }
-  return `${fallback}: ${res.statusText}`;
+  return `${fallback}: ${res.statusText || `HTTP ${res.status}`}`;
+}
+
+async function fetchWithFallback(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, init);
+  } catch (err) {
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (!API_BASE_URL && isLocalHost) {
+      try {
+        return await fetch(`http://127.0.0.1:8000${path}`, init);
+      } catch {
+        // lanjutkan ke pesan error yang jelas
+      }
+    }
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Tidak dapat terhubung ke server backend di port 8000 (${reason}). Pastikan uvicorn backend & MySQL sedang berjalan.`
+    );
+  }
 }
 
 export interface BackendCourseItem {
@@ -567,7 +588,7 @@ export const apiService = {
   },
 
   async generateScheduleCPSAT(params: GenerateScheduleParams = {}): Promise<SolverResultResponse> {
-    const res = await fetch(`${API_BASE_URL}/api/schedule/generate`, {
+    const res = await fetchWithFallback('/api/schedule/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -577,7 +598,7 @@ export const apiService = {
   },
 
   async getLatestSchedule(): Promise<SolverResultResponse | null> {
-    const res = await fetch(`${API_BASE_URL}/api/schedule/latest`);
+    const res = await fetchWithFallback('/api/schedule/latest');
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat jadwal terbaru'));
     return res.json();
   },

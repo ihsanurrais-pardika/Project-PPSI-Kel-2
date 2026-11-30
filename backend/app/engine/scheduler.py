@@ -1,29 +1,41 @@
 """
 Service Koordinator Solver CP-SAT Penjadwalan Perkuliahan.
 Mengintegrasikan Pre-Flight Diagnostics, Pembangunan Model CP-SAT,
-Konfigurasi Solver (task.md Bagian 8), dan Ekstraksi Solusi.
+Two-Phase Warm-Start + Fix-and-Optimize (LNS), dan Ekstraksi Solusi Konsisten.
 """
 
+from collections import defaultdict
 import time
-from typing import List, Optional
+from typing import Dict, List, Optional, Set, Tuple
 from ortools.sat.python import cp_model
 
-from app.models.domain import (
-    CourseClass,
-    Room,
-    TimeSlot,
-    Lecturer,
-    StudentGroup,
-    ObjectiveWeights,
-    SolverConfig,
-)
 from app.engine.cpsat_model import CPSATSchedulerModel
 from app.engine.diagnostics import ScheduleDiagnostics
-from app.schemas.schedule_dto import (
-    SolverResultOutput,
-    PenaltyBreakdown,
-    DiagnosticsOutput,
+from app.engine.evaluator import (
+    check_hard_constraint_violations,
+    evaluate_assignments,
 )
+from app.models.domain import (
+    CourseClass,
+    Lecturer,
+    ObjectiveWeights,
+    Room,
+    SolverConfig,
+    StudentGroup,
+    TimeSlot,
+)
+from app.schemas.schedule_dto import (
+    PenaltyBreakdown,
+    SolverResultOutput,
+)
+
+_STATUS_MAP = {
+    cp_model.OPTIMAL: "OPTIMAL",
+    cp_model.FEASIBLE: "FEASIBLE",
+    cp_model.INFEASIBLE: "INFEASIBLE",
+    cp_model.MODEL_INVALID: "MODEL_INVALID",
+    cp_model.UNKNOWN: "UNKNOWN",
+}
 
 
 class CPSATSchedulerService:
@@ -34,6 +46,214 @@ class CPSATSchedulerService:
     ):
         self.config = config or SolverConfig()
         self.weights = weights or ObjectiveWeights()
+
+    def _build_solver(
+        self, max_time_seconds: float, linearization_level: Optional[int] = None
+    ) -> cp_model.CpSolver:
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = float(max(0.5, max_time_seconds))
+        solver.parameters.num_search_workers = int(max(1, self.config.num_search_workers))
+        solver.parameters.linearization_level = int(
+            self.config.linearization_level
+            if linearization_level is None
+            else linearization_level
+        )
+        solver.parameters.log_search_progress = bool(self.config.log_search_progress)
+        solver.parameters.random_seed = int(self.config.random_seed)
+        if self.config.search_branching == "PORTFOLIO_SEARCH":
+            solver.parameters.search_branching = cp_model.PORTFOLIO_SEARCH
+        return solver
+
+    @staticmethod
+    def _build_lns_batches(
+        courses: List[CourseClass], max_batch_size: int = 55
+    ) -> List[Set[str]]:
+        """Memecah kelas per departemen (dan semester jika besar) agar subproblem LNS cepat & fokus."""
+        by_dept: Dict[str, List[CourseClass]] = defaultdict(list)
+        for c in courses:
+            by_dept[(c.department or "OTHER").upper()].append(c)
+
+        batches: List[Set[str]] = []
+        for dept in sorted(by_dept.keys()):
+            dept_courses = sorted(
+                by_dept[dept], key=lambda c: (c.semester, c.code, c.class_label, c.id)
+            )
+            for idx in range(0, len(dept_courses), max_batch_size):
+                chunk = dept_courses[idx : idx + max_batch_size]
+                if chunk:
+                    batches.append({c.id for c in chunk})
+        return batches
+
+    def _run_lns_step(
+        self,
+        courses: List[CourseClass],
+        rooms: List[Room],
+        slots: List[TimeSlot],
+        lecturers: List[Lecturer],
+        groups: List[StudentGroup],
+        current_assignments: Dict[str, Tuple[str, str]],
+        unlock_ids: Set[str],
+        time_limit_seconds: float,
+    ) -> Tuple[Optional[Dict[str, Tuple[str, str]]], str]:
+        """Menjalankan satu langkah Fix-and-Optimize pada himpunan kelas unlock_ids."""
+        locked = {
+            cid: pair
+            for cid, pair in current_assignments.items()
+            if cid not in unlock_ids
+        }
+        sub_model = CPSATSchedulerModel(
+            courses=courses,
+            rooms=rooms,
+            slots=slots,
+            lecturers=lecturers,
+            groups=groups,
+            weights=self.weights,
+        )
+        sub_model.build(
+            include_soft=True,
+            locked_assignments=locked,
+            hints=current_assignments,
+        )
+        solver = self._build_solver(time_limit_seconds, linearization_level=0)
+        status_code = solver.Solve(sub_model.model)
+        status_str = _STATUS_MAP.get(status_code, "UNKNOWN")
+        if status_str not in ("OPTIMAL", "FEASIBLE"):
+            return None, status_str
+        return sub_model.extract_assignment_map(solver), status_str
+
+    def _select_high_penalty_batch(
+        self,
+        assignments: Dict[str, Tuple[str, str]],
+        courses: List[CourseClass],
+        rooms: List[Room],
+        max_batch_size: int = 50,
+    ) -> Set[str]:
+        """Memilih himpunan kelas dengan waste kapasitas tertinggi untuk polish lintas-departemen."""
+        rooms_map = {r.id: r for r in rooms}
+        scored: List[Tuple[int, str]] = []
+        for c in courses:
+            pair = assignments.get(c.id)
+            if not pair:
+                scored.append((10_000, c.id))
+                continue
+            r = rooms_map.get(pair[0])
+            waste = max(0, r.capacity - c.size) if r else 0
+            scored.append((waste, c.id))
+        scored.sort(reverse=True)
+        return {cid for _, cid in scored[:max_batch_size]}
+
+    def fix_and_optimize(
+        self,
+        courses: List[CourseClass],
+        rooms: List[Room],
+        slots: List[TimeSlot],
+        lecturers: List[Lecturer],
+        groups: List[StudentGroup],
+        initial_assignments: Dict[str, Tuple[str, str]],
+        focus_class_ids: Optional[Set[str]] = None,
+        max_time_in_seconds: Optional[float] = None,
+    ) -> SolverResultOutput:
+        """
+        Memperbaiki dan/atau menekan penalti jadwal awal (mis. dari Fase 1 atau GA)
+        menggunakan CP-SAT Large Neighborhood Search tanpa melanggar batasan keras.
+        """
+        start_wall = time.time()
+        diagnostics = ScheduleDiagnostics.run_preflight_checks(
+            courses=courses,
+            rooms=rooms,
+            slots=slots,
+            lecturers=lecturers,
+            groups=groups,
+        )
+
+        budget = float(
+            max_time_in_seconds
+            if max_time_in_seconds is not None
+            else self.config.max_time_in_seconds
+        )
+        deadline = start_wall + max(1.0, budget)
+
+        best_assignments = dict(initial_assignments)
+        best_violations = check_hard_constraint_violations(
+            best_assignments, courses, rooms, slots, lecturers, groups
+        )
+        best_breakdown = evaluate_assignments(
+            best_assignments, courses, rooms, slots, lecturers, groups, self.weights
+        )
+
+        if focus_class_ids:
+            batches = [set(focus_class_ids)]
+        else:
+            batches = self._build_lns_batches(courses)
+            batches.append(self._select_high_penalty_batch(best_assignments, courses, rooms))
+
+        any_optimal = False
+        for idx, unlock_ids in enumerate(batches):
+            remaining = deadline - time.time()
+            if remaining < 1.5 or not unlock_ids:
+                break
+            left_batches = max(1, len(batches) - idx)
+            step_budget = min(6.0, max(1.5, remaining / left_batches))
+
+            cand_assignments, step_status = self._run_lns_step(
+                courses=courses,
+                rooms=rooms,
+                slots=slots,
+                lecturers=lecturers,
+                groups=groups,
+                current_assignments=best_assignments,
+                unlock_ids=unlock_ids,
+                time_limit_seconds=step_budget,
+            )
+            if cand_assignments is None:
+                continue
+
+            cand_violations = check_hard_constraint_violations(
+                cand_assignments, courses, rooms, slots, lecturers, groups
+            )
+            if cand_violations:
+                continue
+
+            cand_breakdown = evaluate_assignments(
+                cand_assignments, courses, rooms, slots, lecturers, groups, self.weights
+            )
+            # Terima solusi jika sebelumnya masih ada pelanggaran keras atau penaltinya membaik/setara
+            if best_violations or (
+                cand_breakdown.total_weighted_penalty <= best_breakdown.total_weighted_penalty
+            ):
+                best_assignments = cand_assignments
+                best_violations = cand_violations
+                best_breakdown = cand_breakdown
+                if step_status == "OPTIMAL" and len(batches) == 1:
+                    any_optimal = True
+
+        wrapper = CPSATSchedulerModel(
+            courses=courses,
+            rooms=rooms,
+            slots=slots,
+            lecturers=lecturers,
+            groups=groups,
+            weights=self.weights,
+        )
+        scheduled_classes, final_breakdown = wrapper.build_outputs_from_assignments(
+            best_assignments
+        )
+
+        final_status = "FEASIBLE"
+        if not scheduled_classes:
+            final_status = "UNKNOWN"
+        elif (any_optimal or final_breakdown.total_weighted_penalty == 0) and not best_violations:
+            final_status = "OPTIMAL"
+
+        return SolverResultOutput(
+            status=final_status,
+            wall_time_seconds=round(time.time() - start_wall, 4),
+            total_classes=len(courses),
+            scheduled_classes=len(scheduled_classes),
+            penalty_breakdown=final_breakdown,
+            schedule=scheduled_classes,
+            diagnostics=diagnostics,
+        )
 
     def solve(
         self,
@@ -54,57 +274,37 @@ class CPSATSchedulerService:
             groups=groups,
         )
 
-        # 2. Inisialisasi dan Bangun Model CP-SAT
-        model_wrapper = CPSATSchedulerModel(
-            courses=courses,
-            rooms=rooms,
-            slots=slots,
-            lecturers=lecturers,
-            groups=groups,
-            weights=self.weights,
-        )
-        model_wrapper.build()
+        total_budget = float(self.config.max_time_in_seconds)
 
-        # 3. Konfigurasi Solver Parameter (task.md Bagian 8)
-        solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = float(self.config.max_time_in_seconds)
-        solver.parameters.num_search_workers = int(self.config.num_search_workers)
-        solver.parameters.linearization_level = int(self.config.linearization_level)
-        solver.parameters.log_search_progress = bool(self.config.log_search_progress)
-        solver.parameters.random_seed = int(self.config.random_seed)
-
-        if self.config.search_branching == "PORTFOLIO_SEARCH":
-            solver.parameters.search_branching = cp_model.PORTFOLIO_SEARCH
-
-        # 4. Eksekusi Solver
-        solver_status_code = solver.Solve(model_wrapper.model)
-
-        # Pemetaan Status Solver
-        status_map = {
-            cp_model.OPTIMAL: "OPTIMAL",
-            cp_model.FEASIBLE: "FEASIBLE",
-            cp_model.INFEASIBLE: "INFEASIBLE",
-            cp_model.MODEL_INVALID: "MODEL_INVALID",
-            cp_model.UNKNOWN: "UNKNOWN",
-        }
-        status_str = status_map.get(solver_status_code, "UNKNOWN")
-
-        elapsed_seconds = round(time.time() - start_wall_time, 4)
-
-        # 5. Ekstraksi Hasil
-        if status_str in ("OPTIMAL", "FEASIBLE"):
-            scheduled_classes, penalties = model_wrapper.extract_solution(solver)
-            return SolverResultOutput(
-                status=status_str,
-                wall_time_seconds=elapsed_seconds,
-                total_classes=len(courses),
-                scheduled_classes=len(scheduled_classes),
-                penalty_breakdown=penalties,
-                schedule=scheduled_classes,
-                diagnostics=diagnostics,
+        # 2. Kasus kecil/menengah (<= 35 kelas): langsung 1-shot optimal global
+        if len(courses) <= 35:
+            model_wrapper = CPSATSchedulerModel(
+                courses=courses,
+                rooms=rooms,
+                slots=slots,
+                lecturers=lecturers,
+                groups=groups,
+                weights=self.weights,
             )
-        else:
-            # Solusi Infeasible atau Gagal
+            model_wrapper.build(include_soft=True)
+
+            solver = self._build_solver(total_budget)
+            solver_status_code = solver.Solve(model_wrapper.model)
+            status_str = _STATUS_MAP.get(solver_status_code, "UNKNOWN")
+            elapsed_seconds = round(time.time() - start_wall_time, 4)
+
+            if status_str in ("OPTIMAL", "FEASIBLE"):
+                scheduled_classes, penalties = model_wrapper.extract_solution(solver)
+                return SolverResultOutput(
+                    status=status_str,
+                    wall_time_seconds=elapsed_seconds,
+                    total_classes=len(courses),
+                    scheduled_classes=len(scheduled_classes),
+                    penalty_breakdown=penalties,
+                    schedule=scheduled_classes,
+                    diagnostics=diagnostics,
+                )
+
             return SolverResultOutput(
                 status=status_str,
                 wall_time_seconds=elapsed_seconds,
@@ -114,3 +314,96 @@ class CPSATSchedulerService:
                 schedule=[],
                 diagnostics=diagnostics,
             )
+
+        # 3. Skala Penuh (> 35 kelas): Two-Phase Warm-Start + Fix-and-Optimize LNS
+        # Fase 1: Cari solusi bebas bentrok secepat mungkin (tanpa beban linearisasi soft)
+        deadline = start_wall_time + max(5.0, total_budget)
+        seed_budget = (
+            min(max(14.0, total_budget * 0.55), total_budget - 4.0)
+            if total_budget > 18.0
+            else total_budget
+        )
+
+        phase1_model = CPSATSchedulerModel(
+            courses=courses,
+            rooms=rooms,
+            slots=slots,
+            lecturers=lecturers,
+            groups=groups,
+            weights=self.weights,
+        )
+        phase1_model.build(include_soft=False)
+
+        seed_solver = self._build_solver(seed_budget, linearization_level=0)
+        seed_status_code = seed_solver.Solve(phase1_model.model)
+        seed_status = _STATUS_MAP.get(seed_status_code, "UNKNOWN")
+
+        if seed_status not in ("OPTIMAL", "FEASIBLE"):
+            return SolverResultOutput(
+                status=seed_status,
+                wall_time_seconds=round(time.time() - start_wall_time, 4),
+                total_classes=len(courses),
+                scheduled_classes=0,
+                penalty_breakdown=PenaltyBreakdown(),
+                schedule=[],
+                diagnostics=diagnostics,
+            )
+
+        best_assignments = phase1_model.extract_assignment_map(seed_solver)
+        best_breakdown = evaluate_assignments(
+            best_assignments, courses, rooms, slots, lecturers, groups, self.weights
+        )
+
+        # Fase 2: Fix-and-Optimize LNS per departemen & high-waste polish
+        if best_breakdown.total_weighted_penalty > 0 and (deadline - time.time()) >= 2.0:
+            batches = self._build_lns_batches(courses)
+            # Tambahkan putaran kedua ringan bila waktu cukup longgar
+            if (deadline - time.time()) >= 16.0:
+                batches.append(
+                    self._select_high_penalty_batch(best_assignments, courses, rooms)
+                )
+
+            for idx, unlock_ids in enumerate(batches):
+                remaining = deadline - time.time()
+                if remaining < 1.5:
+                    break
+                left_batches = max(1, len(batches) - idx)
+                step_budget = min(5.5, max(1.8, remaining / left_batches))
+
+                cand_assignments, _step_status = self._run_lns_step(
+                    courses=courses,
+                    rooms=rooms,
+                    slots=slots,
+                    lecturers=lecturers,
+                    groups=groups,
+                    current_assignments=best_assignments,
+                    unlock_ids=unlock_ids,
+                    time_limit_seconds=step_budget,
+                )
+                if cand_assignments is None:
+                    continue
+                if check_hard_constraint_violations(
+                    cand_assignments, courses, rooms, slots, lecturers, groups
+                ):
+                    continue
+                cand_breakdown = evaluate_assignments(
+                    cand_assignments, courses, rooms, slots, lecturers, groups, self.weights
+                )
+                if cand_breakdown.total_weighted_penalty < best_breakdown.total_weighted_penalty:
+                    best_assignments = cand_assignments
+                    best_breakdown = cand_breakdown
+
+        scheduled_classes, penalties = phase1_model.build_outputs_from_assignments(
+            best_assignments
+        )
+        final_status = "OPTIMAL" if penalties.total_weighted_penalty == 0 else "FEASIBLE"
+
+        return SolverResultOutput(
+            status=final_status,
+            wall_time_seconds=round(time.time() - start_wall_time, 4),
+            total_classes=len(courses),
+            scheduled_classes=len(scheduled_classes),
+            penalty_breakdown=penalties,
+            schedule=scheduled_classes,
+            diagnostics=diagnostics,
+        )

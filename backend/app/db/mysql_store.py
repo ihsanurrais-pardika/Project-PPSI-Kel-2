@@ -25,6 +25,7 @@ from app.models.domain import (
 )
 from app.engine.scheduler import CPSATSchedulerService
 from app.engine.diagnostics import ScheduleDiagnostics
+from app.engine.evaluator import intervals_overlap, parse_clock_range
 from app.schemas.schedule_dto import (
     SolverResultOutput,
     ScheduledClassOutput,
@@ -935,7 +936,11 @@ class MySQLDataStore:
                 capacity=r["capacity"],
                 floor=r["floor"],
                 building=r["building"],
-                room_type="Umum",
+                room_type=(
+                    RoomType.LAB.value
+                    if "lab" in f"{r['code']} {r['raw_name']}".lower()
+                    else "Umum"
+                ),
                 features=r["features"],
             )
             for r in self.get_rooms_raw()
@@ -1066,12 +1071,34 @@ class MySQLDataStore:
 
         conn = get_db_connection()
         id_map: Dict[str, int] = {}
+        pref_rows: List[Dict[str, Any]] = []
         try:
             with conn.cursor() as cursor:
                 cursor.execute(
                     "SELECT k.id_kelas, CONCAT(mk.kode_mk, '-', k.kode_kelas) AS cid FROM kelas k JOIN mata_kuliah mk ON k.id_mk = mk.id_mk;"
                 )
                 id_map = {r["cid"]: int(r["id_kelas"]) for r in cursor.fetchall()}
+
+                try:
+                    sem = self._get_active_semester(cursor)
+                    active_sem_id = int(sem["id_semester"]) if sem else None
+                    if active_sem_id is not None:
+                        cursor.execute(
+                            """
+                            SELECT pd.hari,
+                                   TIME_FORMAT(pd.jam_mulai_hindari, '%%H:%%i') AS jam_mulai,
+                                   TIME_FORMAT(pd.jam_selesai_hindari, '%%H:%%i') AS jam_selesai,
+                                   pd.tingkat, d.nidn, u.nama_lengkap
+                            FROM preferensi_dosen pd
+                            JOIN dosen d ON pd.id_dosen = d.id_dosen
+                            JOIN pengguna u ON d.id_pengguna = u.id_pengguna
+                            WHERE pd.id_semester = %s;
+                            """,
+                            (active_sem_id,),
+                        )
+                        pref_rows = cursor.fetchall()
+                except Exception:
+                    pref_rows = []
         finally:
             conn.close()
 
@@ -1098,6 +1125,9 @@ class MySQLDataStore:
                 sks=c.sks,
                 room_type=r_type,
                 is_mandatory=c.is_mandatory,
+                requires_accessibility=c.requires_accessibility,
+                preferred_days=list(c.preferensi_hari or []),
+                preferred_time_slot=c.preferensi_waktu,
             )
             course_classes.append(cc)
 
@@ -1108,6 +1138,43 @@ class MySQLDataStore:
             for gid in group_ids:
                 if gid not in groups_map:
                     groups_map[gid] = StudentGroup(id=gid, name=gid, department=c.department, semester=c.semester)
+
+        # Terapkan preferensi_dosen (WAJIB -> unavailable_slot_ids, HINDARI -> time_preferences)
+        if pref_rows and lecturers_map:
+            lects_by_name = {lect.name.strip().lower(): lect for lect in lecturers_map.values()}
+            for pr in pref_rows:
+                nidn = str(pr.get("nidn") or "").strip()
+                lname = str(pr.get("nama_lengkap") or "").strip().lower()
+                lect = lecturers_map.get(nidn) or lects_by_name.get(lname)
+                if not lect:
+                    continue
+
+                pref_day = str(pr.get("hari") or "").strip().lower()
+                jm = str(pr.get("jam_mulai") or "").strip()
+                js = str(pr.get("jam_selesai") or "").strip()
+                pref_rng = parse_clock_range(f"{jm}-{js}") if jm and js else None
+                tingkat = str(pr.get("tingkat") or "HINDARI").strip().upper()
+                is_hard = tingkat in ("WAJIB", "HARD", "STRICT", "TIDAK_BISA", "BLOK")
+
+                for slot in self.slots:
+                    if pref_day and slot.day.lower() != pref_day:
+                        continue
+                    slot_rng = parse_clock_range(slot.time_label)
+                    matches_time = True
+                    if pref_rng is not None and slot_rng is not None:
+                        matches_time = intervals_overlap(
+                            slot_rng[0], slot_rng[1], pref_rng[0], pref_rng[1]
+                        )
+                    if not matches_time:
+                        continue
+
+                    if is_hard:
+                        if slot.id not in lect.unavailable_slot_ids:
+                            lect.unavailable_slot_ids.append(slot.id)
+                    else:
+                        lect.time_preferences[slot.id] = max(
+                            lect.time_preferences.get(slot.id, 0), 10
+                        )
 
         return course_classes, id_map, list(lecturers_map.values()), list(groups_map.values())
 
@@ -1261,7 +1328,38 @@ class MySQLDataStore:
 
         return result
 
-    def _slot_index_for(self, day: str, start_time: str, duration: int) -> Tuple[int, int, List[str]]:
+    def _slot_index_for(
+        self,
+        day: str,
+        start_time: str,
+        duration: int,
+        end_time: Optional[str] = None,
+    ) -> Tuple[int, int, List[str]]:
+        if end_time:
+            span_rng = parse_clock_range(f"{start_time}-{end_time}")
+            if span_rng is not None:
+                day_slots = [s for s in self.slots if s.day == day]
+                overlapping = []
+                for slot in day_slots:
+                    slot_rng = parse_clock_range(slot.time_label)
+                    if slot_rng is not None and intervals_overlap(
+                        span_rng[0], span_rng[1], slot_rng[0], slot_rng[1]
+                    ):
+                        overlapping.append(slot)
+                if overlapping and day_slots:
+                    start_slot = min(
+                        day_slots,
+                        key=lambda s: abs((parse_clock_range(s.time_label) or (0, 0))[0] - span_rng[0]),
+                    )
+                    ordered_ids = [start_slot.id] + [
+                        s.id for s in overlapping if s.id != start_slot.id
+                    ]
+                    return (
+                        start_slot.index,
+                        max(s.index for s in overlapping),
+                        ordered_ids,
+                    )
+
         day_base = DAYS.index(day) * len(SLOT_TIMES) if day in DAYS else 0
         start_daily = 0
         for idx, (st, _) in enumerate(SLOT_TIMES):
@@ -1386,7 +1484,7 @@ class MySQLDataStore:
             duration = 2 if sks_val >= 3 else 1
             start_t = format_db_time(jr["jam_mulai"])
             end_t = format_db_time(jr["jam_selesai"])
-            s_idx, e_idx, s_ids = self._slot_index_for(jr["hari"], start_t, duration)
+            s_idx, e_idx, s_ids = self._slot_index_for(jr["hari"], start_t, duration, end_time=end_t)
             size = int(jr["jumlah_peserta"] or 0) or int(jr["estimasi_mahasiswa"] or 40)
 
             csv_meta = (
