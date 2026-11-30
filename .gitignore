@@ -4,3 +4,11 @@ dist/
 *.local
 .env
 
+# Python bytecode & test caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
