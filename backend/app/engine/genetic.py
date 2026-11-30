@@ -8,18 +8,27 @@ Crossover: seragam per kelas
 Mutasi   : ganti (slot mulai, ruang) kelas dari domain valid
 Repair   : kelas yang bentrok dipindah ke posisi bebas bentrok (hard constraint)
 
-Domain tiap kelas sudah memenuhi hard constraint statis (kapasitas, tipe ruang,
-batas hari, halangan dosen), jadi yang perlu dijaga hanya tumpang tindih
-ruang/dosen/rombel.
+Seluruh validasi rentang waktu, anti-bentrok jam aktual (overlap_mode),
+aksesibilitas, dan evaluasi penalti disinkronkan melalui app.engine.evaluator
+agar 100% konsisten dengan model CP-SAT.
 """
 
-import random
-import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Tuple
+import random
+import time
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from app.engine.cpsat_model import CPSATSchedulerModel
+from app.engine.evaluator import (
+    CoursePlacement,
+    TimelineSpec,
+    build_timeline_spec,
+    compute_slot_preference_cost,
+    is_lecturer_available_for_placement,
+    is_room_eligible_for_course,
+    minutes_to_hhmm,
+    resolve_course_placement,
+)
 from app.engine.params import GAParams
 from app.models.domain import TimeSlot
 
@@ -55,59 +64,77 @@ class GAProblem:
         self.rooms_by_id = {room.id: room for room in rooms}
         self.p = params
         self.slots = sorted(slots, key=lambda slot: slot.index)
-        self.slots_by_index = {s.index: s for s in slots}
+        self.slots_by_index = {s.index: s for s in self.slots}
         self.lecturers = {l.id: l for l in lecturers}
-        self.slots_by_day: Dict[str, List[TimeSlot]] = defaultdict(list)
-        for slot in self.slots:
-            self.slots_by_day[slot.day].append(slot)
+        self.groups = list(groups)
+        self.spec: TimelineSpec = build_timeline_spec(self.slots)
+        self.slots_by_day: Dict[str, List[TimeSlot]] = self.spec.slots_by_day
         self.locked: set = set()
 
-        
-        helper = CPSATSchedulerModel(self.courses, self.rooms, list(slots), list(lecturers), list(groups))
+        # Precompute placement jam aktual per (course_idx, start_slot_index)
+        self._placements: Dict[Tuple[int, int], CoursePlacement] = {}
         self.domain: List[List[Gene]] = []
         empty = []
+
         for i, c in enumerate(self.courses):
-            dom: List[Gene] = []
-            for r in self.rooms:
-                if not helper.is_room_eligible(c, r):
-                    continue
-                for s in slots:
-                    if helper.is_valid_start_slot(c, s) and helper.is_lecturer_available(c, s):
-                        dom.append((s.index, r.id))
+            valid_starts: List[int] = []
+            for s in self.slots:
+                pl = resolve_course_placement(c, s, self.spec)
+                if pl is not None:
+                    self._placements[(i, s.index)] = pl
+                    if is_lecturer_available_for_placement(c, pl, self.lecturers):
+                        valid_starts.append(s.index)
+
+            eligible_rooms = [r.id for r in self.rooms if is_room_eligible_for_course(c, r)]
+            dom: List[Gene] = [
+                (start_idx, r_id)
+                for r_id in eligible_rooms
+                for start_idx in valid_starts
+            ]
             if not dom:
                 empty.append(f"{c.code} {c.class_label}")
             self.domain.append(dom)
+
         if empty:
             raise ValueError(f"Kelas tanpa slot/ruang valid: {', '.join(empty[:10])}")
         self.hard_weight = self._hard_violation_weight_bound()
 
+    def _placement_for(self, i: int, start: int) -> Optional[CoursePlacement]:
+        pl = self._placements.get((i, start))
+        if pl is not None:
+            return pl
+        sl = self.slots_by_index.get(start)
+        if sl is None:
+            return None
+        pl = resolve_course_placement(self.courses[i], sl, self.spec)
+        if pl is not None:
+            self._placements[(i, start)] = pl
+        return pl
+
     def _hard_violation_weight_bound(self) -> int:
         group_ids = {group_id for course in self.courses for group_id in course.group_ids}
         max_gap = len(group_ids) * sum(
-            max(0, len(day_slots) - 2) for day_slots in self.slots_by_day.values()
+            max(0, len(cps) - 2) for cps in self.spec.day_checkpoints.values()
         )
         max_preference = 0
         max_waste = 0
         for i, course in enumerate(self.courses):
-            preference_costs = []
-            waste_costs = []
+            pref_by_start: Dict[int, int] = {}
+            waste_by_room: Dict[str, int] = {}
             for start, room_id in self.domain[i]:
-                preference_costs.append(
-                    sum(
-                        self.lecturers.get(lecturer_id).time_preferences.get(slot.id, 0)
-                        for lecturer_id in course.lecturer_ids
-                        if self.lecturers.get(lecturer_id)
-                        for slot in (
-                            self.slots_by_index[start + offset]
-                            for offset in range(course.duration)
-                        )
+                if start not in pref_by_start:
+                    start_slot = self.slots_by_index[start]
+                    pl = self._placement_for(i, start)
+                    occ_slots = pl.occupied_slots if pl else [start_slot]
+                    pref_by_start[start] = compute_slot_preference_cost(
+                        course, start_slot, occ_slots, self.lecturers
                     )
-                )
-                waste_costs.append(
-                    max(0, self.rooms_by_id[room_id].capacity - course.size)
-                )
-            max_preference += max(preference_costs, default=0)
-            max_waste += max(waste_costs, default=0)
+                if room_id not in waste_by_room:
+                    waste_by_room[room_id] = max(
+                        0, self.rooms_by_id[room_id].capacity - course.size
+                    )
+            max_preference += max(pref_by_start.values(), default=0)
+            max_waste += max(waste_by_room.values(), default=0)
 
         max_spread = len({lecturer_id for c in self.courses for lecturer_id in c.lecturer_ids}) * len(
             self.slots_by_day
@@ -123,13 +150,20 @@ class GAProblem:
     # ------------------------------------------------------------------ hard
     def _cells(self, i: int, start: int, room: str):
         c = self.courses[i]
-        for t in range(c.duration):
-            idx = start + t
-            yield ("R", room, idx)
+        pl = self._placement_for(i, start)
+        if pl is not None:
+            cps = pl.checkpoint_keys
+        else:
+            sl = self.slots_by_index.get(start)
+            cps = [(sl.day, start)] if sl is not None else [("", start)]
+
+        for day, cp in cps:
+            yield ("R", room, day, cp)
             for l in c.lecturer_ids:
-                yield ("L", l, idx)
-            for g in c.group_ids:
-                yield ("G", g, idx)
+                yield ("L", l, day, cp)
+            if c.is_mandatory:
+                for g in c.group_ids:
+                    yield ("G", g, day, cp)
 
     def _occupancy(self, genes: List[Gene]) -> Counter:
         occ: Counter = Counter()
@@ -185,40 +219,46 @@ class GAProblem:
 
     # ------------------------------------------------------------------ soft
     def penalty(self, genes: List[Gene]) -> Dict[str, float]:
-        group_day_slots: Dict[Tuple[str, str], set] = defaultdict(set)
-        lecturer_days = set()
+        group_day_cps: Dict[Tuple[str, str], Set[int]] = defaultdict(set)
+        lecturer_days: Set[Tuple[str, str]] = set()
         gap = 0
         pref = 0
         waste = 0
-        for i, (s, _r) in enumerate(genes):
-            c = self.courses[i]
-            room = self.rooms_by_id[_r]
-            waste += max(0, room.capacity - c.size)
-            for t in range(c.duration):
-                sl = self.slots_by_index[s + t]
-                for l in c.lecturer_ids:
-                    lec = self.lecturers.get(l)
-                    prefs = getattr(lec, "time_preferences", None) or {}
-                    pref += prefs.get(sl.id, 0)
-                    lecturer_days.add((l, sl.day))
-                for g in c.group_ids:
-                    group_day_slots[(g, sl.day)].add(sl.index)
 
-        for (_group_id, day), occupied_indices in group_day_slots.items():
-            day_slots = self.slots_by_day[day]
-            if len(day_slots) <= 2:
-                continue
-            positions = {
-                slot.index: position for position, slot in enumerate(day_slots)
-            }
-            occupied_positions = {positions[index] for index in occupied_indices}
-            if len(occupied_positions) < 2:
-                continue
-            first, last = min(occupied_positions), max(occupied_positions)
-            gap += sum(
-                position not in occupied_positions
-                for position in range(first + 1, last)
+        for i, (start, room_id) in enumerate(genes):
+            c = self.courses[i]
+            room = self.rooms_by_id[room_id]
+            wasted = room.capacity - c.size
+            if wasted > 0:
+                waste += wasted
+
+            start_slot = self.slots_by_index[start]
+            pl = self._placement_for(i, start)
+            occ_slots = pl.occupied_slots if pl is not None else [start_slot]
+            pref += compute_slot_preference_cost(
+                c, start_slot, occ_slots, self.lecturers
             )
+
+            for l in c.lecturer_ids:
+                lecturer_days.add((l, start_slot.day))
+
+            if c.is_mandatory:
+                cps = pl.checkpoint_keys if pl is not None else [(start_slot.day, start_slot.index)]
+                for g in c.group_ids:
+                    for day, cp in cps:
+                        group_day_cps[(g, day)].add(cp)
+
+        for (_group_id, day), occ_set in group_day_cps.items():
+            checkpoints = self.spec.day_checkpoints.get(day, [])
+            if len(checkpoints) <= 2 or len(occ_set) < 2:
+                continue
+            occ_positions = [idx for idx, cp in enumerate(checkpoints) if cp in occ_set]
+            if len(occ_positions) < 2:
+                continue
+            first, last = occ_positions[0], occ_positions[-1]
+            for idx in range(first + 1, last):
+                if checkpoints[idx] not in occ_set:
+                    gap += 1
 
         spread = len(lecturer_days)
         weighted = (
@@ -351,19 +391,27 @@ def apply_genes_to_result(problem: GAProblem, draft_result, genes: List[Gene]):
         start, room_id = genes[i]
         course = problem.courses[i]
         sl = problem.slots_by_index[start]
-        occ = [problem.slots_by_index[start + t] for t in range(course.duration)]
+        pl = problem._placement_for(i, start)
+        occ = pl.occupied_slots if pl is not None else [sl]
         room = rooms[room_id]
 
         it.day = sl.day
-        it.start_slot_index, it.end_slot_index = occ[0].index, occ[-1].index
+        it.start_slot_index = sl.index
+        it.end_slot_index = max(s.index for s in occ)
         it.slot_ids = [s.id for s in occ]
-        it.start_time = sl.time_label.split("-")[0].strip()
-        try:
-            h, m = (int(x) for x in it.start_time.split(":"))
-            end_min = h * 60 + m + (getattr(course, "sks", it.sks) or it.sks) * 50
-            it.end_time = f"{end_min // 60:02d}:{end_min % 60:02d}"
-        except Exception:
-            it.end_time = occ[-1].time_label.split("-")[-1].strip()
+
+        if problem.spec.overlap_mode and pl is not None:
+            it.start_time = minutes_to_hhmm(pl.start_min)
+            it.end_time = minutes_to_hhmm(pl.end_min)
+        else:
+            it.start_time = sl.time_label.split("-")[0].strip()
+            try:
+                h, m = (int(x) for x in it.start_time.split(":"))
+                end_min = h * 60 + m + (getattr(course, "sks", it.sks) or it.sks) * 50
+                it.end_time = f"{end_min // 60:02d}:{end_min % 60:02d}"
+            except Exception:
+                it.end_time = occ[-1].time_label.split("-")[-1].strip()
+
         it.room_id, it.room_name = room.id, room.name
         it.room_capacity, it.room_type, it.floor = room.capacity, room.room_type, room.floor
         it.db_ruang_id = int(room.id) if room.id.isdigit() else it.db_ruang_id
