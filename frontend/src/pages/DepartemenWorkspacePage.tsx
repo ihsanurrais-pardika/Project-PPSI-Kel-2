@@ -761,9 +761,11 @@ export const DepartemenWorkspacePage: React.FC = () => {
       >
         <div className="p-4 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#082c78] flex items-center justify-center text-white font-black text-xs shadow-xs">
-              FTI
-            </div>
+            <img
+              src="/LOGO_FTI_SOSMED-03.png"
+              alt="Logo FTI UNAND"
+              className="w-9 h-9 object-contain rounded-xl shrink-0"
+            />
             <div>
               <div className="font-extrabold text-xs text-slate-900 leading-tight">
                 UNIVERSITAS ANDALAS

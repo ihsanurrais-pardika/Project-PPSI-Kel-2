@@ -350,6 +350,46 @@ export interface ValidationReportResponse {
     compliance_pct: number;
   };
   issues: ValidationIssueDTO[];
+  optimization_comparison?: {
+    run_id: number;
+    source_version_id?: number | null;
+    result_version_id?: number | null;
+    status?: string;
+    seed?: number | null;
+    generations_run: number;
+    elapsed_seconds: number;
+    before: {
+      gap_penalty: number;
+      pref_penalty: number;
+      spread_penalty: number;
+      waste_penalty: number;
+      weighted: number;
+    };
+    after: {
+      gap_penalty: number;
+      pref_penalty: number;
+      spread_penalty: number;
+      waste_penalty: number;
+      weighted: number;
+    };
+    improvement_pct: number;
+    moved_classes?: number | null;
+    total_classes?: number | null;
+    hard_violations_before?: number;
+    hard_violations_after?: number;
+    fitness_history?: number[];
+    params?: {
+      population_size: number;
+      generations: number;
+      crossover_rate: number;
+      mutation_rate: number;
+      w_gap: number;
+      w_pref: number;
+      w_spread: number;
+      w_waste: number;
+    };
+    waktu_selesai?: string | null;
+  } | null;
 }
 
 export const apiService = {
@@ -804,7 +844,233 @@ export const apiService = {
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat statistik ruang'));
     return res.json();
   },
+
+  // ── Genetic Algorithm (GA) Optimization Endpoints ───────────────────────────
+  async getGAParams(): Promise<GAParamsDTO> {
+    const res = await fetch(`${API_BASE_URL}/api/ga/params`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat parameter GA'));
+    return res.json();
+  },
+
+  async saveGAParams(params: GAParamsDTO, actorEmail?: string): Promise<GAParamsDTO> {
+    const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/ga/params${qs}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan parameter GA'));
+    return res.json();
+  },
+
+  async startGAOptimize(payload: {
+    params?: GAParamsDTO;
+    source?: 'db' | 'demo';
+    department?: string;
+    actor_email?: string;
+  }): Promise<{ run_id: number }> {
+    const res = await fetch(`${API_BASE_URL}/api/ga/optimize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: payload.source || 'db',
+        department: payload.department || null,
+        params: payload.params || null,
+        actor_email: payload.actor_email || null,
+      }),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memulai optimasi GA'));
+    return res.json();
+  },
+
+  async getGARunStatus(runId: number, actorEmail?: string): Promise<GARunStatusDTO> {
+    const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/ga/runs/${runId}${qs}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal membaca status run GA'));
+    return res.json();
+  },
+
+  async getGARunReport(runId: number, actorEmail?: string): Promise<GARunReportDTO> {
+    const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/ga/runs/${runId}/report${qs}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal membaca laporan GA'));
+    return res.json();
+  },
+
+  async listGARuns(actorEmail?: string): Promise<GARunSummaryDTO[]> {
+    const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/ga/runs${qs}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat riwayat run GA'));
+    return res.json();
+  },
+
+  async cancelGARun(runId: number, actorEmail?: string): Promise<{ ok: boolean }> {
+    const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/ga/runs/${runId}/cancel${qs}`, {
+      method: 'POST',
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal membatalkan run GA'));
+    return res.json();
+  },
+
+  async applyGARun(runId: number, actorEmail?: string): Promise<any> {
+    const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/ga/runs/${runId}/apply${qs}`, {
+      method: 'POST',
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menerapkan hasil GA'));
+    return res.json();
+  },
+
+  // ── Pengaturan Sistem (MySQL: pengaturan_sistem, semester_akademik, pengguna) ──
+  async getSystemSettings(): Promise<SystemSettingsResponseDTO> {
+    const res = await fetch(`${API_BASE_URL}/api/settings`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat pengaturan sistem'));
+    return res.json();
+  },
+
+  async saveSystemSettings(
+    settings: Record<string, any>,
+    actorEmail?: string
+  ): Promise<{ ok: boolean; settings: Record<string, any>; updated_by: string | null; updated_at: string | null }> {
+    const res = await fetch(`${API_BASE_URL}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings, actor_email: actorEmail || null }),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan pengaturan sistem'));
+    return res.json();
+  },
+
+  async changeAdminPassword(payload: {
+    actor_email: string;
+    current_password: string;
+    new_password: string;
+  }): Promise<{ ok: boolean; message: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/settings/password`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memperbarui password'));
+    return res.json();
+  },
+
+  async toggleUserStatus(
+    userId: number,
+    statusAktif: boolean,
+    actorEmail?: string
+  ): Promise<{ ok: boolean; id: number; status_aktif: boolean }> {
+    const res = await fetch(`${API_BASE_URL}/api/settings/users/${userId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status_aktif: statusAktif, actor_email: actorEmail || null }),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal mengubah status pengguna'));
+    return res.json();
+  },
+
+  async createSystemUser(payload: {
+    nama_lengkap: string;
+    email: string;
+    username?: string;
+    password: string;
+    peran: string;
+    kode_prodi: string;
+    actor_email?: string;
+  }): Promise<SystemUserDTO> {
+    const res = await fetch(`${API_BASE_URL}/api/settings/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menambahkan pengguna'));
+    return res.json();
+  },
 };
+
+export interface SystemUserDTO {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  department: string;
+  status_aktif: boolean;
+}
+
+export interface SystemSettingsResponseDTO {
+  settings: Record<string, any>;
+  updated_by: string | null;
+  updated_at: string | null;
+  active_semester: { id_semester: number; tahun_ajaran: string; jenis_semester: string } | null;
+  users: SystemUserDTO[];
+}
+
+export interface GAParamsDTO {
+  population_size: number;
+  generations: number;
+  crossover_rate: number;
+  mutation_rate: number;
+  tournament_size: number;
+  elite_count: number;
+  stagnation_limit: number;
+  seed: number | null;
+  w_gap: number;
+  w_pref: number;
+  w_spread: number;
+  w_waste: number;
+}
+
+export interface GAPenaltyDetailDTO {
+  gap_penalty: number;
+  pref_penalty: number;
+  spread_penalty: number;
+  waste_penalty: number;
+  weighted: number;
+}
+
+export interface GARunReportDTO {
+  run_id: number;
+  seed: number | null;
+  params: GAParamsDTO;
+  before: GAPenaltyDetailDTO;
+  after: GAPenaltyDetailDTO;
+  improvement_pct: number;
+  hard_violations_before: number | null;
+  hard_violations_after: number | null;
+  moved_classes?: number;
+  total_classes?: number;
+  generations_run: number;
+  elapsed_seconds: number | null;
+  fitness_history?: number[];
+}
+
+export interface GARunStatusDTO {
+  run_id: number;
+  process_id?: number | null;
+  status: 'RUNNING' | 'COMPLETED' | 'CANCELLED' | 'FAILED';
+  progress?: number;
+  generation?: number;
+  seed?: number | null;
+  params?: GAParamsDTO;
+  source?: string;
+  department?: string | null;
+  applied?: boolean;
+  error?: string | null;
+  report?: Omit<GARunReportDTO, 'run_id' | 'seed' | 'params'> | null;
+}
+
+export interface GARunSummaryDTO {
+  run_id: number;
+  status: string;
+  progress?: number;
+  generation?: number;
+  seed?: number | null;
+  params?: GAParamsDTO;
+  source?: string;
+  improvement_pct?: number | null;
+  started_at?: number | string;
+}
 
 // ── Room Utilization Types (Issue #64) ────────────────────────────────────────
 export interface RoomSlotDetail {
