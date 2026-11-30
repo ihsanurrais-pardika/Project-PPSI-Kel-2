@@ -8,7 +8,13 @@ Mengimplementasikan spesifikasi formal task.md:
 
 from collections import defaultdict
 from typing import Dict, List, Optional, Set, Tuple
-from ortools.sat.python import cp_model
+
+try:
+    from ortools.sat.python import cp_model
+    ORTOOLS_AVAILABLE = True
+except (ImportError, OSError):
+    cp_model = None  # type: ignore
+    ORTOOLS_AVAILABLE = False
 
 from app.engine.evaluator import (
     CoursePlacement,
@@ -64,7 +70,7 @@ class CPSATSchedulerModel:
         self.groups_map: Dict[str, StudentGroup] = {g.id: g for g in groups}
 
         # CP-SAT Model instance
-        self.model = cp_model.CpModel()
+        self.model = cp_model.CpModel() if ORTOOLS_AVAILABLE else None
 
         # Variabel keputusan y[c_id, r_id, s_id] = 1 jika kelas c mulai di ruang r pada slot s
         self.y: Dict[Tuple[str, str, str], cp_model.IntVar] = {}
@@ -474,7 +480,7 @@ class CPSATSchedulerModel:
             self.model.Minimize(sum(objective_expr))
 
     def extract_assignment_map(
-        self, solver: cp_model.CpSolver
+        self, solver: "cp_model.CpSolver"
     ) -> Dict[str, Tuple[str, str]]:
         """Mengekstrak peta {class_id: (room_id, start_slot_id)} dari solver + kelas terkunci."""
         assignments: Dict[str, Tuple[str, str]] = dict(self.fixed_assignments)

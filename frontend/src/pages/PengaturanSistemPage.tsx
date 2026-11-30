@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { apiService, SystemUserDTO } from '../services/api';
 import {
   Settings,
   ChevronRight,
@@ -28,6 +29,7 @@ import {
   Key,
   Clock,
   UserCheck,
+  X,
 } from 'lucide-react';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -172,19 +174,88 @@ export const PengaturanSistemPage: React.FC = () => {
   const [bsreUrl, setBsreUrl] = useState('https://bsre.bssn.go.id/api');
   const [calendarSync, setCalendarSync] = useState(false);
 
-  // ── State: Manajemen Pengguna ──
-  const mockUsers = [
-    { id: 'u1', name: 'Dr. Eng. Ir. Administrator', role: 'Admin', email: 'alghifari@it.unand.ac.id', status: 'Aktif' },
-    { id: 'u2', name: 'Dr. Eng. Rahmadi, M.T.', role: 'Wakil Dekan I', email: 'rahmadi@it.unand.ac.id', status: 'Aktif' },
-    { id: 'u3', name: 'Ricky Akbar, M.Kom.', role: 'Kaprodi SI', email: 'kaprodi.si@it.unand.ac.id', status: 'Aktif' },
-    { id: 'u4', name: 'Dr. Ir. Wahyudi, S.T., M.T.', role: 'Kaprodi IF', email: 'kaprodi.if@it.unand.ac.id', status: 'Aktif' },
-    { id: 'u5', name: 'Dr. Eng. Tati Erlina, M.IT.', role: 'Kaprodi TK', email: 'kaprodi.tk@it.unand.ac.id', status: 'Nonaktif' },
-  ];
+  // ── State: Manajemen Pengguna (dari tabel pengguna MySQL) ──
+  const [users, setUsers] = useState<SystemUserDTO[]>([]);
+  const [isLoadingSettings, setIsLoadingSettings] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isChangingPass, setIsChangingPass] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const [lastUpdatedBy, setLastUpdatedBy] = useState<string | null>(null);
+  const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [isCreatingUser, setIsCreatingUser] = useState(false);
+  const [newUserForm, setNewUserForm] = useState({
+    nama_lengkap: '',
+    email: '',
+    username: '',
+    password: '',
+    peran: 'DOSEN',
+    kode_prodi: 'SI',
+  });
 
   // ── State: Backup ──
   const [autoBackup, setAutoBackup] = useState(true);
   const [backupFrekuensi, setBackupFrekuensi] = useState('Harian');
   const [retensiBackup, setRetensiBackup] = useState('30');
+
+  const actorEmail = currentUser?.email || 'admin@gmail.com';
+
+  const applySettingsObj = (s: Record<string, any>) => {
+    if (s.namaInstansi != null) setNamaInstansi(String(s.namaInstansi));
+    if (s.namaUniversitas != null) setNamaUniversitas(String(s.namaUniversitas));
+    if (s.tahunAkademik != null) setTahunAkademik(String(s.tahunAkademik));
+    if (s.semester != null) setSemester(String(s.semester));
+    if (s.jamMulai != null) setJamMulai(String(s.jamMulai));
+    if (s.jamSelesai != null) setJamSelesai(String(s.jamSelesai));
+    if (s.durasiSks != null) setDurasiSks(String(s.durasiSks));
+    if (s.jeda != null) setJeda(String(s.jeda));
+    if (s.bahasa != null) setBahasa(String(s.bahasa));
+    if (s.zona != null) setZona(String(s.zona));
+    if (typeof s.ssoEnabled === 'boolean') setSsoEnabled(s.ssoEnabled);
+    if (typeof s.twoFactor === 'boolean') setTwoFactor(s.twoFactor);
+    if (s.sessionTimeout != null) setSessionTimeout(String(s.sessionTimeout));
+    if (s.maxLogin != null) setMaxLogin(String(s.maxLogin));
+    if (typeof s.auditEnabled === 'boolean') setAuditEnabled(s.auditEnabled);
+    if (typeof s.emailNotif === 'boolean') setEmailNotif(s.emailNotif);
+    if (typeof s.emailApproval === 'boolean') setEmailApproval(s.emailApproval);
+    if (typeof s.emailKonflik === 'boolean') setEmailKonflik(s.emailKonflik);
+    if (typeof s.emailPublikasi === 'boolean') setEmailPublikasi(s.emailPublikasi);
+    if (s.smtpHost != null) setSmtpHost(String(s.smtpHost));
+    if (s.smtpPort != null) setSmtpPort(String(s.smtpPort));
+    if (s.smtpUser != null) setSmtpUser(String(s.smtpUser));
+    if (typeof s.inAppNotif === 'boolean') setInAppNotif(s.inAppNotif);
+    if (typeof s.inAppSuara === 'boolean') setInAppSuara(s.inAppSuara);
+    if (s.siakUrl != null) setSiakUrl(String(s.siakUrl));
+    if (typeof s.siakEnabled === 'boolean') setSiakEnabled(s.siakEnabled);
+    if (typeof s.bsreEnabled === 'boolean') setBsreEnabled(s.bsreEnabled);
+    if (s.bsreUrl != null) setBsreUrl(String(s.bsreUrl));
+    if (typeof s.calendarSync === 'boolean') setCalendarSync(s.calendarSync);
+    if (typeof s.autoBackup === 'boolean') setAutoBackup(s.autoBackup);
+    if (s.backupFrekuensi != null) setBackupFrekuensi(String(s.backupFrekuensi));
+    if (s.retensiBackup != null) setRetensiBackup(String(s.retensiBackup));
+  };
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await apiService.getSystemSettings();
+        if (!mounted) return;
+        applySettingsObj(res.settings || {});
+        setUsers(res.users || []);
+        setLastUpdatedAt(res.updated_at);
+        setLastUpdatedBy(res.updated_by);
+      } catch (err: any) {
+        if (mounted) {
+          showToast(`Gagal memuat pengaturan dari database: ${err.message}`, 'warning');
+        }
+      } finally {
+        if (mounted) setIsLoadingSettings(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const tabs: Tab[] = [
     { id: 'umum', label: 'Umum', icon: Settings },
@@ -195,12 +266,172 @@ export const PengaturanSistemPage: React.FC = () => {
     { id: 'backup', label: 'Backup & Data', icon: Database },
   ];
 
-  const handleSave = () => {
-    showToast('Pengaturan sistem berhasil disimpan.', 'success');
+  const buildPayload = () => ({
+    namaInstansi,
+    namaUniversitas,
+    tahunAkademik,
+    semester,
+    jamMulai,
+    jamSelesai,
+    durasiSks,
+    jeda,
+    bahasa,
+    zona,
+    ssoEnabled,
+    twoFactor,
+    sessionTimeout,
+    maxLogin,
+    auditEnabled,
+    emailNotif,
+    emailApproval,
+    emailKonflik,
+    emailPublikasi,
+    smtpHost,
+    smtpPort,
+    smtpUser,
+    inAppNotif,
+    inAppSuara,
+    siakUrl,
+    siakEnabled,
+    bsreEnabled,
+    bsreUrl,
+    calendarSync,
+    autoBackup,
+    backupFrekuensi,
+    retensiBackup,
+  });
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      const res = await apiService.saveSystemSettings(buildPayload(), actorEmail);
+      setLastUpdatedAt(res.updated_at);
+      setLastUpdatedBy(res.updated_by);
+      showToast('Pengaturan sistem berhasil disimpan ke database (pengaturan_sistem & semester_akademik).', 'success');
+    } catch (err: any) {
+      showToast(`Gagal menyimpan pengaturan: ${err.message}`, 'error');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleReset = () => {
-    showToast('Pengaturan dikembalikan ke nilai default.', 'warning');
+  const handleReset = async () => {
+    const defaults = {
+      namaInstansi: 'Fakultas Teknologi Informasi',
+      namaUniversitas: 'Universitas Andalas',
+      tahunAkademik: '2024/2025',
+      semester: 'Ganjil',
+      jamMulai: '07:30',
+      jamSelesai: '18:00',
+      durasiSks: '50',
+      jeda: '10',
+      bahasa: 'Bahasa Indonesia',
+      zona: 'WIB (UTC+7)',
+      ssoEnabled: true,
+      twoFactor: false,
+      sessionTimeout: '60',
+      maxLogin: '5',
+      auditEnabled: true,
+      emailNotif: true,
+      emailApproval: true,
+      emailKonflik: true,
+      emailPublikasi: false,
+      smtpHost: 'smtp.unand.ac.id',
+      smtpPort: '587',
+      smtpUser: 'siprama@it.unand.ac.id',
+      inAppNotif: true,
+      inAppSuara: false,
+      siakUrl: 'https://siak.unand.ac.id/api/v2',
+      siakEnabled: true,
+      bsreEnabled: true,
+      bsreUrl: 'https://bsre.bssn.go.id/api',
+      calendarSync: false,
+      autoBackup: true,
+      backupFrekuensi: 'Harian',
+      retensiBackup: '30',
+    };
+    applySettingsObj(defaults);
+    setIsSaving(true);
+    try {
+      const res = await apiService.saveSystemSettings(defaults, actorEmail);
+      setLastUpdatedAt(res.updated_at);
+      setLastUpdatedBy(res.updated_by);
+      showToast('Pengaturan dikembalikan ke nilai default dan disimpan ke database.', 'warning');
+    } catch (err: any) {
+      showToast(`Reset lokal berhasil, namun gagal menyimpan ke DB: ${err.message}`, 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    if (!currentPass) return showToast('Masukkan password saat ini terlebih dahulu!', 'warning');
+    if (newPass !== confirmPass) return showToast('Password baru tidak cocok!', 'error');
+    if (newPass.length < 8) return showToast('Password minimal 8 karakter!', 'warning');
+    setIsChangingPass(true);
+    try {
+      const res = await apiService.changeAdminPassword({
+        actor_email: actorEmail,
+        current_password: currentPass,
+        new_password: newPass,
+      });
+      showToast(res.message || 'Password berhasil diperbarui di database.', 'success');
+      setCurrentPass('');
+      setNewPass('');
+      setConfirmPass('');
+    } catch (err: any) {
+      showToast(`Gagal memperbarui password: ${err.message}`, 'error');
+    } finally {
+      setIsChangingPass(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (u: SystemUserDTO) => {
+    const nextStatus = !u.status_aktif;
+    try {
+      await apiService.toggleUserStatus(u.id, nextStatus, actorEmail);
+      setUsers((prev) =>
+        prev.map((item) => (item.id === u.id ? { ...item, status_aktif: nextStatus } : item))
+      );
+      showToast(
+        `Status ${u.name} berhasil diubah menjadi ${nextStatus ? 'Aktif' : 'Nonaktif'} di database.`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(`Gagal mengubah status pengguna: ${err.message}`, 'error');
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUserForm.nama_lengkap.trim() || !newUserForm.email.trim()) {
+      return showToast('Nama lengkap dan email wajib diisi.', 'warning');
+    }
+    if (newUserForm.password.trim().length < 6) {
+      return showToast('Password minimal 6 karakter.', 'warning');
+    }
+    setIsCreatingUser(true);
+    try {
+      const created = await apiService.createSystemUser({
+        ...newUserForm,
+        actor_email: actorEmail,
+      });
+      setUsers((prev) => [...prev, created]);
+      setNewUserForm({
+        nama_lengkap: '',
+        email: '',
+        username: '',
+        password: '',
+        peran: 'DOSEN',
+        kode_prodi: 'SI',
+      });
+      setShowAddUserModal(false);
+      showToast(`Pengguna ${created.name} berhasil ditambahkan ke tabel pengguna.`, 'success');
+    } catch (err: any) {
+      showToast(`Gagal menambahkan pengguna: ${err.message}`, 'error');
+    } finally {
+      setIsCreatingUser(false);
+    }
   };
 
   // ─── Tab Content: Umum ───────────────────────────────────────────────────────
@@ -330,15 +561,12 @@ export const PengaturanSistemPage: React.FC = () => {
         </FieldRow>
         <div className="flex justify-end">
           <button
-            onClick={() => {
-              if (newPass !== confirmPass) return showToast('Password baru tidak cocok!', 'error');
-              if (newPass.length < 8) return showToast('Password minimal 8 karakter!', 'warning');
-              showToast('Password berhasil diperbarui.', 'success');
-              setCurrentPass(''); setNewPass(''); setConfirmPass('');
-            }}
-            className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 transition-colors"
+            type="button"
+            disabled={isChangingPass}
+            onClick={handleChangePassword}
+            className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 transition-colors"
           >
-            Simpan Password
+            {isChangingPass ? 'Menyimpan...' : 'Simpan Password'}
           </button>
         </div>
       </Section>
@@ -511,55 +739,63 @@ export const PengaturanSistemPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {mockUsers.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="py-2.5 pr-3">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-blue-700 text-white flex items-center justify-center text-[10px] font-bold shrink-0">
-                        {u.name.split(' ').slice(-1)[0]?.charAt(0) ?? 'U'}
-                      </div>
-                      <span className="font-semibold text-slate-800 truncate max-w-[140px]">{u.name}</span>
-                    </div>
-                  </td>
-                  <td className="py-2.5 pr-3 whitespace-nowrap">
-                    <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-100">
-                      {u.role}
-                    </span>
-                  </td>
-                  <td className="py-2.5 pr-3 text-slate-500 font-mono text-[10px] hidden sm:table-cell">{u.email}</td>
-                  <td className="py-2.5 pr-3 whitespace-nowrap">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[9px] font-bold ${
-                        u.status === 'Aktif'
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-100'
-                          : 'bg-rose-50 text-rose-700 border border-rose-100'
-                      }`}
-                    >
-                      {u.status}
-                    </span>
-                  </td>
-                  <td className="py-2.5 text-right whitespace-nowrap">
-                    <button
-                      onClick={() => showToast(`Edit akun: ${u.name}`, 'info')}
-                      className="text-blue-700 hover:text-blue-900 font-bold text-[11px] mr-2"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => showToast(`Reset password: ${u.name}`, 'warning')}
-                      className="text-amber-700 hover:text-amber-900 font-bold text-[11px]"
-                    >
-                      Reset PW
-                    </button>
+              {users.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-slate-400">
+                    {isLoadingSettings ? 'Memuat daftar pengguna dari database...' : 'Belum ada data pengguna di tabel pengguna.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                users.map((u) => (
+                  <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-2.5 pr-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-blue-700 text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+                          {u.name.split(' ').slice(-1)[0]?.charAt(0) ?? 'U'}
+                        </div>
+                        <span className="font-semibold text-slate-800 truncate max-w-[160px]">{u.name}</span>
+                      </div>
+                    </td>
+                    <td className="py-2.5 pr-3 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-100">
+                        {u.role}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-500 font-mono text-[10px] hidden sm:table-cell">{u.email}</td>
+                    <td className="py-2.5 pr-3 whitespace-nowrap">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[9px] font-bold ${
+                          u.status_aktif
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-100'
+                            : 'bg-rose-50 text-rose-700 border border-rose-100'
+                        }`}
+                      >
+                        {u.status_aktif ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleUserStatus(u)}
+                        className={`font-bold text-[11px] ${
+                          u.status_aktif
+                            ? 'text-rose-700 hover:text-rose-900'
+                            : 'text-emerald-700 hover:text-emerald-900'
+                        }`}
+                      >
+                        {u.status_aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
         <div className="pt-3 border-t border-slate-100 flex justify-end">
           <button
-            onClick={() => showToast('Form tambah pengguna baru akan dibuka...', 'info')}
+            type="button"
+            onClick={() => setShowAddUserModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 transition-colors"
           >
             <UserCheck className="w-3.5 h-3.5" />
@@ -708,18 +944,20 @@ export const PengaturanSistemPage: React.FC = () => {
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
+            disabled={isSaving}
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-xs transition-colors disabled:opacity-50"
           >
             <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
             Reset Default
           </button>
           <button
+            disabled={isSaving}
             onClick={handleSave}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-[#082c78] hover:bg-[#0c3999] shadow-sm shadow-blue-900/20 transition-all"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-[#082c78] hover:bg-[#0c3999] shadow-sm shadow-blue-900/20 transition-all disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
-            Simpan Perubahan
+            {isSaving ? 'Menyimpan...' : 'Simpan Perubahan'}
           </button>
         </div>
       </div>
@@ -737,7 +975,12 @@ export const PengaturanSistemPage: React.FC = () => {
           </span>
           <span className="text-slate-300 hidden sm:inline">•</span>
           <span className="text-slate-600">
-            Terakhir disimpan: <strong className="text-slate-800">Hari ini, 08:30 WIB</strong>
+            Terakhir disimpan:{' '}
+            <strong className="text-slate-800">
+              {lastUpdatedAt
+                ? `${new Date(lastUpdatedAt).toLocaleString('id-ID')}${lastUpdatedBy ? ` (${lastUpdatedBy})` : ''}`
+                : 'Belum pernah disimpan ke DB'}
+            </strong>
           </span>
         </div>
         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200 flex items-center gap-1.5">
@@ -775,6 +1018,127 @@ export const PengaturanSistemPage: React.FC = () => {
         {/* Tab Content */}
         <div className="flex-1 min-w-0">{renderContent()}</div>
       </div>
+
+      {/* Modal Tambah Pengguna Baru */}
+      {showAddUserModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-blue-600/30 rounded-lg text-blue-400">
+                  <UserCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm">Tambah Pengguna Baru</h3>
+                  <p className="text-[11px] text-slate-300">Data disimpan langsung ke tabel pengguna (MySQL)</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddUserModal(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUser} className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
+                <Input
+                  required
+                  value={newUserForm.nama_lengkap}
+                  onChange={(e) => setNewUserForm({ ...newUserForm, nama_lengkap: e.target.value })}
+                  placeholder="Contoh: Dr. Budi Santoso, M.T."
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Email *</label>
+                <Input
+                  required
+                  type="email"
+                  icon={Mail}
+                  value={newUserForm.email}
+                  onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
+                  placeholder="contoh@it.unand.ac.id"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Username (opsional)</label>
+                  <Input
+                    value={newUserForm.username}
+                    onChange={(e) => setNewUserForm({ ...newUserForm, username: e.target.value })}
+                    placeholder="Otomatis dari email"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Password *</label>
+                  <Input
+                    required
+                    type="password"
+                    icon={Key}
+                    value={newUserForm.password}
+                    onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
+                    placeholder="Min. 6 karakter"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Peran</label>
+                  <select
+                    value={newUserForm.peran}
+                    onChange={(e) => setNewUserForm({ ...newUserForm, peran: e.target.value })}
+                    className="w-full text-xs rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
+                  >
+                    <option value="ADMIN">Admin</option>
+                    <option value="WADEK1">Wakil Dekan I</option>
+                    <option value="KADEP_SI">Kaprodi SI</option>
+                    <option value="KADEP_IF">Kaprodi IF</option>
+                    <option value="KADEP_TK">Kaprodi TK</option>
+                    <option value="DOSEN">Dosen</option>
+                    <option value="MAHASISWA">Mahasiswa</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Program Studi</label>
+                  <select
+                    value={newUserForm.kode_prodi}
+                    onChange={(e) => setNewUserForm({ ...newUserForm, kode_prodi: e.target.value })}
+                    className="w-full text-xs rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
+                  >
+                    <option value="SI">Sistem Informasi (SI)</option>
+                    <option value="IF">Informatika (IF)</option>
+                    <option value="TK">Teknik Komputer (TK)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddUserModal(false)}
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingUser}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 transition-colors"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>{isCreatingUser ? 'Menyimpan...' : 'Simpan Pengguna'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

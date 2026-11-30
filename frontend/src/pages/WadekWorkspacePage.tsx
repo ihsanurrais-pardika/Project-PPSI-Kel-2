@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { apiService, RoomUtilizationItem } from '../services/api';
+import { apiService, RoomUtilizationItem, ValidationReportResponse } from '../services/api';
+import { OptimizationComparisonCard } from '../components/OptimizationComparisonCard';
 import { resolveDepartment } from '../utils/departmentHelper';
 import {
   Activity,
@@ -85,8 +86,14 @@ export const WadekWorkspacePage: React.FC = () => {
     backendClasses,
     backendCourses,
     latestCPSATResult,
+    validationReport,
+    fetchValidationReport,
   } = useApp();
   const [view, setView] = useState<View>('dashboard');
+
+  useEffect(() => {
+    void fetchValidationReport(false);
+  }, []);
   const [note, setNote] = useState(wadekRevisionNote);
   const [query, setQuery] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
@@ -131,7 +138,7 @@ export const WadekWorkspacePage: React.FC = () => {
   return <div className="fixed inset-0 z-40 flex bg-[#f5f7fc] text-slate-900 font-sans">
     {mobileNav && <button aria-label="Tutup menu" onClick={() => setMobileNav(false)} className="fixed inset-0 bg-slate-950/30 lg:hidden" />}
     <aside className={`fixed lg:static inset-y-0 left-0 z-50 flex w-[270px] shrink-0 flex-col border-r border-blue-100 bg-white transition-transform lg:translate-x-0 ${mobileNav ? 'translate-x-0' : '-translate-x-full'}`}>
-      <div className="flex h-[72px] items-center gap-3 border-b border-slate-100 px-5"><div className="grid h-10 w-10 place-items-center rounded-xl bg-[#082c78] text-sm font-black text-white">FTI</div><div><div className="text-xs font-extrabold text-[#082c78]">Universitas Andalas</div><div className="text-[11px] text-slate-500">Fakultas Teknologi Informasi</div></div><button onClick={() => setMobileNav(false)} className="ml-auto lg:hidden"><X size={18} /></button></div>
+      <div className="flex h-[72px] items-center gap-3 border-b border-slate-100 px-5"><img src="/LOGO_FTI_SOSMED-03.png" alt="Logo FTI UNAND" className="h-10 w-10 object-contain rounded-xl shrink-0" /><div><div className="text-xs font-extrabold text-[#082c78]">Universitas Andalas</div><div className="text-[11px] text-slate-500">Fakultas Teknologi Informasi</div></div><button onClick={() => setMobileNav(false)} className="ml-auto lg:hidden"><X size={18} /></button></div>
       <div className="mx-4 mt-3 flex items-center justify-between rounded-lg bg-blue-50 px-3 py-2 text-[10px]"><span className="flex items-center gap-1.5 text-slate-700"><i className="h-2 w-2 rounded-full bg-blue-600" />Semester Aktif</span><b className="font-mono text-blue-800">{semesterLabel}</b></div>
       <nav className="flex-1 overflow-y-auto px-3 py-4">
         {navItems.map((item, index) => <React.Fragment key={item.id}>{item.section && <div className="px-3 pb-2 pt-4 text-[10px] font-bold tracking-wider text-slate-400">{item.section}</div>}<button onClick={() => { setView(item.id); setMobileNav(false) }} className={`mb-0.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-all ${view === item.id ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}><item.icon size={16} />{item.label}{item.id === 'dashboard' && <span className="ml-auto rounded bg-white/15 px-1.5 py-0.5 text-[9px]">WD1</span>}{item.id === 'konflik' && unresolvedConflicts.length > 0 && <span className="ml-auto rounded-full bg-rose-500 px-1.5 py-0.5 text-[9px] text-white font-bold">{unresolvedConflicts.length}</span>}</button></React.Fragment>)}
@@ -163,7 +170,13 @@ export const WadekWorkspacePage: React.FC = () => {
           </>}
           {view === 'kalender' && <CalendarView rows={filteredSchedule} query={query} setQuery={setQuery} onReview={reviewScheduleClass} onApproveAll={approve} onRejectAll={() => setShowRevision(true)} approvalStatus={scheduleApprovalStatus} />}
           {view === 'jadwal' && <ScheduleView rows={filteredSchedule} query={query} setQuery={setQuery} onReview={reviewScheduleClass} />}
-          {view === 'validasi' && <ValidationView rows={filteredSchedule} />}
+          {view === 'validasi' && (
+            <ValidationView
+              rows={filteredSchedule}
+              validationReport={validationReport}
+              onRefresh={() => void fetchValidationReport(true)}
+            />
+          )}
           {view === 'konflik' && <ConflictView conflicts={conflicts} />}
           {view === 'heatmap' && <HeatmapView rooms={rooms} schedule={schedule} />}
           {view === 'riwayat' && <HistoryView rows={reviewLogs} />}
@@ -753,7 +766,110 @@ const HeatmapView: React.FC<{ rooms: any[]; schedule: any[] }> = ({ rooms, sched
 };
 
 /* ─────────────── VALIDATION VIEW ─────────────── */
-const ValidationView: React.FC<{ rows: any[] }> = ({ rows }) => <div className="space-y-4"><div className="grid gap-3 md:grid-cols-3">{[['Bentrok ruang', 0], ['Bentrok dosen', 0], ['Bentrok rombel', 0]].map(([name, value]) => <div key={String(name)} className="rounded-xl border bg-white p-4"><div className="text-xs text-slate-500">{name}</div><div className="mt-2 flex items-center gap-2 text-xl font-bold text-emerald-700"><CheckCircle2 size={19} />{value} ditemukan</div></div>)}</div><section className="rounded-xl border bg-white p-5"><h2 className="font-bold text-blue-950">Laporan Validasi Akademik</h2><p className="mt-1 text-xs text-slate-500">Ringkasan pemeriksaan hard constraint jadwal hasil optimasi.</p><div className="mt-4 space-y-3">{[['Tidak ada kelas berjalan paralel untuk dosen yang sama', 'Lolos'], ['Kapasitas ruang memenuhi jumlah peserta rombel', 'Lolos'], ['Jeda waktu Jumat terlindungi', 'Lolos'], ['Pemerataan beban mengajar lintas hari', 'Perlu tinjauan soft constraint']].map(([label, status]) => <div key={label} className="flex items-center justify-between gap-3 border-b pb-3 text-xs"><span>{label}</span><span className={`font-bold ${status === 'Lolos' ? 'text-emerald-700' : 'text-amber-700'}`}>{status}</span></div>)}</div><div className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800"><AlertTriangle size={15} className="mr-1 inline" />Ada 3 soft warning jeda dosen kurang dari 30 menit; keputusan akhir berada pada WD1.</div><div className="mt-3 text-[10px] text-slate-400">Validasi ringkas ini menggunakan data prototipe untuk {rows.length} baris jadwal.</div></section></div>;
+const ValidationView: React.FC<{
+  rows: any[];
+  validationReport: ValidationReportResponse | null;
+  onRefresh: () => void;
+}> = ({ rows, validationReport, onRefresh }) => {
+  const summary = validationReport?.summary;
+  const issues = validationReport?.issues ?? [];
+  const roomConflicts = issues.filter((i) => !i.is_resolved && i.type === 'ROOM').length;
+  const lecturerConflicts = issues.filter((i) => !i.is_resolved && i.type === 'LECTURER').length;
+  const rombelConflicts = issues.filter((i) => !i.is_resolved && i.type === 'ROMBEL').length;
+  const softWarnings = summary?.soft_warnings_count ?? 0;
+  const hardConflicts = summary?.hard_conflicts_count ?? 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Header & Refresh */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold text-blue-950">Laporan Validasi &amp; Optimasi Jadwal</h2>
+          <p className="text-xs text-slate-500">
+            {validationReport?.version_number
+              ? `Versi #${validationReport.version_number} · ${validationReport.semester_label}`
+              : 'Data riil dari database SIPRAMA'}
+            {' · '}Pemeriksaan hard constraint dan perbandingan penalti sebelum/sesudah optimasi GA.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <RotateCcw size={14} />
+          Perbarui Laporan
+        </button>
+      </div>
+
+      {/* 3 Kartu Hard Constraint Riil */}
+      <div className="grid gap-3 md:grid-cols-3">
+        {[
+          ['Bentrok ruang', roomConflicts],
+          ['Bentrok dosen', lecturerConflicts],
+          ['Bentrok rombel', rombelConflicts],
+        ].map(([name, value]) => {
+          const ok = Number(value) === 0;
+          return (
+            <div key={String(name)} className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="text-xs text-slate-500">{name}</div>
+              <div className={`mt-2 flex items-center gap-2 text-xl font-bold ${ok ? 'text-emerald-700' : 'text-rose-700'}`}>
+                {ok ? <CheckCircle2 size={19} /> : <AlertTriangle size={19} />}
+                {value} ditemukan
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Perbandingan Penalti Sebelum & Sesudah Optimasi (WD1) */}
+      <OptimizationComparisonCard
+        comparison={validationReport?.optimization_comparison}
+        audience="wadek1"
+      />
+
+      {/* Ringkasan Pemeriksaan Akademik */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+        <h2 className="font-bold text-blue-950">Ringkasan Validasi Akademik</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Hasil pemindaian otomatis untuk {summary?.scheduled_classes ?? rows.length} kelas terjadwal (kepatuhan {summary?.compliance_pct ?? 100}%).
+        </p>
+        <div className="mt-4 space-y-3">
+          {[
+            ['Tidak ada bentrok ruang perkuliahan', roomConflicts === 0 ? 'Lolos' : `${roomConflicts} Bentrok`],
+            ['Tidak ada kelas paralel untuk dosen yang sama', lecturerConflicts === 0 ? 'Lolos' : `${lecturerConflicts} Bentrok`],
+            ['Tidak ada bentrok jadwal rombel mahasiswa', rombelConflicts === 0 ? 'Lolos' : `${rombelConflicts} Bentrok`],
+            ['Peringatan lunak (kapasitas mepet / jeda)', softWarnings === 0 ? 'Lolos (0 peringatan)' : `${softWarnings} Peringatan ringan`],
+          ].map(([label, st]) => {
+            const isOk = String(st).startsWith('Lolos');
+            return (
+              <div key={label} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3 text-xs">
+                <span>{label}</span>
+                <span className={`font-bold ${isOk ? 'text-emerald-700' : 'text-amber-700'}`}>{st}</span>
+              </div>
+            );
+          })}
+        </div>
+        {hardConflicts > 0 ? (
+          <div className="mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-800">
+            <AlertTriangle size={15} className="mr-1 inline" />
+            Terdapat {hardConflicts} bentrok wajib yang perlu diselesaikan Admin sebelum pengesahan SK.
+          </div>
+        ) : softWarnings > 0 ? (
+          <div className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+            <AlertTriangle size={15} className="mr-1 inline" />
+            0 bentrok wajib, namun masih terdapat {softWarnings} peringatan ringan untuk ditinjau Wakil Dekan I.
+          </div>
+        ) : (
+          <div className="mt-4 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">
+            <CheckCircle2 size={15} className="mr-1 inline" />
+            Seluruh aturan wajib terpenuhi tanpa bentrok. Jadwal layak disahkan oleh Wakil Dekan I.
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};
 
 /* ─────────────── HISTORY VIEW ─────────────── */
 const HistoryView: React.FC<{ rows: any[] }> = ({ rows }) => <section className="rounded-xl border bg-white p-5"><div className="flex items-center gap-2"><History size={18} className="text-blue-800" /><h2 className="font-bold text-blue-950">Log Keputusan Persetujuan WD1</h2></div><p className="mt-1 text-xs text-slate-500">Daftar keputusan persetujuan dan catatan revisi pada sesi aplikasi ini. Informasi ini langsung tersedia di sistem Admin Penjadwalan.</p>{rows.length === 0 ? <div className="mt-5 rounded-lg border border-dashed p-10 text-center text-sm text-slate-500">Belum ada keputusan yang dicatat.</div> : <div className="mt-5 space-y-3">{rows.map((log: any) => <div key={log.id} className="flex gap-3 rounded-lg border border-slate-100 p-4"><span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${log.status === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{log.status === 'success' ? <Check size={15} /> : <FileText size={15} />}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap justify-between gap-2"><b className="text-xs">{log.activity}</b><span className="text-[10px] text-slate-500">{log.timestamp}</span></div><p className="mt-1 text-xs text-slate-600">{log.description}</p><div className="mt-2 text-[10px] text-slate-400">{log.actorName} · {log.actorRole}</div></div></div>)}</div>}</section>;
