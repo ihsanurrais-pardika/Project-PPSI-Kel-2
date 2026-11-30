@@ -348,3 +348,85 @@ def test_full_dataset_zero_hard_conflicts_in_scan_issues():
     issues = scan_schedule_issues(snapshot, store.rooms, include_suggestions=False)
     hard_issues = [iss for iss in issues if iss["severity"] == "hard"]
     assert hard_issues == []
+
+
+def test_ga_overlapping_fti_grid_no_keyerror_and_zero_hard_conflicts():
+    """Regresi GA: slot terakhir Jumat 16:00 (3 SKS) tidak memicu KeyError dan tetap bebas bentrok jam aktual."""
+    from app.engine.genetic import GAProblem, apply_genes_to_result, genes_from_result
+    from app.engine.params import GAParams
+
+    slots = make_fti_day_slots(["Senin", "Jumat"])  # 12 slot, slot index 11 = Jumat 16:00
+    rooms = [
+        Room(id="r1", name="H-1.7", capacity=50, room_type="Umum", floor=1),
+        Room(id="r2", name="G-1.1", capacity=70, room_type="Umum", floor=1),
+    ]
+    lecturers = [
+        Lecturer(id="d1", name="Dosen 1", department="IF"),
+        Lecturer(id="d2", name="Dosen 2", department="IF"),
+    ]
+    groups = [
+        StudentGroup(id="g1", name="IF-1", department="IF", semester=1),
+        StudentGroup(id="g2", name="IF-2", department="IF", semester=1),
+    ]
+    courses = [
+        CourseClass(
+            id="c1",
+            code="IF301",
+            name="Matkul 3 SKS A",
+            class_label="A",
+            department="IF",
+            semester=1,
+            size=40,
+            duration=2,
+            sks=3,
+            lecturer_ids=["d1"],
+            group_ids=["g1"],
+        ),
+        CourseClass(
+            id="c2",
+            code="IF302",
+            name="Matkul 3 SKS B",
+            class_label="B",
+            department="IF",
+            semester=1,
+            size=40,
+            duration=2,
+            sks=3,
+            lecturer_ids=["d2"],
+            group_ids=["g2"],
+        ),
+    ]
+
+    draft = CPSATSchedulerService(config=SolverConfig(max_time_in_seconds=10.0)).solve(
+        courses, rooms, slots, lecturers, groups
+    )
+    assert draft.status in ("OPTIMAL", "FEASIBLE")
+
+    problem = GAProblem(
+        courses,
+        rooms,
+        slots,
+        lecturers,
+        groups,
+        GAParams(population_size=8, generations=5, elite_count=1, tournament_size=2, seed=11),
+    )
+    # Pastikan slot terakhir Jumat 16:00 (index 11) valid di domain tanpa memicu KeyError
+    assert any(start_idx == 11 for start_idx, _ in problem.domain[0])
+
+    # Uji juga repair saat dua kelas bentrok di jam beririsan (09:10 vs 10:00) pada ruang sama
+    clashing_genes = [(1, "r1"), (2, "r1")]
+    assert problem.hard_violations(clashing_genes) > 0
+    repaired = problem.repair(clashing_genes, __import__("random").Random(5))
+    assert problem.hard_violations(repaired) == 0
+
+    ga_res = problem.run(genes_from_result(problem, draft))
+    assert ga_res.hard_after == 0
+    ga_out = apply_genes_to_result(problem, draft, ga_res.genes)
+    ev = evaluate_schedule_outputs(ga_out.schedule, courses, rooms, slots, lecturers, groups)
+    assert ga_res.penalty_after == {
+        "gap_penalty": ev.gap_penalty,
+        "pref_penalty": ev.pref_penalty,
+        "spread_penalty": ev.spread_penalty,
+        "waste_penalty": ev.waste_penalty,
+        "weighted": ev.total_weighted_penalty,
+    }

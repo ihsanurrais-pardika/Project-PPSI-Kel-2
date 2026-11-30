@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   apiService,
@@ -6,34 +6,29 @@ import {
   GARunReportDTO,
   GARunSummaryDTO,
 } from '../services/api';
+import { OptimizationComparisonCard } from '../components/OptimizationComparisonCard';
 import {
-  Cpu,
-  CheckCircle2,
-  Clock,
-  Sparkles,
-  Layers,
-  Users,
-  Building,
-  Terminal,
-  TrendingDown,
-  Download,
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Calendar,
+  Check,
+  CheckCircle2,
+  Dna,
+  Download,
+  History,
+  Layers,
+  Plus,
+  RefreshCw,
+  RotateCw,
+  Search,
   Send,
   Settings,
-  AlertTriangle,
-  RotateCw,
-  ShieldCheck,
-  Target,
-  Check,
-  ChevronRight,
-  Dna,
   Sliders,
+  Sparkles,
   Square,
-  Save,
-  History,
   X,
-  AlertCircle,
-  RefreshCw,
 } from 'lucide-react';
 
 const DEFAULT_GA_PARAMS: GAParamsDTO = {
@@ -51,6 +46,8 @@ const DEFAULT_GA_PARAMS: GAParamsDTO = {
   w_waste: 1,
 };
 
+type WizardStep = 1 | 2 | 3;
+
 export const GeneratorJadwalPage: React.FC = () => {
   const {
     currentUser,
@@ -58,7 +55,6 @@ export const GeneratorJadwalPage: React.FC = () => {
     setIsGAConfigModalOpen,
     setActivePage,
     showToast,
-    scheduleApprovalStatus,
     runCPSATSolver,
     submitScheduleToWadek,
     latestCPSATResult,
@@ -69,24 +65,39 @@ export const GeneratorJadwalPage: React.FC = () => {
     fetchBackendClasses,
   } = useApp();
 
+  const [wizardStep, setWizardStep] = useState<WizardStep>(1);
+  const [isNewVersionMode, setIsNewVersionMode] = useState(false);
+  const [cpSatJustSucceeded, setCpSatJustSucceeded] = useState(false);
+
   const [selectedDeptScope, setSelectedDeptScope] = useState<'ALL' | 'TK' | 'SI' | 'IF'>('ALL');
   const [isRunningSolver, setIsRunningSolver] = useState(false);
-  const [solverProgress, setSolverProgress] = useState(100);
+  const [solverProgress, setSolverProgress] = useState(0);
 
-  // ── Genetic Algorithm (GA) State ──────────────────────────────────────────
+  // Filter pratinjau jadwal (Step 2)
+  const [previewSearch, setPreviewSearch] = useState('');
+  const [previewDayFilter, setPreviewDayFilter] = useState<string>('ALL');
+  const [showAllPreviewRows, setShowAllPreviewRows] = useState(false);
+
+  // Genetic Algorithm (Step 3)
   const [gaParams, setGaParams] = useState<GAParamsDTO>(DEFAULT_GA_PARAMS);
   const [showGaParamsEditor, setShowGaParamsEditor] = useState(false);
+  const [autoRetryGa, setAutoRetryGa] = useState(true);
   const [isSavingGaParams, setIsSavingGaParams] = useState(false);
   const [isRunningGa, setIsRunningGa] = useState(false);
   const [isApplyingGa, setIsApplyingGa] = useState(false);
   const [activeGaRunId, setActiveGaRunId] = useState<number | null>(null);
+  const [gaAttemptInfo, setGaAttemptInfo] = useState<{ current: number; max: number }>({
+    current: 1,
+    max: 1,
+  });
   const [gaProgress, setGaProgress] = useState(0);
   const [gaGeneration, setGaGeneration] = useState(0);
   const [gaAppliedRunId, setGaAppliedRunId] = useState<number | null>(null);
   const [gaReport, setGaReport] = useState<GARunReportDTO | null>(null);
   const [gaRuns, setGaRuns] = useState<GARunSummaryDTO[]>([]);
+
   const gaPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const gaPanelRef = useRef<HTMLDivElement | null>(null);
+  const gaCancelledRef = useRef(false);
 
   const actorEmail = currentUser?.email || 'admin@gmail.com';
 
@@ -99,13 +110,14 @@ export const GeneratorJadwalPage: React.FC = () => {
       if (paramsRes) setGaParams(paramsRes);
       if (Array.isArray(runsRes)) setGaRuns(runsRes);
     } catch {
-      // ignore if backend not ready
+      // Abaikan bila backend belum siap
     }
   };
 
   useEffect(() => {
     void loadGaData();
     return () => {
+      gaCancelledRef.current = true;
       if (gaPollRef.current) clearInterval(gaPollRef.current);
     };
   }, [actorEmail]);
@@ -114,6 +126,239 @@ export const GeneratorJadwalPage: React.FC = () => {
     if (gaPollRef.current) {
       clearInterval(gaPollRef.current);
       gaPollRef.current = null;
+    }
+  };
+
+  // Data ringkasan & status jadwal aktif
+  const activeClasses = backendClasses.filter(
+    (c) => c.requires_room && c.status_kelas !== 'DIBATALKAN'
+  );
+  const scopeCounts = {
+    ALL: activeClasses.length,
+    TK: activeClasses.filter((c) => c.department.toUpperCase() === 'TK').length,
+    SI: activeClasses.filter((c) => c.department.toUpperCase() === 'SI').length,
+    IF: activeClasses.filter((c) => c.department.toUpperCase() === 'IF').length,
+  };
+
+  const totalRoomsCount = rooms.length;
+  const labRoomsCount = rooms.filter((r) => r.type === 'Laboratorium').length;
+  const theoryRoomsCount = Math.max(0, totalRoomsCount - labRoomsCount);
+  const roomBreakdownLabel =
+    labRoomsCount > 0
+      ? `${theoryRoomsCount} Teori + ${labRoomsCount} Lab`
+      : `${totalRoomsCount} Ruang Umum`;
+
+  const hasExistingSchedule = Boolean(
+    latestCPSATResult && latestCPSATResult.schedule && latestCPSATResult.schedule.length > 0
+  );
+  const activeVersionNumber = latestCPSATResult?.version_number || 0;
+  const nextVersionNumber = activeVersionNumber + 1;
+  const displayVersionLabel = isNewVersionMode
+    ? `Draf Versi #${nextVersionNumber}`
+    : hasExistingSchedule
+    ? `Versi #${activeVersionNumber || 1}`
+    : 'Belum Ada Versi';
+
+  const scheduledCount = latestCPSATResult ? latestCPSATResult.scheduled_classes : activeClasses.length;
+  const totalTargetCount = latestCPSATResult ? latestCPSATResult.total_classes : activeClasses.length;
+  const wallTime = latestCPSATResult ? `${latestCPSATResult.wall_time_seconds}s` : '—';
+  const solverStatus = latestCPSATResult ? latestCPSATResult.status : 'BELUM DIJALANKAN';
+  const solverSuccess = solverStatus === 'OPTIMAL' || solverStatus === 'FEASIBLE';
+  const hardConflictsCount =
+    validationReport?.summary?.hard_conflicts_count ?? (solverSuccess ? 0 : null);
+  const softWarningsCount = validationReport?.summary?.soft_warnings_count ?? null;
+  const isConstraintHealthy =
+    solverSuccess && (hardConflictsCount === null || hardConflictsCount === 0);
+  const penalties = latestCPSATResult?.penalty_breakdown || {
+    gap_penalty: 0,
+    pref_penalty: 0,
+    spread_penalty: 0,
+    waste_penalty: 0,
+    total_weighted_penalty: 0,
+  };
+
+  const filteredPreviewSchedule = useMemo(() => {
+    const items = latestCPSATResult?.schedule || [];
+    const q = previewSearch.trim().toLowerCase();
+    return items.filter((item) => {
+      if (previewDayFilter !== 'ALL' && item.day.toLowerCase() !== previewDayFilter.toLowerCase()) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.course_code.toLowerCase().includes(q) ||
+        item.course_name.toLowerCase().includes(q) ||
+        item.room_name.toLowerCase().includes(q) ||
+        item.lecturer_names.join(' ').toLowerCase().includes(q)
+      );
+    });
+  }, [latestCPSATResult, previewSearch, previewDayFilter]);
+
+  const previewRows = showAllPreviewRows
+    ? filteredPreviewSchedule
+    : filteredPreviewSchedule.slice(0, 15);
+
+  const handleStartNewVersion = () => {
+    if (isRunningSolver || isRunningGa) return;
+    setIsNewVersionMode(true);
+    setCpSatJustSucceeded(false);
+    setGaReport(null);
+    setGaAppliedRunId(null);
+    setWizardStep(1);
+    showToast(
+      `Siap menyusun Versi #${nextVersionNumber}. Versi sebelumnya tetap tersimpan di riwayat.`,
+      'info'
+    );
+  };
+
+  const handleRunCPSAT = async () => {
+    setIsRunningSolver(true);
+    setCpSatJustSucceeded(false);
+    setSolverProgress(15);
+
+    const progressInterval = setInterval(() => {
+      setSolverProgress((p) => (p < 92 ? Math.min(92, p + 8) : p));
+    }, 1200);
+
+    try {
+      const res = await runCPSATSolver({
+        department: selectedDeptScope === 'ALL' ? undefined : selectedDeptScope,
+      });
+      clearInterval(progressInterval);
+      setSolverProgress(100);
+      setIsRunningSolver(false);
+
+      if (res && (res.status === 'OPTIMAL' || res.status === 'FEASIBLE')) {
+        setIsNewVersionMode(false);
+        setCpSatJustSucceeded(true);
+        setGaReport(null);
+        setGaAppliedRunId(null);
+        showToast(
+          `Jadwal awal Versi #${res.version_number || nextVersionNumber} berhasil disusun (${res.scheduled_classes}/${res.total_classes} kelas dalam ${res.wall_time_seconds}s).`,
+          'success'
+        );
+      } else if (res) {
+        const reason =
+          res.diagnostics?.conflict_notes?.[0] ||
+          `Solver berhenti dengan status ${res.status}.`;
+        showToast(reason, 'warning');
+      }
+    } catch (e: any) {
+      clearInterval(progressInterval);
+      setIsRunningSolver(false);
+      showToast(`Penyusunan jadwal gagal: ${e.message}`, 'error');
+    }
+  };
+
+  const runSingleGaAttempt = (attemptParams: GAParamsDTO): Promise<GARunReportDTO | null> => {
+    return new Promise(async (resolve, reject) => {
+      try {
+        const { run_id } = await apiService.startGAOptimize({
+          params: attemptParams,
+          source: 'db',
+          department: selectedDeptScope === 'ALL' ? undefined : selectedDeptScope,
+          actor_email: actorEmail,
+        });
+        setActiveGaRunId(run_id);
+
+        gaPollRef.current = setInterval(async () => {
+          try {
+            const status = await apiService.getGARunStatus(run_id, actorEmail);
+            setGaProgress(status.progress ?? 0);
+            setGaGeneration(status.generation ?? 0);
+
+            if (status.status === 'COMPLETED' || status.status === 'CANCELLED') {
+              stopGaPolling();
+              setGaProgress(100);
+              const report = await apiService.getGARunReport(run_id, actorEmail);
+              resolve(report);
+            } else if (status.status === 'FAILED') {
+              stopGaPolling();
+              reject(new Error(status.error || 'Terjadi kesalahan pada proses GA di server.'));
+            }
+          } catch (pollErr) {
+            stopGaPolling();
+            reject(pollErr);
+          }
+        }, 800);
+      } catch (err) {
+        stopGaPolling();
+        reject(err);
+      }
+    });
+  };
+
+  const handleRunGA = async () => {
+    if (isRunningGa || isRunningSolver) return;
+    stopGaPolling();
+    gaCancelledRef.current = false;
+    setIsRunningGa(true);
+    setGaAppliedRunId(null);
+
+    const maxAttempts = autoRetryGa ? 3 : 1;
+    let bestReport: GARunReportDTO | null = null;
+
+    try {
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (gaCancelledRef.current) break;
+        setGaAttemptInfo({ current: attempt, max: maxAttempts });
+        setGaProgress(5);
+        setGaGeneration(0);
+
+        const attemptParams: GAParamsDTO =
+          attempt === 1 ? gaParams : { ...gaParams, seed: null };
+
+        const report = await runSingleGaAttempt(attemptParams);
+        if (!report) break;
+
+        if (!bestReport || report.after.weighted < bestReport.after.weighted) {
+          bestReport = report;
+          setGaReport(report);
+        }
+
+        if (gaCancelledRef.current || report.improvement_pct > 0) {
+          break;
+        }
+
+        if (attempt < maxAttempts) {
+          showToast(
+            `Putaran ${attempt}/${maxAttempts} belum menurunkan penalti (${report.before.weighted}). Mencoba seed baru...`,
+            'info'
+          );
+        }
+      }
+
+      await loadGaData();
+      if (gaCancelledRef.current) {
+        showToast('Optimasi otomatis dihentikan oleh pengguna.', 'warning');
+      } else if (bestReport && bestReport.improvement_pct > 0) {
+        showToast(
+          `Optimasi berhasil menurunkan penalti ${bestReport.improvement_pct}% (${bestReport.before.weighted} ke ${bestReport.after.weighted}).`,
+          'success'
+        );
+      } else if (bestReport) {
+        showToast(
+          'Draf CP-SAT saat ini sudah sangat baik (belum ditemukan kombinasi lebih rendah dalam percobaan ini).',
+          'info'
+        );
+      }
+    } catch (e: any) {
+      await loadGaData();
+      showToast(`Optimasi GA gagal: ${e.message}`, 'error');
+    } finally {
+      stopGaPolling();
+      setIsRunningGa(false);
+    }
+  };
+
+  const handleCancelGA = async () => {
+    gaCancelledRef.current = true;
+    if (!activeGaRunId) return;
+    try {
+      await apiService.cancelGARun(activeGaRunId, actorEmail);
+      showToast('Menghentikan optimasi GA...', 'warning');
+    } catch (e: any) {
+      showToast(`Gagal menghentikan GA: ${e.message}`, 'error');
     }
   };
 
@@ -132,81 +377,11 @@ export const GeneratorJadwalPage: React.FC = () => {
       const saved = await apiService.saveGAParams(gaParams, actorEmail);
       setGaParams(saved);
       setShowGaParamsEditor(false);
-      showToast('Parameter Genetic Algorithm (NF-12) berhasil disimpan ke database.', 'success');
+      showToast('Parameter Genetic Algorithm berhasil disimpan.', 'success');
     } catch (e: any) {
       showToast(`Gagal menyimpan parameter GA: ${e.message}`, 'error');
     } finally {
       setIsSavingGaParams(false);
-    }
-  };
-
-  const handleRunGA = async () => {
-    if (isRunningGa) return;
-    stopGaPolling();
-    setIsRunningGa(true);
-    setGaProgress(5);
-    setGaGeneration(0);
-    setGaAppliedRunId(null);
-
-    gaPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    showToast(
-      `Memulai Optimasi Genetic Algorithm (Pop: ${gaParams.population_size}, Gen: ${gaParams.generations})...`,
-      'info'
-    );
-
-    try {
-      const { run_id } = await apiService.startGAOptimize({
-        params: gaParams,
-        source: 'db',
-        department: selectedDeptScope === 'ALL' ? undefined : selectedDeptScope,
-        actor_email: actorEmail,
-      });
-      setActiveGaRunId(run_id);
-
-      gaPollRef.current = setInterval(async () => {
-        try {
-          const status = await apiService.getGARunStatus(run_id, actorEmail);
-          setGaProgress(status.progress ?? 0);
-          setGaGeneration(status.generation ?? 0);
-
-          if (status.status === 'COMPLETED' || status.status === 'CANCELLED') {
-            stopGaPolling();
-            setIsRunningGa(false);
-            setGaProgress(100);
-            const report = await apiService.getGARunReport(run_id, actorEmail);
-            setGaReport(report);
-            void loadGaData();
-            showToast(
-              status.status === 'COMPLETED'
-                ? `Optimasi GA selesai! Penalti ${report.before.weighted} → ${report.after.weighted} (${report.improvement_pct}% perbaikan, Seed: ${report.seed}).`
-                : 'Optimasi GA dibatalkan oleh pengguna.',
-              status.status === 'COMPLETED' ? 'success' : 'warning'
-            );
-          } else if (status.status === 'FAILED') {
-            stopGaPolling();
-            setIsRunningGa(false);
-            void loadGaData();
-            showToast(`Optimasi GA gagal: ${status.error || 'Terjadi kesalahan di server.'}`, 'error');
-          }
-        } catch (pollErr: any) {
-          stopGaPolling();
-          setIsRunningGa(false);
-          showToast(`Gagal memantau progres GA: ${pollErr.message}`, 'error');
-        }
-      }, 800);
-    } catch (e: any) {
-      setIsRunningGa(false);
-      showToast(`Gagal memulai GA: ${e.message}`, 'error');
-    }
-  };
-
-  const handleCancelGA = async () => {
-    if (!activeGaRunId) return;
-    try {
-      await apiService.cancelGARun(activeGaRunId, actorEmail);
-      showToast('Permintaan pembatalan GA dikirim...', 'warning');
-    } catch (e: any) {
-      showToast(`Gagal membatalkan GA: ${e.message}`, 'error');
     }
   };
 
@@ -219,7 +394,7 @@ export const GeneratorJadwalPage: React.FC = () => {
       await fetchBackendClasses();
       void loadGaData();
       showToast(
-        `Hasil Optimasi GA (Run #${gaReport.run_id}) berhasil diterapkan sebagai versi jadwal baru di database!`,
+        `Hasil optimasi (Run #${gaReport.run_id}) diterapkan sebagai versi jadwal baru.`,
         'success'
       );
     } catch (e: any) {
@@ -233,65 +408,9 @@ export const GeneratorJadwalPage: React.FC = () => {
     try {
       const report = await apiService.getGARunReport(runId, actorEmail);
       setGaReport(report);
-      showToast(`Menampilkan laporan GA Run #${runId} (Seed: ${report.seed}).`, 'info');
+      showToast(`Menampilkan laporan Run #${runId} (Seed: ${report.seed ?? '-'}).`, 'info');
     } catch (e: any) {
       showToast(`Tidak dapat membuka laporan Run #${runId}: ${e.message}`, 'warning');
-    }
-  };
-
-  const activeClasses = backendClasses.filter((c) => c.requires_room && c.status_kelas !== 'DIBATALKAN');
-  const scopeCounts = {
-    ALL: activeClasses.length,
-    TK: activeClasses.filter((c) => c.department.toUpperCase() === 'TK').length,
-    SI: activeClasses.filter((c) => c.department.toUpperCase() === 'SI').length,
-    IF: activeClasses.filter((c) => c.department.toUpperCase() === 'IF').length,
-  };
-
-  const totalRoomsCount = rooms.length;
-  const labRoomsCount = rooms.filter((r) => r.type === 'Laboratorium').length;
-  const theoryRoomsCount = Math.max(0, totalRoomsCount - labRoomsCount);
-  const roomBreakdownLabel =
-    labRoomsCount > 0
-      ? `${theoryRoomsCount} Teori + ${labRoomsCount} Lab`
-      : `${totalRoomsCount} Ruang Terbuka (Umum)`;
-
-  const handleRerunSolver = async () => {
-    setIsRunningSolver(true);
-    setSolverProgress(20);
-    const scopeLabel =
-      selectedDeptScope === 'ALL'
-        ? `Seluruh Fakultas (${scopeCounts.ALL} Kelas)`
-        : selectedDeptScope === 'TK'
-        ? `Departemen Teknik Komputer (${scopeCounts.TK} Kelas)`
-        : selectedDeptScope === 'SI'
-        ? `Departemen Sistem Informasi (${scopeCounts.SI} Kelas)`
-        : `Departemen Teknik Informatika (${scopeCounts.IF} Kelas)`;
-    showToast(`Memulai komputasi Solver Google OR-Tools CP-SAT untuk ${scopeLabel}...`, 'info');
-
-    const progressInterval = setInterval(() => {
-      setSolverProgress((p) => (p < 90 ? p + 15 : p));
-    }, 400);
-
-    try {
-      const res = await runCPSATSolver({
-        department: selectedDeptScope === 'ALL' ? undefined : selectedDeptScope,
-      });
-      clearInterval(progressInterval);
-      setSolverProgress(100);
-      setIsRunningSolver(false);
-      if (res && (res.status === 'OPTIMAL' || res.status === 'FEASIBLE')) {
-        showToast(
-          `Komputasi CP-SAT Selesai: Status ${res.status} (${res.wall_time_seconds}s) • ${res.scheduled_classes}/${res.total_classes} kelas!`,
-          'success'
-        );
-      } else if (res) {
-        const reason = res.diagnostics?.conflict_notes?.[0] || `Solver berhenti dengan status ${res.status}.`;
-        showToast(reason, 'warning');
-      }
-    } catch (e: any) {
-      clearInterval(progressInterval);
-      setIsRunningSolver(false);
-      showToast(`Gagal: ${e.message}`, 'error');
     }
   };
 
@@ -305,9 +424,12 @@ export const GeneratorJadwalPage: React.FC = () => {
   const handleDownloadLog = () => {
     const logData = latestCPSATResult
       ? {
-          batchId: '#SCH-CP-SAT-FTI-2026',
-          academicYear: '2025/2026 Ganjil',
-          solver: 'Google OR-Tools CP-SAT v9.15 (Strict SAT & CDCL)',
+          batchId: `#SCH-FTI-V${latestCPSATResult.version_number || 1}`,
+          academicYear:
+            latestCPSATResult.semester_label ||
+            (activeSemesterInfo
+              ? `${activeSemesterInfo.tahun_ajaran} ${activeSemesterInfo.jenis_semester}`
+              : '2026/2027 Ganjil'),
           status: latestCPSATResult.status,
           executionTimeSeconds: latestCPSATResult.wall_time_seconds,
           scheduledClasses: latestCPSATResult.scheduled_classes,
@@ -316,13 +438,11 @@ export const GeneratorJadwalPage: React.FC = () => {
           diagnostics: latestCPSATResult.diagnostics,
         }
       : {
-          batchId: '#SCH-CP-SAT-FTI-2026',
+          batchId: '#SCH-FTI-NEW',
           academicYear: activeSemesterInfo
             ? `${activeSemesterInfo.tahun_ajaran} ${activeSemesterInfo.jenis_semester}`
             : '2026/2027 Ganjil',
-          solver: 'Google OR-Tools CP-SAT',
           status: 'BELUM_DIJALANKAN',
-          executionTimeSeconds: 0,
           scheduledClasses: 0,
           totalClasses: activeClasses.length,
         };
@@ -331,273 +451,825 @@ export const GeneratorJadwalPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'solver_execution_log_FTI_CP_SAT.json';
+    a.download = `log_penjadwalan_v${latestCPSATResult?.version_number || 1}.json`;
     a.click();
-    showToast('Log eksekusi solver CP-SAT (.JSON) berhasil diunduh.', 'success');
+    showToast('Log penjadwalan (.JSON) berhasil diunduh.', 'success');
   };
 
-  // Metrik riil dari solver & laporan validasi backend
-  const hasSolverRun = Boolean(latestCPSATResult);
-  const scheduledCount = latestCPSATResult ? latestCPSATResult.scheduled_classes : activeClasses.length;
-  const totalTargetCount = latestCPSATResult ? latestCPSATResult.total_classes : activeClasses.length;
-  const wallTime = latestCPSATResult ? `${latestCPSATResult.wall_time_seconds}s` : '—';
-  const solverStatus = latestCPSATResult ? latestCPSATResult.status : 'BELUM DIJALANKAN';
-  const solverSuccess = solverStatus === 'OPTIMAL' || solverStatus === 'FEASIBLE';
-  const hardConflictsCount = validationReport?.summary?.hard_conflicts_count ?? (solverSuccess ? 0 : null);
-  const softWarningsCount = validationReport?.summary?.soft_warnings_count ?? null;
-  const isConstraintHealthy = solverSuccess && (hardConflictsCount === null || hardConflictsCount === 0);
-  const penalties = latestCPSATResult?.penalty_breakdown || {
-    gap_penalty: 0,
-    pref_penalty: 0,
-    spread_penalty: 0,
-    waste_penalty: 0,
-    total_weighted_penalty: 0,
-  };
+  const canEnterPreview = hasExistingSchedule && !isNewVersionMode;
+  const gaComparisonData = gaReport
+    ? {
+        run_id: gaReport.run_id,
+        seed: gaReport.seed,
+        generations_run: gaReport.generations_run,
+        elapsed_seconds: gaReport.elapsed_seconds ?? 0,
+        before: gaReport.before,
+        after: gaReport.after,
+        improvement_pct: gaReport.improvement_pct,
+        moved_classes: gaReport.moved_classes,
+        total_classes: gaReport.total_classes,
+        hard_violations_before: gaReport.hard_violations_before ?? 0,
+        hard_violations_after: gaReport.hard_violations_after ?? 0,
+        fitness_history: gaReport.fitness_history,
+        params: gaReport.params,
+      }
+    : null;
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div className="max-w-6xl mx-auto space-y-6 pb-8">
+      {/* Header & Kontrol Versi */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-blue-600 mb-1">
-            <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-mono">
-              HYBRID ENGINE
-            </span>
-            <span>•</span>
-            <span className="text-slate-500">Tahap 1: CP-SAT (Draf Bebas Bentrok) → Tahap 2: GA (Optimasi Penalti)</span>
-          </div>
-          <h2 className="text-xl font-black text-slate-900 tracking-tight">
-            Buat Jadwal Otomatis (CP-SAT + Genetic Algorithm)
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+            Buat Jadwal Otomatis
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5 max-w-3xl">
-            Jalankan <strong>Tahap 1 (CP-SAT)</strong> terlebih dahulu untuk menghasilkan draf jadwal bebas bentrok, lalu jalankan <strong>Tahap 2 (Genetic Algorithm)</strong> untuk mengoptimalkan soft constraint dan menekan penalti.
+          <p className="text-sm text-slate-500 mt-1 max-w-2xl">
+            Susun jadwal bebas bentrok secara bertahap, tinjau hasilnya, lalu lanjutkan ke optimasi otomatis bila diperlukan.
           </p>
         </div>
 
-        {/* Department Scope Selector */}
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 self-start lg:self-center">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs">
+            <span className="text-slate-500">Aktif:</span>
+            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+              {displayVersionLabel}
+            </span>
+            {solverSuccess && !isNewVersionMode && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">
+                <Check className="w-3 h-3" />
+                Valid
+              </span>
+            )}
+          </div>
+
           <button
-            onClick={() => setSelectedDeptScope('ALL')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              selectedDeptScope === 'ALL'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            type="button"
+            onClick={() => setActivePage('audit_log')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition-colors"
           >
-            Semua ({scopeCounts.ALL})
+            <History className="w-3.5 h-3.5 text-slate-500" />
+            <span>Riwayat Versi</span>
           </button>
+
           <button
-            onClick={() => setSelectedDeptScope('TK')}
-            className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              selectedDeptScope === 'TK'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            type="button"
+            disabled={isRunningSolver || isRunningGa}
+            onClick={handleStartNewVersion}
+            title="Buat draf jadwal versi baru"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-all active:scale-[0.98] disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none"
           >
-            TK ({scopeCounts.TK})
-          </button>
-          <button
-            onClick={() => setSelectedDeptScope('SI')}
-            className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              selectedDeptScope === 'SI'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            SI ({scopeCounts.SI})
-          </button>
-          <button
-            onClick={() => setSelectedDeptScope('IF')}
-            className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-              selectedDeptScope === 'IF'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            IF ({scopeCounts.IF})
+            <Plus className="w-4 h-4" />
+            <span>Versi Baru</span>
           </button>
         </div>
       </div>
 
-      {/* Alur Utama 2 Tahap: CP-SAT (Kiri) -> Genetic Algorithm (Kanan) */}
-      <div className="grid grid-cols-1 lg:grid-cols-11 gap-4 items-stretch">
-        {/* KARTU TAHAP 1: CP-SAT */}
-        <div className="lg:col-span-5 bg-white rounded-xl border-2 border-blue-200 shadow-xs p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-100 text-blue-800">
-                <Cpu className="w-3 h-3" />
-                Tahap 1 • Wajib Dulu
-              </span>
-              <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                {solverStatus}
-              </span>
-            </div>
+      {/* Stepper 3 Langkah yang Jelas & Terarah */}
+      <nav aria-label="Tahapan penyusunan jadwal" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {[
+          {
+            step: 1 as WizardStep,
+            title: '1. Susun Jadwal Awal',
+            desc: 'Susun jadwal bebas bentrok (CP-SAT)',
+            enabled: true,
+            done: canEnterPreview,
+          },
+          {
+            step: 2 as WizardStep,
+            title: '2. Pratinjau Jadwal',
+            desc: canEnterPreview
+              ? `${scheduledCount} kelas • ${hardConflictsCount ?? 0} bentrok`
+              : 'Menunggu jadwal disusun',
+            enabled: canEnterPreview,
+            done: wizardStep > 2 && canEnterPreview,
+          },
+          {
+            step: 3 as WizardStep,
+            title: '3. Optimasi & Ajukan',
+            desc:
+              gaReport && gaReport.improvement_pct > 0
+                ? `Penalti membaik ${gaReport.improvement_pct}%`
+                : 'Optimasi lanjutan (GA) opsional',
+            enabled: canEnterPreview,
+            done: gaAppliedRunId !== null,
+          },
+        ].map((item) => {
+          const isActive = wizardStep === item.step;
+          return (
+            <button
+              key={item.step}
+              type="button"
+              disabled={!item.enabled}
+              onClick={() => item.enabled && setWizardStep(item.step)}
+              className={`text-left p-3.5 rounded-xl border transition-all duration-150 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none ${
+                isActive
+                  ? 'bg-white border-blue-600 ring-1 ring-blue-600/20 shadow-xs'
+                  : item.enabled
+                  ? 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70'
+                  : 'bg-slate-50 border-slate-200/70 opacity-60 cursor-not-allowed'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-xs font-bold ${
+                    isActive ? 'text-blue-700' : 'text-slate-800'
+                  }`}
+                >
+                  {item.title}
+                </span>
+                {item.done && (
+                  <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <Check className="w-3 h-3" />
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5 truncate tabular-nums">
+                {item.desc}
+              </p>
+            </button>
+          );
+        })}
+      </nav>
 
+      {/* =====================================================================
+          LANGKAH 1: SUSUN JADWAL AWAL (CP-SAT)
+         ===================================================================== */}
+      {wizardStep === 1 && (
+        <section className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
+          {isNewVersionMode && (
+            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
+              <div className="flex items-center gap-2.5">
+                <Plus className="w-4 h-4 text-blue-700 shrink-0" />
+                <span>
+                  Mode penyusunan <strong>Versi #{nextVersionNumber}</strong> aktif. Menjalankan penyusunan akan membuat versi baru tanpa menghapus riwayat versi sebelumnya.
+                </span>
+              </div>
+              {hasExistingSchedule && (
+                <button
+                  type="button"
+                  onClick={() => setIsNewVersionMode(false)}
+                  className="text-blue-700 font-semibold hover:underline shrink-0"
+                >
+                  Batal
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                Buat Draf Jadwal Awal (CP-SAT)
+                Penyusunan Jadwal Awal (CP-SAT)
               </h3>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Menyusun draf jadwal awal yang <strong>100% bebas bentrok</strong> (ruang, dosen, rombel, kapasitas, &amp; aksesibilitas) lalu menyimpannya ke database.
+              <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
+                Menempatkan seluruh kelas aktif ke ruang dan jam kuliah tanpa bentrok ruang, dosen, rombel mahasiswa, maupun jeda Sholat Jumat.
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <div className="p-2 rounded-lg bg-blue-50/70 border border-blue-100">
-                <div className="text-[10px] text-slate-500">Terjadwal</div>
-                <div className="text-xs font-bold text-slate-900">{scheduledCount} Kelas</div>
+            {/* Pemilih Cakupan Departemen */}
+            <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 self-start">
+              {(['ALL', 'TK', 'SI', 'IF'] as const).map((scope) => (
+                <button
+                  key={scope}
+                  type="button"
+                  onClick={() => setSelectedDeptScope(scope)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
+                    selectedDeptScope === scope
+                      ? 'bg-white text-blue-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {scope === 'ALL'
+                    ? `Semua (${scopeCounts.ALL})`
+                    : `${scope} (${scopeCounts[scope]})`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Info Ringkas Target Data */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <div className="text-[11px] font-medium text-slate-500">Target Kelas</div>
+              <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
+                {scopeCounts[selectedDeptScope]} Kelas
               </div>
-              <div className="p-2 rounded-lg bg-blue-50/70 border border-blue-100">
-                <div className="text-[10px] text-slate-500">Penalti (Z)</div>
-                <div className="text-xs font-bold text-blue-800">{penalties.total_weighted_penalty}</div>
+            </div>
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <div className="text-[11px] font-medium text-slate-500">Inventaris Ruang</div>
+              <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
+                {totalRoomsCount} Ruangan
               </div>
-              <div className="p-2 rounded-lg bg-blue-50/70 border border-blue-100">
-                <div className="text-[10px] text-slate-500">Durasi</div>
-                <div className="text-xs font-bold text-slate-900">{wallTime}</div>
+              <div className="text-[11px] text-slate-500">{roomBreakdownLabel}</div>
+            </div>
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <div className="text-[11px] font-medium text-slate-500">Batas Waktu Solver</div>
+              <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
+                {cpsatParams.timeoutSeconds} Detik
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {cpsatParams.numWorkers} thread paralel
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+          {/* Progress Saat CP-SAT Berjalan */}
+          {isRunningSolver && (
+            <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
+                <span className="flex items-center gap-2">
+                  <RotateCw className="w-4 h-4 animate-spin text-blue-700" />
+                  Menyusun jadwal bebas bentrok untuk {scopeCounts[selectedDeptScope]} kelas...
+                </span>
+                <span className="font-mono tabular-nums">{solverProgress}%</span>
+              </div>
+              <div className="w-full h-2 bg-blue-200/70 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-blue-700 rounded-full transition-all duration-500"
+                  style={{ width: `${solverProgress}%` }}
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                <div className="h-2.5 rounded bg-blue-200/50 animate-pulse" />
+                <div className="h-2.5 rounded bg-blue-200/50 animate-pulse" />
+                <div className="h-2.5 rounded bg-blue-200/50 animate-pulse" />
+              </div>
+            </div>
+          )}
+
+          {/* Tombol Aksi Langkah 1 */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <button
               type="button"
               onClick={() => setIsGAConfigModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-all active:scale-[0.98]"
             >
-              <Settings className="w-3.5 h-3.5 text-slate-500" />
-              <span>Parameter CP-SAT</span>
+              <Settings className="w-4 h-4 text-slate-500" />
+              <span>Atur Parameter CP-SAT</span>
             </button>
+
             <button
               type="button"
               disabled={isRunningSolver || isRunningGa}
-              onClick={handleRerunSolver}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-blue-700 rounded-lg hover:bg-blue-800 shadow-xs transition-colors disabled:opacity-50"
+              onClick={handleRunCPSAT}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-all active:scale-[0.98] disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none"
             >
-              <RotateCw className={`w-3.5 h-3.5 ${isRunningSolver ? 'animate-spin' : ''}`} />
+              <RotateCw className={`w-4 h-4 ${isRunningSolver ? 'animate-spin' : ''}`} />
               <span>
                 {isRunningSolver
-                  ? 'Menjalankan CP-SAT...'
-                  : selectedDeptScope === 'ALL'
-                  ? '1. Jalankan CP-SAT (Semua)'
-                  : `1. Jalankan CP-SAT (${selectedDeptScope})`}
+                  ? 'Sedang Menyusun Jadwal...'
+                  : hasExistingSchedule && !isNewVersionMode
+                  ? 'Susun Ulang Jadwal Awal'
+                  : 'Susun Jadwal Awal'}
               </span>
             </button>
           </div>
-        </div>
 
-        {/* PANAH PENGHUBUNG TAHAP 1 -> TAHAP 2 */}
-        <div className="lg:col-span-1 flex items-center justify-center">
-          <div className="flex lg:flex-col items-center gap-1 text-slate-400">
-            <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 shadow-2xs">
-              <ChevronRight className="w-4 h-4 rotate-90 lg:rotate-0" />
+          {/* Banner Sukses + Tombol Next ke Pratinjau Jadwal */}
+          {!isRunningSolver && canEnterPreview && solverSuccess && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-emerald-950">
+                    {cpSatJustSucceeded
+                      ? 'Jadwal awal berhasil disusun tanpa bentrok'
+                      : `Jadwal ${displayVersionLabel} siap ditinjau`}
+                  </h4>
+                  <p className="text-xs text-emerald-800 mt-0.5 tabular-nums">
+                    {scheduledCount} dari {totalTargetCount} kelas terjadwal •{' '}
+                    {hardConflictsCount ?? 0} bentrok keras • Penalti Z ={' '}
+                    {penalties.total_weighted_penalty} ({wallTime})
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownloadLog}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 rounded-lg hover:bg-emerald-50 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Log</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWizardStep(2)}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all active:scale-[0.98]"
+                >
+                  <span>Selanjutnya: Lihat Pratinjau Jadwal</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 text-center">
-              Draf → GA
-            </span>
+          )}
+        </section>
+      )}
+
+      {/* =====================================================================
+          LANGKAH 2: PRATINJAU & EVALUASI JADWAL
+         ===================================================================== */}
+      {wizardStep === 2 && canEnterPreview && (
+        <section className="space-y-5">
+          {/* 4 Kartu Metrik Ringkas */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <div className="text-xs font-medium text-slate-500">Kelas Terjadwal</div>
+              <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                {scheduledCount} / {totalTargetCount}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                Durasi komputasi {wallTime}
+              </div>
+            </div>
+
+            <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <div className="text-xs font-medium text-slate-500">Validasi Bentrok</div>
+              <div
+                className={`text-2xl font-bold mt-1 tabular-nums ${
+                  isConstraintHealthy ? 'text-emerald-700' : 'text-rose-600'
+                }`}
+              >
+                {hardConflictsCount ?? 0} Bentrok
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                {softWarningsCount !== null
+                  ? `${softWarningsCount} catatan transit/kapasitas`
+                  : 'Bebas tabrakan ruang, dosen & rombel'}
+              </div>
+            </div>
+
+            <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <div className="text-xs font-medium text-slate-500">Kapasitas Ruangan</div>
+              <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                {totalRoomsCount} Ruang
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">{roomBreakdownLabel}</div>
+            </div>
+
+            <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <div className="text-xs font-medium text-slate-500">Skor Penalti Jadwal</div>
+              <div className="text-2xl font-bold text-blue-700 mt-1 tabular-nums">
+                Z = {penalties.total_weighted_penalty}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                Semakin kecil semakin efisien
+              </div>
+            </div>
           </div>
-        </div>
 
-        {/* KARTU TAHAP 2: GENETIC ALGORITHM */}
-        <div
-          ref={gaPanelRef}
-          className="lg:col-span-5 bg-white rounded-xl border-2 border-purple-200 shadow-xs p-5 flex flex-col justify-between gap-4"
-        >
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-purple-100 text-purple-800">
-                <Dna className="w-3 h-3" />
-                Tahap 2 • Optimasi Lanjutan
-              </span>
-              <span className="text-[11px] font-mono font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded">
-                {gaReport
-                  ? `Run #${gaReport.run_id} (${gaReport.improvement_pct}%)`
-                  : gaRuns.length > 0
-                  ? `${gaRuns.length} Riwayat Run`
-                  : 'Siap Dijalankan'}
-              </span>
-            </div>
-
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Optimasi Soft Constraint (Genetic Algorithm)
-              </h3>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Mengambil draf dari Tahap 1, lalu mengoptimalkannya lewat <strong>seleksi, crossover, mutasi, &amp; repair</strong> untuk menekan penalti jadwal.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <div className="p-2 rounded-lg bg-purple-50/70 border border-purple-100">
-                <div className="text-[10px] text-slate-500">Populasi / Gen</div>
-                <div className="text-xs font-bold text-slate-900">
-                  {gaParams.population_size} / {gaParams.generations}
-                </div>
+          {/* Tabel Pratinjau Jadwal + Pencarian Cepat */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Pratinjau Hasil Penyusunan Jadwal ({displayVersionLabel})
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Periksa pembagian hari, jam kuliah, ruangan, dan dosen sebelum mengoptimalkan atau mengajukan jadwal.
+                </p>
               </div>
-              <div className="p-2 rounded-lg bg-purple-50/70 border border-purple-100">
-                <div className="text-[10px] text-slate-500">Cr / Mr</div>
-                <div className="text-xs font-bold text-slate-900">
-                  {gaParams.crossover_rate} / {gaParams.mutation_rate}
-                </div>
-              </div>
-              <div className="p-2 rounded-lg bg-purple-50/70 border border-purple-100">
-                <div className="text-[10px] text-slate-500">Hasil Terakhir</div>
-                <div className="text-xs font-bold text-purple-800">
-                  {gaReport
-                    ? `${gaReport.before.weighted} → ${gaReport.after.weighted}`
-                    : 'Belum ada'}
-                </div>
-              </div>
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setShowGaParamsEditor(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
-            >
-              <Sliders className="w-3.5 h-3.5 text-slate-500" />
-              <span>Parameter GA</span>
-            </button>
-
-            {isRunningGa ? (
               <button
                 type="button"
-                onClick={handleCancelGA}
-                className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-rose-600 rounded-lg hover:bg-rose-700 transition-colors"
+                onClick={() => setActivePage('jadwal_kuliah')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors self-start"
               >
-                <Square className="w-3.5 h-3.5" />
-                <span>Batalkan GA ({gaProgress}%)</span>
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Buka Kalender Grid Lengkap</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                disabled={isRunningSolver}
-                onClick={handleRunGA}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-blue-700 rounded-lg hover:bg-blue-800 shadow-xs transition-colors disabled:opacity-50"
+            </div>
+
+            {/* Filter Toolbar */}
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={previewSearch}
+                  onChange={(e) => setPreviewSearch(e.target.value)}
+                  placeholder="Cari kode MK, nama mata kuliah, dosen, atau ruang..."
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <select
+                value={previewDayFilter}
+                onChange={(e) => setPreviewDayFilter(e.target.value)}
+                className="px-3 py-2 text-xs font-medium text-slate-700 rounded-lg border border-slate-200 bg-white focus:border-blue-600 focus:outline-none"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>2. Jalankan Optimasi GA</span>
-              </button>
+                <option value="ALL">Semua Hari</option>
+                <option value="Senin">Senin</option>
+                <option value="Selasa">Selasa</option>
+                <option value="Rabu">Rabu</option>
+                <option value="Kamis">Kamis</option>
+                <option value="Jumat">Jumat</option>
+              </select>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-y border-slate-200 text-slate-500 uppercase tracking-wider text-[10px] font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3">Hari &amp; Waktu</th>
+                    <th className="py-2.5 px-3">Ruangan</th>
+                    <th className="py-2.5 px-3">Kode</th>
+                    <th className="py-2.5 px-4">Mata Kuliah</th>
+                    <th className="py-2.5 px-2 text-center">Kelas</th>
+                    <th className="py-2.5 px-2 text-center">Peserta</th>
+                    <th className="py-2.5 px-4">Dosen Pengampu</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {previewRows.length > 0 ? (
+                    previewRows.map((item, idx) => (
+                      <tr key={`${item.class_id}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="font-semibold text-slate-900">{item.day}</span>
+                          <span className="block text-[11px] text-slate-500 font-mono tabular-nums">
+                            {item.start_time}–{item.end_time}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="font-semibold text-slate-800">{item.room_name}</span>
+                          <span className="block text-[10px] text-slate-500 tabular-nums">
+                            Lt. {item.floor} • Kap. {item.room_capacity}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-semibold text-blue-700">
+                          {item.course_code}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="font-semibold text-slate-900">{item.course_name}</div>
+                          <div className="text-[10px] text-slate-500 tabular-nums">
+                            {item.department} • Sem. {item.semester} • {item.sks ?? item.duration} SKS
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2 text-center">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold border border-slate-200">
+                            {item.class_label}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-2 text-center font-medium text-slate-700 tabular-nums">
+                          {item.size}
+                        </td>
+                        <td
+                          className="py-2.5 px-4 text-slate-700 max-w-[220px] truncate"
+                          title={item.lecturer_names.join(', ')}
+                        >
+                          {item.lecturer_names.join(', ')}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
+                        Tidak ada kelas yang cocok dengan filter pencarian.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredPreviewSchedule.length > 15 && (
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                <span className="text-slate-500 tabular-nums">
+                  Menampilkan {previewRows.length} dari {filteredPreviewSchedule.length} kelas
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAllPreviewRows((v) => !v)}
+                  className="font-semibold text-blue-700 hover:underline"
+                >
+                  {showAllPreviewRows ? 'Tampilkan ringkas (15)' : 'Tampilkan semua di sini'}
+                </button>
+              </div>
             )}
           </div>
-        </div>
-      </div>
 
-      {/* Modal Parameter GA (NF-12) — Gaya identik dengan Modal Parameter CP-SAT */}
-      {showGaParamsEditor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden animate-scale-up">
-            {/* Header */}
-            <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-600/30 rounded-lg text-blue-400">
+          {/* Kartu Pilihan Langkah Selanjutnya */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  Ingin mengoptimalkan jadwal ini lebih lanjut?
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5 max-w-xl">
+                  Anda dapat melanjutkan ke optimasi otomatis (Genetic Algorithm) untuk menekan jeda mahasiswa dan pemborosan ruang, atau langsung mengajukan jadwal saat ini ke Wakil Dekan I.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setWizardStep(1)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Kembali</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSubmitToWadek}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                <Send className="w-3.5 h-3.5 text-slate-500" />
+                <span>Ajukan ke Wadek I</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setWizardStep(3)}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-all active:scale-[0.98]"
+              >
+                <span>Lanjut: Optimasi Otomatis (GA)</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* =====================================================================
+          LANGKAH 3: OPTIMASI OTOMATIS (GENETIC ALGORITHM) & AJUKAN
+         ===================================================================== */}
+      {wizardStep === 3 && canEnterPreview && (
+        <section className="space-y-5">
+          {/* Panel Jalankan GA */}
+          <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
                   <Dna className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-lg">Pengaturan Parameter Genetic Algorithm</h3>
-                  <p className="text-xs text-slate-300">Konfigurasi Evolusi &amp; Penyimpanan Parameter GA (NF-12)</p>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Optimasi Kualitas Jadwal (Genetic Algorithm)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
+                    Mengatur ulang jadwal tanpa menimbulkan bentrok baru hingga menemukan skor penalti (Z) lebih rendah dari draf awal ({penalties.total_weighted_penalty}).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowGaParamsEditor(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                >
+                  <Sliders className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Atur Parameter GA</span>
+                </button>
+
+                {isRunningGa ? (
+                  <button
+                    type="button"
+                    onClick={handleCancelGA}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors"
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    <span>Hentikan ({gaProgress}%)</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isRunningSolver}
+                    onClick={handleRunGA}
+                    className="inline-flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-all active:scale-[0.98] disabled:opacity-50"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Mulai Optimasi Otomatis</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Opsi Auto-Retry sampai dapat hasil lebih baik */}
+            <label className="flex items-start gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoRetryGa}
+                disabled={isRunningGa}
+                onChange={(e) => setAutoRetryGa(e.target.checked)}
+                className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+              />
+              <div>
+                <div className="text-xs font-semibold text-slate-900">
+                  Ulangi otomatis sampai menemukan jadwal lebih baik (maks. 3 putaran)
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Jika putaran pertama belum menurunkan penalti, sistem otomatis menguji variasi seed baru dan langsung berhenti begitu mendapatkan peningkatan.
+                </p>
+              </div>
+            </label>
+
+            {/* Live Progress GA */}
+            {isRunningGa && (
+              <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-blue-950">
+                  <span className="tabular-nums">
+                    Putaran {gaAttemptInfo.current} dari {gaAttemptInfo.max} • Run #{activeGaRunId ?? '...'} • Generasi {gaGeneration} / {gaParams.generations}
+                  </span>
+                  <span className="font-mono tabular-nums">{gaProgress}%</span>
+                </div>
+                <div className="w-full h-2 bg-blue-200/70 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-700 rounded-full transition-all duration-300"
+                    style={{ width: `${gaProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Hasil Perbandingan & Penerapan Hasil GA */}
+          {gaReport && (
+            <div className="space-y-4">
+              {gaReport.improvement_pct > 0 ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                    <div>
+                      <h4 className="text-sm font-bold text-emerald-950">
+                        Ditemukan jadwal lebih optimal ({gaReport.improvement_pct}% lebih baik)
+                      </h4>
+                      <p className="text-xs text-emerald-800 mt-0.5 tabular-nums">
+                        Total penalti turun dari {gaReport.before.weighted} menjadi{' '}
+                        <strong>{gaReport.after.weighted}</strong> tanpa bentrok tambahan.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isApplyingGa || gaAppliedRunId === gaReport.run_id}
+                    onClick={handleApplyGA}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-all active:scale-[0.98] disabled:opacity-50 shrink-0"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>
+                      {gaAppliedRunId === gaReport.run_id
+                        ? 'Sudah Diterapkan ke Jadwal'
+                        : isApplyingGa
+                        ? 'Menyimpan Versi Baru...'
+                        : 'Terapkan Hasil Optimasi'}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">
+                      Draf CP-SAT saat ini sudah sangat efisien
+                    </h4>
+                    <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                      Pada percobaan ini belum ditemukan kombinasi lebih rendah dari skor {gaReport.before.weighted}. Anda bisa mencoba menaikkan Generasi di Parameter GA atau langsung mengajukan jadwal saat ini.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {gaComparisonData && (
+                <OptimizationComparisonCard comparison={gaComparisonData} audience="admin" />
+              )}
+            </div>
+          )}
+
+          {/* Riwayat Run GA */}
+          {gaRuns.length > 0 && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                  <History className="w-4 h-4 text-slate-500" />
+                  <span>Riwayat Percobaan Optimasi ({gaRuns.length})</span>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-[10px] uppercase text-slate-400 border-b border-slate-100">
+                    <tr>
+                      <th className="py-2 pr-3">Run</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3">Generasi</th>
+                      <th className="py-2 pr-3">Seed</th>
+                      <th className="py-2 pr-3">Perbaikan</th>
+                      <th className="py-2 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {gaRuns.slice(0, 6).map((r) => (
+                      <tr key={r.run_id} className="hover:bg-slate-50">
+                        <td className="py-2 pr-3 font-mono font-semibold text-slate-800 tabular-nums">
+                          #{r.run_id}
+                        </td>
+                        <td className="py-2 pr-3">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              r.status === 'COMPLETED'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : r.status === 'RUNNING'
+                                ? 'bg-blue-50 text-blue-700'
+                                : 'bg-rose-50 text-rose-700'
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-3 text-slate-600 tabular-nums">
+                          {r.generation ?? '-'}
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-slate-600 tabular-nums">
+                          {r.seed ?? '-'}
+                        </td>
+                        <td className="py-2 pr-3 font-semibold text-emerald-700 tabular-nums">
+                          {r.improvement_pct != null ? `${r.improvement_pct}%` : '-'}
+                        </td>
+                        <td className="py-2 text-right">
+                          {r.status === 'COMPLETED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleInspectGaRun(r.run_id)}
+                              className="text-[11px] font-semibold text-blue-700 hover:underline"
+                            >
+                              Lihat Detail
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Action Bar Final */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setWizardStep(2)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors self-start sm:self-auto"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Kembali ke Pratinjau</span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleDownloadLog}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-500" />
+                <span>Unduh Log</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActivePage('jadwal_kuliah')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                <span>Lihat Kalender</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSubmitToWadek}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-all active:scale-[0.98]"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Ajukan Jadwal ke Wakil Dekan I</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Modal Pengaturan Parameter GA */}
+      {showGaParamsEditor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full border border-slate-200 overflow-hidden">
+            <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-blue-600/30 rounded-lg text-blue-300">
+                  <Dna className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base">Pengaturan Parameter Genetic Algorithm</h3>
+                  <p className="text-xs text-slate-300">
+                    Konfigurasi ukuran populasi, iterasi, crossover, dan mutasi
+                  </p>
                 </div>
               </div>
               <button
@@ -609,18 +1281,9 @@ export const GeneratorJadwalPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Body */}
             <form onSubmit={handleSaveGaParams} className="p-6 space-y-4">
-              <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-900 leading-relaxed flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                <div>
-                  Parameter ini disimpan permanen ke tabel <code className="font-mono font-bold">konfigurasi_algoritma</code> dan dicatat bersama seed pada setiap proses optimasi GA.
-                </div>
-              </div>
-
-              {/* Section 1: Populasi & Generasi */}
               <div>
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <h4 className="text-xs font-bold text-slate-900 mb-2 flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-blue-600" />
                   Populasi &amp; Operator Evolusi
                 </h4>
@@ -634,10 +1297,17 @@ export const GeneratorJadwalPage: React.FC = () => {
                       min={4}
                       max={500}
                       value={gaParams.population_size}
-                      onChange={(e) => setGaParams({ ...gaParams, population_size: parseInt(e.target.value) || 4 })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium focus:border-blue-500 focus:outline-hidden"
+                      onChange={(e) =>
+                        setGaParams({
+                          ...gaParams,
+                          population_size: parseInt(e.target.value) || 4,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 40 (Jumlah kandidat jadwal per generasi)</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Standar: 40 kandidat per generasi
+                    </p>
                   </div>
 
                   <div>
@@ -649,10 +1319,17 @@ export const GeneratorJadwalPage: React.FC = () => {
                       min={1}
                       max={5000}
                       value={gaParams.generations}
-                      onChange={(e) => setGaParams({ ...gaParams, generations: parseInt(e.target.value) || 1 })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium focus:border-blue-500 focus:outline-hidden"
+                      onChange={(e) =>
+                        setGaParams({
+                          ...gaParams,
+                          generations: parseInt(e.target.value) || 1,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 80 (Jumlah iterasi evolusi maksimal)</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Standar: 80 iterasi evolusi
+                    </p>
                   </div>
 
                   <div>
@@ -665,10 +1342,15 @@ export const GeneratorJadwalPage: React.FC = () => {
                       min={0}
                       max={1}
                       value={gaParams.crossover_rate}
-                      onChange={(e) => setGaParams({ ...gaParams, crossover_rate: parseFloat(e.target.value) || 0 })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium focus:border-blue-500 focus:outline-hidden"
+                      onChange={(e) =>
+                        setGaParams({
+                          ...gaParams,
+                          crossover_rate: parseFloat(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 0.85 (Rentang 0.0 – 1.0)</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 0.85 (0.0 – 1.0)</p>
                   </div>
 
                   <div>
@@ -681,19 +1363,23 @@ export const GeneratorJadwalPage: React.FC = () => {
                       min={0}
                       max={1}
                       value={gaParams.mutation_rate}
-                      onChange={(e) => setGaParams({ ...gaParams, mutation_rate: parseFloat(e.target.value) || 0 })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium focus:border-blue-500 focus:outline-hidden"
+                      onChange={(e) =>
+                        setGaParams({
+                          ...gaParams,
+                          mutation_rate: parseFloat(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 0.03 (Rentang 0.0 – 1.0)</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 0.03 (0.0 – 1.0)</p>
                   </div>
                 </div>
               </div>
 
-              {/* Section 2: Seleksi, Elitisme & Seed */}
               <div className="pt-2 border-t border-slate-100">
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <h4 className="text-xs font-bold text-slate-900 mb-2 flex items-center gap-1.5">
                   <Sliders className="w-3.5 h-3.5 text-blue-600" />
-                  Seleksi, Konvergensi &amp; Reproduksibilitas
+                  Seleksi, Konvergensi &amp; Seed
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -705,10 +1391,14 @@ export const GeneratorJadwalPage: React.FC = () => {
                       min={2}
                       max={20}
                       value={gaParams.tournament_size}
-                      onChange={(e) => setGaParams({ ...gaParams, tournament_size: parseInt(e.target.value) || 2 })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium focus:border-blue-500 focus:outline-hidden"
+                      onChange={(e) =>
+                        setGaParams({
+                          ...gaParams,
+                          tournament_size: parseInt(e.target.value) || 2,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 3 (Harus ≤ Ukuran Populasi)</p>
                   </div>
 
                   <div>
@@ -720,10 +1410,14 @@ export const GeneratorJadwalPage: React.FC = () => {
                       min={0}
                       max={50}
                       value={gaParams.elite_count}
-                      onChange={(e) => setGaParams({ ...gaParams, elite_count: parseInt(e.target.value) || 0 })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium focus:border-blue-500 focus:outline-hidden"
+                      onChange={(e) =>
+                        setGaParams({
+                          ...gaParams,
+                          elite_count: parseInt(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 2 (Individu terbaik yang dipertahankan)</p>
                   </div>
 
                   <div>
@@ -735,10 +1429,14 @@ export const GeneratorJadwalPage: React.FC = () => {
                       min={1}
                       max={1000}
                       value={gaParams.stagnation_limit}
-                      onChange={(e) => setGaParams({ ...gaParams, stagnation_limit: parseInt(e.target.value) || 1 })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium focus:border-blue-500 focus:outline-hidden"
+                      onChange={(e) =>
+                        setGaParams({
+                          ...gaParams,
+                          stagnation_limit: parseInt(e.target.value) || 1,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 30 generasi tanpa perbaikan</p>
                   </div>
 
                   <div>
@@ -748,7 +1446,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                     <input
                       type="number"
                       min={0}
-                      placeholder="Kosongkan untuk acak otomatis"
+                      placeholder="Kosongkan untuk acak"
                       value={gaParams.seed ?? ''}
                       onChange={(e) =>
                         setGaParams({
@@ -756,12 +1454,18 @@ export const GeneratorJadwalPage: React.FC = () => {
                           seed: e.target.value === '' ? null : parseInt(e.target.value),
                         })
                       }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium focus:border-blue-500 focus:outline-hidden"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Isi angka tertentu agar hasil dapat diulang persis</p>
                   </div>
                 </div>
               </div>
+
+              {gaParams.elite_count >= gaParams.population_size && (
+                <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Jumlah Elitisme harus lebih kecil daripada Ukuran Populasi.</span>
+                </div>
+              )}
 
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
                 <button
@@ -770,7 +1474,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  Reset ke Standar
+                  <span>Reset Standar</span>
                 </button>
 
                 <div className="flex items-center gap-2">
@@ -784,10 +1488,10 @@ export const GeneratorJadwalPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={isSavingGaParams}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-all disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 transition-colors disabled:opacity-50"
                   >
                     <Check className="w-4 h-4" />
-                    {isSavingGaParams ? 'Menyimpan...' : 'Simpan Parameter GA'}
+                    <span>{isSavingGaParams ? 'Menyimpan...' : 'Simpan Parameter'}</span>
                   </button>
                 </div>
               </div>
@@ -795,780 +1499,6 @@ export const GeneratorJadwalPage: React.FC = () => {
           </div>
         </div>
       )}
-
-      {/* Detail & Hasil Optimasi GA — tampil saat sedang jalan / ada hasil atau riwayat */}
-      {(isRunningGa || gaReport || gaRuns.length > 0) && (
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-          <div className="flex items-center gap-2">
-            <Dna className="w-4 h-4 text-blue-700" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Detail &amp; Laporan Optimasi Genetic Algorithm (GA)
-            </h3>
-          </div>
-          <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
-            NF-12 • Log Parameter, Seed &amp; Penalti
-          </span>
-        </div>
-
-        {/* Live Progress Bar */}
-        {isRunningGa && (
-          <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200 space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-purple-900">
-              <span>
-                Menjalankan Evolusi GA (Run #{activeGaRunId ?? '...'}) — Generasi {gaGeneration} / {gaParams.generations}
-              </span>
-              <span className="font-mono">{gaProgress}%</span>
-            </div>
-            <div className="w-full h-2 bg-purple-200/70 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-blue-700 rounded-full transition-all duration-300"
-                style={{ width: `${gaProgress}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Laporan Hasil GA: Penalti Sebelum vs Sesudah */}
-        {gaReport && (
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold text-slate-900">
-                  Hasil Laporan GA (Run #{gaReport.run_id})
-                </span>
-                <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-mono font-bold">
-                  Seed: {gaReport.seed ?? '-'}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                  Perbaikan: {gaReport.improvement_pct}%
-                </span>
-                <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
-                  {gaReport.generations_run} Generasi • {gaReport.moved_classes ?? 0} Kelas Dipindah
-                </span>
-              </div>
-
-              <button
-                type="button"
-                disabled={isApplyingGa || gaAppliedRunId === gaReport.run_id}
-                onClick={handleApplyGA}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 transition-colors self-start sm:self-auto"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>
-                  {gaAppliedRunId === gaReport.run_id
-                    ? 'Sudah Diterapkan ke Jadwal'
-                    : isApplyingGa
-                    ? 'Menerapkan...'
-                    : 'Terapkan Hasil GA ke Jadwal'}
-                </span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-              <div className="p-2.5 rounded-lg bg-white border border-slate-200">
-                <div className="text-[10px] text-slate-500 font-semibold">Total Penalti (Z)</div>
-                <div className="font-bold text-slate-900 mt-0.5">
-                  {gaReport.before.weighted} → <span className="text-emerald-700">{gaReport.after.weighted}</span>
-                </div>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white border border-slate-200">
-                <div className="text-[10px] text-slate-500 font-semibold">Jeda Mhs (Gap)</div>
-                <div className="font-bold text-slate-900 mt-0.5">
-                  {gaReport.before.gap_penalty} → <span className="text-emerald-700">{gaReport.after.gap_penalty}</span>
-                </div>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white border border-slate-200">
-                <div className="text-[10px] text-slate-500 font-semibold">Pref. Dosen</div>
-                <div className="font-bold text-slate-900 mt-0.5">
-                  {gaReport.before.pref_penalty} → <span className="text-emerald-700">{gaReport.after.pref_penalty}</span>
-                </div>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white border border-slate-200">
-                <div className="text-[10px] text-slate-500 font-semibold">Sebaran Dosen</div>
-                <div className="font-bold text-slate-900 mt-0.5">
-                  {gaReport.before.spread_penalty} → <span className="text-emerald-700">{gaReport.after.spread_penalty}</span>
-                </div>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white border border-slate-200">
-                <div className="text-[10px] text-slate-500 font-semibold">Efisiensi Ruang</div>
-                <div className="font-bold text-slate-900 mt-0.5">
-                  {gaReport.before.waste_penalty} → <span className="text-emerald-700">{gaReport.after.waste_penalty}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="text-[11px] text-slate-500 flex flex-wrap gap-4">
-              <span>
-                Pelanggaran Hard Constraint: <strong>{gaReport.hard_violations_before ?? 0} → {gaReport.hard_violations_after ?? 0}</strong>
-              </span>
-              {gaReport.elapsed_seconds != null && (
-                <span>
-                  Durasi: <strong>{gaReport.elapsed_seconds}s</strong>
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Riwayat Eksekusi GA */}
-        {gaRuns.length > 0 && (
-          <div className="pt-2 border-t border-slate-100">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 mb-2">
-              <History className="w-3.5 h-3.5 text-purple-600" />
-              <span>Riwayat Eksekusi Genetic Algorithm ({gaRuns.length} run tercatat di database)</span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="text-[10px] uppercase text-slate-400 border-b border-slate-100">
-                  <tr>
-                    <th className="py-1.5 pr-3">Run ID</th>
-                    <th className="py-1.5 pr-3">Status</th>
-                    <th className="py-1.5 pr-3">Generasi</th>
-                    <th className="py-1.5 pr-3">Seed</th>
-                    <th className="py-1.5 pr-3">Perbaikan</th>
-                    <th className="py-1.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {gaRuns.slice(0, 5).map((r) => (
-                    <tr key={r.run_id} className="hover:bg-slate-50">
-                      <td className="py-1.5 pr-3 font-mono font-bold text-slate-800">#{r.run_id}</td>
-                      <td className="py-1.5 pr-3">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            r.status === 'COMPLETED'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : r.status === 'RUNNING'
-                              ? 'bg-purple-50 text-purple-700'
-                              : 'bg-rose-50 text-rose-700'
-                          }`}
-                        >
-                          {r.status}
-                        </span>
-                      </td>
-                      <td className="py-1.5 pr-3 text-slate-600">{r.generation ?? '-'}</td>
-                      <td className="py-1.5 pr-3 font-mono text-slate-600">{r.seed ?? '-'}</td>
-                      <td className="py-1.5 pr-3 font-semibold text-emerald-700">
-                        {r.improvement_pct != null ? `${r.improvement_pct}%` : '-'}
-                      </td>
-                      <td className="py-1.5 text-right">
-                        {r.status === 'COMPLETED' && (
-                          <button
-                            type="button"
-                            onClick={() => handleInspectGaRun(r.run_id)}
-                            className="text-[11px] font-bold text-blue-700 hover:underline"
-                          >
-                            Lihat Laporan
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </div>
-      )}
-
-      {/* 6-Stage Pipeline Stepper (Hybrid CP-SAT -> GA -> Approval) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-              Alur Pipeline Penjadwalan Hybrid
-            </h3>
-            <p className="text-xs text-slate-500">
-              Status Eksekusi • {solverStatus}
-              {hardConflictsCount !== null ? ` (${hardConflictsCount} Bentrok Keras)` : ''}
-              {selectedDeptScope !== 'ALL' ? ` • Mode Prodi ${selectedDeptScope}` : ''}
-              {' • '}CP-SAT (0 Bentrok) → Genetic Algorithm → Pengesahan Wakil Dekan I
-            </p>
-          </div>
-          <span className="text-xs font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">
-            VERSI #{latestCPSATResult?.version_number || 1}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-          {/* Step 1 */}
-          <div className="flex items-center gap-2 p-2 rounded-lg bg-blue-50/70 border border-blue-200">
-            <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
-              ✓
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold text-slate-800 truncate">1. Data Kelas</div>
-              <div className="text-[10px] text-blue-600 font-semibold truncate">SI, IF, TK</div>
-            </div>
-          </div>
-
-          {/* Step 2 */}
-          <div className="flex items-center gap-2 p-2 rounded-lg bg-blue-50/70 border border-blue-200">
-            <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
-              ✓
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold text-slate-800 truncate">2. Hard Constraints</div>
-              <div
-                className={`text-[10px] font-semibold truncate ${
-                  !hasSolverRun
-                    ? 'text-slate-400'
-                    : isConstraintHealthy
-                    ? 'text-emerald-600'
-                    : 'text-amber-600'
-                }`}
-              >
-                {!hasSolverRun
-                  ? 'Menunggu Eksekusi'
-                  : isConstraintHealthy
-                  ? '7/7 Valid 100%'
-                  : `${hardConflictsCount ?? '?'} Konflik Terdeteksi`}
-              </div>
-            </div>
-          </div>
-
-          {/* Step 3: CP-SAT */}
-          <div className="flex items-center gap-2 p-2 rounded-lg bg-blue-600 text-white shadow-xs">
-            <div className="w-6 h-6 rounded-full bg-white text-blue-700 flex items-center justify-center text-xs font-bold shrink-0">
-              ✓
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold truncate">3. Draf CP-SAT</div>
-              <div className="text-[10px] text-blue-100 truncate">Z = {penalties.total_weighted_penalty}</div>
-            </div>
-          </div>
-
-          {/* Step 4: GA */}
-          <div
-            className={`flex items-center gap-2 p-2 rounded-lg border ${
-              gaReport || gaRuns.some((r) => r.status === 'COMPLETED')
-                ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
-                : 'bg-purple-50/70 text-purple-900 border-purple-200'
-            }`}
-          >
-            <div
-              className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                gaReport || gaRuns.some((r) => r.status === 'COMPLETED')
-                  ? 'bg-white text-purple-700'
-                  : 'bg-purple-200 text-purple-800'
-              }`}
-            >
-              {gaReport || gaRuns.some((r) => r.status === 'COMPLETED') ? '✓' : '4'}
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold truncate">4. Optimasi GA</div>
-              <div
-                className={`text-[10px] truncate ${
-                  gaReport || gaRuns.some((r) => r.status === 'COMPLETED')
-                    ? 'text-purple-100'
-                    : 'text-purple-600'
-                }`}
-              >
-                {gaReport
-                  ? `Z = ${gaReport.after.weighted}`
-                  : isRunningGa
-                  ? `Proses ${gaProgress}%`
-                  : 'Siap Dijalankan'}
-              </div>
-            </div>
-          </div>
-
-          {/* Step 5: Apply */}
-          <div
-            className={`flex items-center gap-2 p-2 rounded-lg border ${
-              gaAppliedRunId
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-slate-50 border-slate-200 text-slate-500'
-            }`}
-          >
-            <div
-              className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                gaAppliedRunId ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
-              }`}
-            >
-              {gaAppliedRunId ? '✓' : '5'}
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold truncate">5. Terapkan Jadwal</div>
-              <div className="text-[10px] truncate opacity-80">
-                {gaAppliedRunId ? 'Versi GA Aktif' : 'Opsional'}
-              </div>
-            </div>
-          </div>
-
-          {/* Step 6 */}
-          <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-500">
-            <div className="w-6 h-6 rounded-full bg-slate-300 text-slate-600 flex items-center justify-center text-xs font-bold shrink-0">
-              6
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold truncate">6. Review Wadek I</div>
-              <div className="text-[10px] text-slate-400 truncate">Siap Diajukan</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 4 Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Beban Kelas Terjadwal
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Layers className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-800">{scheduledCount} Kelas</div>
-          <p className="text-xs text-slate-500 mt-1">
-            {hasSolverRun
-              ? `${scheduledCount} dari ${totalTargetCount} kelas terjadwal`
-              : `${totalTargetCount} kelas aktif siap dijadwalkan`}
-          </p>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Validasi Anti-Bentrok
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Users className="w-4 h-4" />
-            </div>
-          </div>
-          <div
-            className={`mt-2 text-2xl font-bold ${
-              hardConflictsCount === null
-                ? 'text-slate-400'
-                : hardConflictsCount === 0
-                ? 'text-indigo-700'
-                : 'text-rose-600'
-            }`}
-          >
-            {hardConflictsCount === null ? '—' : `${hardConflictsCount} Bentrok`}
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            {softWarningsCount !== null
-              ? `${softWarningsCount} Peringatan Transit / Kapasitas`
-              : 'Sweep-Line Jam Aktual & Jeda Jumat'}
-          </p>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Inventaris Ruang FTI
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
-              <Building className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-purple-700">{totalRoomsCount} Ruangan</div>
-          <p className="text-xs text-slate-500 mt-1">{roomBreakdownLabel}</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Durasi Solver CP-SAT
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-2xl font-bold text-emerald-700">{wallTime}</div>
-          <p className="text-xs text-slate-500 mt-1">Status: {solverStatus}</p>
-        </div>
-      </div>
-
-      {/* Middle Two-Column Section: Hard Constraints vs Soft Constraints Multi-Objective */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left Column: Hard Constraints Compliance (100% Mutlak) */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 flex flex-col justify-between space-y-4">
-          <div>
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-800">
-                    Kepatuhan Batasan Keras (Hard Constraints)
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    task.md Bagian 4 • 100% Wajib Dipenuhi Tanpa Pelanggaran
-                  </p>
-                </div>
-              </div>
-              <div className="text-right">
-                <span
-                  className={`inline-flex items-center gap-1 text-xs font-bold border px-2.5 py-1 rounded-md ${
-                    !hasSolverRun
-                      ? 'text-slate-600 bg-slate-100 border-slate-200'
-                      : isConstraintHealthy
-                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                      : 'text-rose-700 bg-rose-50 border-rose-200'
-                  }`}
-                >
-                  {isConstraintHealthy ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                  )}
-                  {!hasSolverRun
-                    ? 'BELUM DIUJI'
-                    : isConstraintHealthy
-                    ? '7 / 7 VALID'
-                    : `${hardConflictsCount ?? '?'} BENTROK KERAS`}
-                </span>
-                <span className="block text-[10px] text-slate-400 mt-0.5">Google OR-Tools</span>
-              </div>
-            </div>
-
-            {/* List 7 Hard Constraints */}
-            <div className="mt-4 space-y-2.5 text-xs">
-              <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-800">4.1 Alokasi Tunggal &amp; Durasi Kontigu</div>
-                  <div className="text-[11px] text-slate-500">Tiap kelas c terjadwal persis 1 kali selama k_c slot berurutan.</div>
-                </div>
-                <span className="font-bold text-emerald-600 shrink-0">100% OK</span>
-              </div>
-
-              <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-800">4.2 Larangan Tumpang Tindih Ruang</div>
-                  <div className="text-[11px] text-slate-500">Satu ruang bebas irisan jam aktual (checkpoint sweep-line).</div>
-                </div>
-                <span className="font-bold text-emerald-600 shrink-0">
-                  {isConstraintHealthy ? '0 Bentrok' : solverStatus}
-                </span>
-              </div>
-
-              <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-800">4.3 Larangan Bentrok Dosen (Termasuk Tandem)</div>
-                  <div className="text-[11px] text-slate-500">Dosen tidak boleh mengajar &gt;1 kelas bersamaan.</div>
-                </div>
-                <span className="font-bold text-emerald-600 shrink-0">0 Bentrok</span>
-              </div>
-
-              <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-800">4.4 Larangan Bentrok Rombel Mahasiswa</div>
-                  <div className="text-[11px] text-slate-500">Kelompok mahasiswa tidak memiliki kuliah bertabrakan.</div>
-                </div>
-                <span className="font-bold text-emerald-600 shrink-0">0 Bentrok</span>
-              </div>
-
-              <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-800">4.5 Kapasitas, Tipe Ruang &amp; Aksesibilitas Lantai 1</div>
-                  <div className="text-[11px] text-slate-500">Cap_r &ge; Size_c, kesesuaian Teori/Lab/Umum, &amp; prioritas Lantai 1 bagi kelas difabel.</div>
-                </div>
-                <span className="font-bold text-emerald-600 shrink-0">100% Sesuai</span>
-              </div>
-
-              <div className="p-2.5 bg-slate-50 border border-slate-200/60 rounded-lg flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-800">4.6 Jeda Sholat Jumat, Batas Hari &amp; 4.7 Halangan Dosen</div>
-                  <div className="text-[11px] text-slate-500">Menghindari Jumat 11:55–13:20, batas 19:00 WIB, dan slot halangan wajib dosen.</div>
-                </div>
-                <span className="font-bold text-emerald-600 shrink-0">Zero Error</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Terminal Box: CP-SAT Log */}
-          <div className="bg-slate-900 rounded-lg p-3 text-slate-200 font-mono text-[11px] border border-slate-800 shadow-inner">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-1.5 mb-2 text-slate-400 text-[10px]">
-              <span className="flex items-center gap-1.5">
-                <Terminal className="w-3 h-3 text-emerald-400" />
-                OR-TOOLS CP-SAT ENGINE LOG
-              </span>
-              <span>WALLTIME: {wallTime}</span>
-            </div>
-            <div className="space-y-1 text-slate-300">
-              <p>Model: Google OR-Tools CP-SAT + 2-Phase LNS Fix-and-Optimize</p>
-              <p>Workers: {cpsatParams.numWorkers} Threads | Checkpoint: Continuous Clock Grid</p>
-              <p className={isConstraintHealthy ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'}>
-                &gt;&gt;&gt; Solution Status: {solverStatus}
-                {hardConflictsCount !== null ? ` (${hardConflictsCount} Hard Violations)` : '.'}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Multi-Objective Soft Constraints Breakdown */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 flex flex-col justify-between space-y-4">
-          <div>
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
-                  <Target className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-800">
-                    Rincian Batasan Lunak (Multi-Objective)
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    task.md Bagian 5 • min Z = W1·P_Gap + W2·P_Pref + W3·P_Spread + W4·P_RoomWaste
-                  </p>
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-md">
-                  <TrendingDown className="w-3.5 h-3.5 text-indigo-600" />
-                  TOTAL Z = {penalties.total_weighted_penalty}
-                </span>
-                <span className="block text-[10px] text-slate-400 mt-0.5">Penalti Terminimalisasi</span>
-              </div>
-            </div>
-
-            {/* 4 Soft Constraints Cards */}
-            <div className="mt-4 space-y-3">
-              {/* Penalty 1: Student Gap */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-xs text-slate-800 flex items-center gap-2">
-                    <span>5.1 Penalti Jeda Mahasiswa (P_Gap)</span>
-                    <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-mono">
-                      Bobot W1 = {cpsatParams.wGap}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Menghindari jam kosong di antara dua sesi perkuliahan pada hari yang sama.
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="font-extrabold text-sm text-slate-900">{penalties.gap_penalty}</span>
-                  <span className="block text-[10px] text-slate-400 font-mono">
-                    Tertimbang: {penalties.gap_penalty * cpsatParams.wGap}
-                  </span>
-                </div>
-              </div>
-
-              {/* Penalty 2: Lecturer Preference */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-xs text-slate-800 flex items-center gap-2">
-                    <span>5.2 Preferensi Waktu Dosen (P_Pref)</span>
-                    <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-mono">
-                      Bobot W2 = {cpsatParams.wPref}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Menghindari penempatan dosen pada slot waktu yang kurang disukai / malam.
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="font-extrabold text-sm text-slate-900">{penalties.pref_penalty}</span>
-                  <span className="block text-[10px] text-slate-400 font-mono">
-                    Tertimbang: {penalties.pref_penalty * cpsatParams.wPref}
-                  </span>
-                </div>
-              </div>
-
-              {/* Penalty 3: Lecturer Spread */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-xs text-slate-800 flex items-center gap-2">
-                    <span>5.3 Sebaran Hari Mengajar Dosen (P_Spread)</span>
-                    <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-mono">
-                      Bobot W3 = {cpsatParams.wSpread}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Mengelompokkan sesi mengajar dosen agar tidak bolak-balik ke kampus hanya untuk 1 sesi.
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="font-extrabold text-sm text-slate-900">{penalties.spread_penalty}</span>
-                  <span className="block text-[10px] text-slate-400 font-mono">
-                    Tertimbang: {penalties.spread_penalty * cpsatParams.wSpread}
-                  </span>
-                </div>
-              </div>
-
-              {/* Penalty 4: Room Waste */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-xs text-slate-800 flex items-center gap-2">
-                    <span>5.4 Pemborosan Kursi Ruangan (P_RoomWaste)</span>
-                    <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-mono">
-                      Bobot W4 = {cpsatParams.wWaste}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Menghindari alokasi ruang berkapasitas besar untuk kelas berporsi mahasiswa kecil.
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="font-extrabold text-sm text-slate-900">{penalties.waste_penalty}</span>
-                  <span className="block text-[10px] text-slate-400 font-mono">
-                    Tertimbang: {penalties.waste_penalty * cpsatParams.wWaste}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Pratinjau Hasil Penyusunan Kelas CP-SAT */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-blue-100 text-blue-700 rounded-lg">
-              <Calendar className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-800">
-                Tinjauan Hasil Penyusunan Kelas (Solver CP-SAT)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Menampilkan alokasi hari, jam sesi, dan ruangan untuk setiap rombel perkuliahan
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setActivePage('jadwal_kuliah')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors self-start sm:self-auto"
-          >
-            <span>Buka Kalender Grid Matrix</span>
-            <Calendar className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Tabel Pratinjau Jadwal */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px] font-bold">
-              <tr>
-                <th className="py-2.5 px-3">Hari &amp; Waktu</th>
-                <th className="py-2.5 px-3">Ruangan &amp; Tipe</th>
-                <th className="py-2.5 px-3">Kode MK</th>
-                <th className="py-2.5 px-4">Nama Mata Kuliah</th>
-                <th className="py-2.5 px-2 text-center">Kelas</th>
-                <th className="py-2.5 px-2 text-center">Peserta</th>
-                <th className="py-2.5 px-4">Dosen Pengampu</th>
-                <th className="py-2.5 px-3 text-center">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {latestCPSATResult && latestCPSATResult.schedule.length > 0 ? (
-                latestCPSATResult.schedule.slice(0, 15).map((item, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span className="font-bold text-slate-900">{item.day}</span>
-                      <span className="block text-[10px] text-slate-400 font-mono">
-                        {item.start_time} - {item.end_time}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className="font-semibold text-slate-800">{item.room_name}</span>
-                      <span className="block text-[10px] text-slate-400">
-                        Lt. {item.floor} • Kapasitas {item.room_capacity}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono font-bold text-blue-700">
-                      {item.course_code}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <div className="font-semibold text-slate-900">{item.course_name}</div>
-                      <div className="text-[10px] text-slate-400">
-                        {item.department} • Semester {item.semester} • {item.sks ?? item.duration} SKS
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-2 text-center">
-                      <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold border border-blue-200">
-                        {item.class_label}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-2 text-center font-semibold text-slate-800">
-                      {item.size} mhs
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-700 max-w-[200px] truncate" title={item.lecturer_names.join(', ')}>
-                      {item.lecturer_names.join(', ')}
-                    </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        0 Bentrok
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={8} className="py-6 text-center text-slate-400">
-                    Klik tombol <strong className="text-blue-700 font-semibold">"Jalankan Optimasi CP-SAT"</strong> di atas untuk melihat alokasi kelas secara instan.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {latestCPSATResult && latestCPSATResult.schedule.length > 15 && (
-          <div className="text-center pt-2 border-t border-slate-100">
-            <button
-              onClick={() => setActivePage('jadwal_kuliah')}
-              className="text-xs font-bold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1"
-            >
-              <span>Lihat seluruh {latestCPSATResult.schedule.length} kelas di Jadwal Perkuliahan Terpadu</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Footer Action Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-          <div>
-            <h4 className="text-sm font-bold text-slate-800">
-              Draft Jadwal Hybrid (CP-SAT + GA) Siap Diajukan ke Wakil Dekan I
-            </h4>
-            <p className="text-xs text-slate-500">
-              {isConstraintHealthy
-                ? `Bebas Bentrok Ruang, Dosen, & Rombel (Status: ${solverStatus}).`
-                : `Status terakhir: ${solverStatus}. Jalankan optimasi sebelum mengirim draf ke Wakil Dekan I.`}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-          <button
-            onClick={handleDownloadLog}
-            className="flex-1 md:flex-initial flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-xs transition-colors"
-          >
-            <Download className="w-4 h-4 text-slate-500" />
-            <span>Unduh Log Solver (.JSON)</span>
-          </button>
-
-          <button
-            onClick={() => setActivePage('jadwal_kuliah')}
-            className="flex-1 md:flex-initial flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-xs transition-colors"
-          >
-            <Calendar className="w-4 h-4 text-slate-500" />
-            <span>Lihat Jadwal Terpadu</span>
-          </button>
-
-          <button
-            onClick={handleSubmitToWadek}
-            className="flex-1 md:flex-initial flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 shadow-sm shadow-blue-700/20 transition-colors"
-          >
-            <Send className="w-4 h-4" />
-            <span>Ajukan Jadwal ke Wakil Dekan I</span>
-          </button>
-        </div>
-      </div>
     </div>
   );
 };
