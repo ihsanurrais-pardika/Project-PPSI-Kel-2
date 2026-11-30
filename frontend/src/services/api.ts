@@ -643,6 +643,18 @@ export const apiService = {
     return res.json();
   },
 
+  async getScheduleVersions(limit = 50): Promise<ScheduleVersionSummary[]> {
+    const res = await fetchWithFallback(`/api/schedule/versions?limit=${limit}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat daftar versi jadwal'));
+    return res.json();
+  },
+
+  async getScheduleVersionDetail(versionId: number): Promise<SolverResultResponse> {
+    const res = await fetchWithFallback(`/api/schedule/versions/${versionId}`);
+    if (!res.ok) throw new Error(await parseError(res, `Gagal memuat jadwal Versi #${versionId}`));
+    return res.json();
+  },
+
   async submitScheduleToWadek(versionId?: number): Promise<WorkflowResponse> {
     const res = await fetch(`${API_BASE_URL}/api/schedule/submit-wadek`, {
       method: 'POST',
@@ -1058,6 +1070,24 @@ export interface GARunStatusDTO {
   applied?: boolean;
   error?: string | null;
   report?: Omit<GARunReportDTO, 'run_id' | 'seed' | 'params'> | null;
+}
+
+export interface ScheduleVersionSummary {
+  version_id: number;
+  version_number: number;
+  tahap: string;
+  status_versi: string;
+  approval_status: 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
+  semester_label: string;
+  scheduled_classes: number;
+  algorithm: string;
+  solver_status: string;
+  total_penalty: number | null;
+  penalty_detail?: GAPenaltyDetailDTO | null;
+  duration_seconds: number | null;
+  seed?: number | null;
+  creator_name?: string | null;
+  created_at?: string | null;
 }
 
 export interface GARunSummaryDTO {

@@ -394,6 +394,41 @@ class InMemoryDataStore:
         self.latest_schedule_result = result
         return result
 
+    def list_schedule_versions(self, limit: int = 50) -> List[Dict[str, Any]]:
+        res = self.latest_schedule_result
+        if not res:
+            return []
+        vid = int(res.version_id or 1)
+        vnum = int(res.version_number or 1)
+        return [
+            {
+                "version_id": vid,
+                "version_number": vnum,
+                "tahap": res.tahap or "DRAFT_ADMIN",
+                "status_versi": res.status_versi or "DRAFT",
+                "approval_status": res.approval_status or "Menunggu Persetujuan",
+                "semester_label": res.semester_label or "2026/2027 Ganjil",
+                "scheduled_classes": res.scheduled_classes,
+                "algorithm": "CP-SAT",
+                "solver_status": res.status,
+                "total_penalty": res.penalty_breakdown.total_weighted_penalty,
+                "penalty_detail": res.penalty_breakdown.model_dump(),
+                "duration_seconds": res.wall_time_seconds,
+                "seed": None,
+                "creator_name": "Admin",
+                "created_at": None,
+            }
+        ][:limit]
+
+    def get_schedule_by_version(self, version_id: int) -> Optional[SolverResultOutput]:
+        res = self.latest_schedule_result
+        if not res:
+            return None
+        current_vid = int(res.version_id or 1)
+        if int(version_id) == current_vid:
+            return res
+        return None
+
     def _build_schedule_snapshot(self) -> List[Dict[str, Any]]:
         if not self.latest_schedule_result or not self.latest_schedule_result.schedule:
             return []

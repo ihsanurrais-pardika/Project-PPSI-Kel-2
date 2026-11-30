@@ -1877,19 +1877,111 @@ class MySQLDataStore:
         ]
         return start_idx, end_idx, slot_ids
 
-    def get_latest_schedule(self) -> Optional[SolverResultOutput]:
+    def list_schedule_versions(self, limit: int = 50) -> List[Dict[str, Any]]:
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester
+                    SELECT
+                        jv.id_versi, jv.nomor_versi, jv.tahap, jv.status_versi,
+                        jv.tgl_persetujuan, jv.tgl_publikasi,
+                        sa.tahun_ajaran, sa.jenis_semester,
+                        u.nama_lengkap AS creator_name,
+                        (SELECT COUNT(*) FROM jadwal_kuliah jk WHERE jk.id_versi = jv.id_versi) AS scheduled_classes
                     FROM jadwal_versi jv
                     JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                    LEFT JOIN pengguna u ON jv.dibuat_oleh = u.id_pengguna
                     ORDER BY jv.id_versi DESC
-                    LIMIT 1;
-                    """
+                    LIMIT %s;
+                    """,
+                    (limit,),
                 )
+                versions = cursor.fetchall()
+                if not versions:
+                    return []
+
+                ver_ids = [int(v["id_versi"]) for v in versions]
+                placeholders = ",".join(["%s"] * len(ver_ids))
+                cursor.execute(
+                    f"""
+                    SELECT po.id_versi_hasil, po.algoritma, po.status_proses,
+                           po.penalti_sesudah, po.penalti_sesudah_detail,
+                           po.durasi_detik, po.seed_random, po.waktu_mulai, po.waktu_selesai
+                    FROM proses_optimasi po
+                    WHERE po.id_versi_hasil IN ({placeholders})
+                    ORDER BY po.id_proses DESC;
+                    """,
+                    ver_ids,
+                )
+                proc_by_ver: Dict[int, Dict[str, Any]] = {}
+                for pr in cursor.fetchall():
+                    vid = int(pr["id_versi_hasil"])
+                    if vid not in proc_by_ver:
+                        proc_by_ver[vid] = pr
+        finally:
+            conn.close()
+
+        items: List[Dict[str, Any]] = []
+        for v in versions:
+            vid = int(v["id_versi"])
+            pr = proc_by_ver.get(vid) or {}
+            detail = self._decode_json(pr.get("penalti_sesudah_detail"))
+            created_dt = pr.get("waktu_selesai") or pr.get("waktu_mulai") or v.get("tgl_persetujuan") or v.get("tgl_publikasi")
+            items.append(
+                {
+                    "version_id": vid,
+                    "version_number": int(v["nomor_versi"]),
+                    "tahap": v["tahap"],
+                    "status_versi": v["status_versi"],
+                    "approval_status": map_status_versi_to_ui(v["status_versi"], v["tahap"]),
+                    "semester_label": f"{v['tahun_ajaran']} {v['jenis_semester']}",
+                    "scheduled_classes": int(v.get("scheduled_classes") or 0),
+                    "algorithm": pr.get("algoritma") or "CP-SAT",
+                    "solver_status": pr.get("status_proses") or "FEASIBLE",
+                    "total_penalty": (
+                        int(float(pr["penalti_sesudah"]))
+                        if pr.get("penalti_sesudah") is not None
+                        else None
+                    ),
+                    "penalty_detail": detail if isinstance(detail, dict) else None,
+                    "duration_seconds": (
+                        round(float(pr["durasi_detik"]), 3)
+                        if pr.get("durasi_detik") is not None
+                        else None
+                    ),
+                    "seed": pr.get("seed_random"),
+                    "creator_name": v.get("creator_name") or "Admin",
+                    "created_at": created_dt.isoformat() if hasattr(created_dt, "isoformat") else None,
+                }
+            )
+        return items
+
+    def get_schedule_by_version(self, version_id: Optional[int] = None) -> Optional[SolverResultOutput]:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                if version_id is None:
+                    cursor.execute(
+                        """
+                        SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester
+                        FROM jadwal_versi jv
+                        JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                        ORDER BY jv.id_versi DESC
+                        LIMIT 1;
+                        """
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester
+                        FROM jadwal_versi jv
+                        JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                        WHERE jv.id_versi = %s
+                        LIMIT 1;
+                        """,
+                        (int(version_id),),
+                    )
                 ver = cursor.fetchone()
                 if not ver:
                     return None
@@ -1918,7 +2010,8 @@ class MySQLDataStore:
 
                 cursor.execute(
                     """
-                    SELECT po.status_proses, po.penalti_sesudah,
+                    SELECT po.status_proses, po.penalti_sesudah, po.penalti_sesudah_detail,
+                           po.durasi_detik,
                            ka.bobot_preferensi_hari, ka.bobot_kondisi_pribadi,
                            ka.bobot_beban_harian, ka.bobot_pemerataan
                     FROM proses_optimasi po
@@ -2017,12 +2110,29 @@ class MySQLDataStore:
             )
 
         total_pen = int(float(proc["penalti_sesudah"])) if proc and proc.get("penalti_sesudah") is not None else 0
+        detail = self._decode_json(proc.get("penalti_sesudah_detail")) if proc else None
+        if isinstance(detail, dict):
+            breakdown = PenaltyBreakdown(
+                gap_penalty=int(detail.get("gap_penalty") or 0),
+                pref_penalty=int(detail.get("pref_penalty") or 0),
+                spread_penalty=int(detail.get("spread_penalty") or 0),
+                waste_penalty=int(detail.get("waste_penalty") or 0),
+                total_weighted_penalty=int(detail.get("weighted") if detail.get("weighted") is not None else total_pen),
+            )
+        else:
+            breakdown = PenaltyBreakdown(total_weighted_penalty=total_pen)
+
+        wall_sec = (
+            round(float(proc["durasi_detik"]), 3)
+            if proc and proc.get("durasi_detik") is not None
+            else 0.5
+        )
         return SolverResultOutput(
             status=(proc.get("status_proses") if proc else None) or "OPTIMAL",
-            wall_time_seconds=0.5,
+            wall_time_seconds=wall_sec,
             total_classes=total_active or len(scheduled_list),
             scheduled_classes=len(scheduled_list),
-            penalty_breakdown=PenaltyBreakdown(total_weighted_penalty=total_pen),
+            penalty_breakdown=breakdown,
             schedule=scheduled_list,
             version_id=id_versi,
             version_number=int(ver["nomor_versi"]),
@@ -2032,6 +2142,9 @@ class MySQLDataStore:
             revision_note=rev_row["deskripsi"] if rev_row else "",
             semester_label=f"{ver['tahun_ajaran']} {ver['jenis_semester']}",
         )
+
+    def get_latest_schedule(self) -> Optional[SolverResultOutput]:
+        return self.get_schedule_by_version(version_id=None)
 
     # -----------------------------------------------------------------
     # Workflow Persetujuan Wakil Dekan I & Publikasi Resmi

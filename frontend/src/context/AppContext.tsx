@@ -177,6 +177,7 @@ interface AppContextType {
   updateBackendRoom: (roomId: string, payload: RoomPayload) => Promise<boolean>;
   deleteBackendRoom: (roomId: string) => Promise<boolean>;
   submitScheduleToWadek: () => Promise<boolean>;
+  loadScheduleVersion: (versionId: number) => Promise<boolean>;
   updateCPSATParams: (params: CPSATParameters) => void;
   runCPSATSolver: (params?: GenerateScheduleParams) => Promise<SolverResultResponse | null>;
 
@@ -1205,6 +1206,36 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
+  const loadScheduleVersion = async (versionId: number): Promise<boolean> => {
+    setIsBackendLoading(true);
+    try {
+      const [verRes, valRep] = await Promise.all([
+        apiService.getScheduleVersionDetail(versionId),
+        apiService.getValidationReport(false, versionId).catch(() => null),
+      ]);
+      setLatestCPSATResult(verRes);
+      if (verRes.schedule) {
+        setSchedule(mapSolverScheduleToItems(verRes));
+      }
+      setScheduleApprovalStatus(verRes.approval_status || 'Menunggu Persetujuan');
+      setWadekRevisionNote(verRes.revision_note || '');
+      if (valRep) {
+        setValidationReport(valRep);
+        setConflicts(mapValidationToConflictItems(valRep));
+      }
+      showToast(
+        `Versi #${verRes.version_number || versionId} (${verRes.scheduled_classes} kelas) dimuat ke workspace.`,
+        'success'
+      );
+      return true;
+    } catch (err: any) {
+      showToast(`Gagal memuat versi jadwal: ${err.message}`, 'error');
+      return false;
+    } finally {
+      setIsBackendLoading(false);
+    }
+  };
+
   const updateCPSATParams = (params: CPSATParameters) => {
     setCpsatParams(params);
     showToast('Parameter solver CP-SAT berhasil disimpan.', 'success');
@@ -1293,6 +1324,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         updateBackendRoom,
         deleteBackendRoom,
         submitScheduleToWadek,
+        loadScheduleVersion,
         updateCPSATParams,
         runCPSATSolver,
         scheduleApprovalStatus,
