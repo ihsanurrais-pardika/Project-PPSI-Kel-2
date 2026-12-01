@@ -29,6 +29,7 @@ class TestRoomUtilizationEndpoint:
 
     def setup_method(self):
         data_store.reset_to_csv()
+        data_store.latest_schedule_result = None  # cegah sisa jadwal dari test file lain
 
     def test_utilization_returns_200(self):
         """Endpoint harus mengembalikan status 200."""
@@ -146,6 +147,7 @@ class TestRoomStatisticsEndpoint:
 
     def setup_method(self):
         data_store.reset_to_csv()
+        data_store.latest_schedule_result = None  # cegah sisa jadwal dari test file lain
 
     def test_statistics_returns_200(self):
         """Endpoint harus mengembalikan status 200."""

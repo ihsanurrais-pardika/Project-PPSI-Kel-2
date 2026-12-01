@@ -136,6 +136,7 @@ model Ruang {
   gedung             String @db.VarChar(100)
   lantai             Int    @db.SmallInt
   kapasitas          Int    @db.SmallInt
+  ramah_disabilitas  Boolean @default(false)
 
   prodi_pengelola ProgramStudi? @relation(fields: [id_prodi_pengelola], references: [id_prodi])
 

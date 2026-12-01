@@ -42,12 +42,13 @@ function mapBackendRoomToRoom(r: BackendRoom): Room {
     id: r.id,
     code: r.code || r.name,
     name: r.name,
+    rawName: r.raw_name ?? r.name,
     building: bName,
     floor: r.floor,
     capacity: r.capacity,
     wing: `Lantai ${r.floor}`,
     type: r.room_type === 'Lab' ? 'Laboratorium' : 'Teori',
-    isAccessible: r.floor === 1,
+    isAccessible: r.is_accessible ?? r.floor === 1,
     status: 'Siap Digunakan',
     priorityDepartment: r.department === 'SI' ? 'Sistem Informasi' : r.department === 'IF' ? 'Informatika' : r.department === 'TK' ? 'Teknik Komputer' : 'Fakultas / Bersama',
     facilities: r.features?.length ? r.features : [bName, `Lantai ${r.floor}`, `${r.capacity} Kursi`],
@@ -81,7 +82,10 @@ function mapSolverScheduleToItems(res: SolverResultResponse): ScheduleItem[] {
     lecturerNames: sc.lecturer_names,
     tandemLecturers: sc.lecturer_names.slice(1),
     isTandem: sc.lecturer_names.length > 1,
-    department: resolveDepartment(sc.department, sc.course_code),
+    // Departemen dari database (prodi pengaju kelas); awalan kode MK hanya sebagai cadangan
+    department: ['SI', 'IF', 'TK'].includes(String(sc.department || '').toUpperCase())
+      ? (String(sc.department).toUpperCase() as 'SI' | 'IF' | 'TK')
+      : resolveDepartment(sc.department, sc.course_code),
     status: 'OK',
     wd1Status: res.approval_status === 'Disetujui' || res.approval_status === 'Resmi' ? 'Disetujui' : res.approval_status === 'Revisi' ? 'Revisi' : 'Menunggu Review',
   }));
