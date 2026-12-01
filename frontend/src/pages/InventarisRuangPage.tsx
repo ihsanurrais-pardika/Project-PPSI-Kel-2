@@ -8,7 +8,6 @@ import {
   Armchair,
   Accessibility,
   Search,
-  Filter,
   Download,
   Plus,
   Building2,
@@ -52,6 +51,48 @@ const parseRoomNumber = (
   return { value: n };
 };
 
+/**
+ * Kode ruang dibentuk otomatis dari gedung + nama ruang (aturan sama dengan backend `_room_identity`):
+ * Gedung H + "1.7" -> kode "H-1.7", lantai 1 (angka pertama nama ruang).
+ */
+const buildRoomIdentity = (
+  building: string,
+  rawName: string
+): { code: string; name: string; floor: number } | { error: string } => {
+  const g = (building || '').replace(/^Gedung\s+/i, '').trim().toUpperCase();
+  let n = (rawName || '').trim().replace(/^ruang\s+/i, '');
+  if (!n) return { error: 'Nama ruang wajib diisi.' };
+  const prefixed = n.match(/^([A-Za-z]+)\s*[-\s]\s*(.+)$/);
+  if (prefixed) {
+    if (prefixed[1].toUpperCase() !== g) return { error: `Nama ruang ${rawName.trim()} tidak sesuai dengan Gedung ${g}.` };
+    n = prefixed[2].trim();
+  }
+  const m = n.match(/^(\d+)\.(\d+)$/);
+  if (!m) return { error: 'Nama ruang harus berformat lantai.nomor, mis. 1.7 atau 2.10.' };
+  const floor = Number(m[1]);
+  if (floor < 1 || floor > 2) return { error: `Nama ruang ${n} menunjukkan lantai ${floor}; lantai harus 1 atau 2.` };
+  if (Number(m[2]) === 0) return { error: `Nomor ruang pada ${n} tidak boleh 0.` };
+  return { code: `${g}-${n}`, name: n, floor };
+};
+
+/** Pratinjau kode & lantai di form tambah/edit ruang */
+const RoomIdentityPreview: React.FC<{ building: string; name: string }> = ({ building, name }) => {
+  const id = buildRoomIdentity(building, name);
+  if (!name.trim()) return null;
+  if ('error' in id) {
+    return (
+      <div className="rounded-lg bg-rose-50 border border-rose-100 px-3 py-2 text-[11px] text-rose-700">{id.error}</div>
+    );
+  }
+  return (
+    <div className="rounded-lg bg-blue-50 border border-blue-100 px-3 py-2 text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+      <span>Kode ruang: <b className="font-mono text-blue-800">{id.code}</b></span>
+      <span>Lantai: <b className="text-blue-800">{id.floor}</b></span>
+      <span>Tampil sebagai: <b className="text-blue-800">Ruang {id.code.split('-')[0]} {id.name}</b></span>
+    </div>
+  );
+};
+
 export const InventarisRuangPage: React.FC = () => {
   const {
     rooms: ctxRooms,
@@ -63,8 +104,6 @@ export const InventarisRuangPage: React.FC = () => {
   } = useApp();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedBuilding, setSelectedBuilding] = useState('Semua');
-  const [selectedFloor, setSelectedFloor] = useState('Semua');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [roomToDelete, setRoomToDelete] = useState<Room | null>(null);
@@ -110,32 +149,28 @@ export const InventarisRuangPage: React.FC = () => {
       rawName: rawRoomName(r.name, r.rawName),
       building: r.building,
     });
-    const matchesBuilding =
-      selectedBuilding === 'Semua' || gedungCode(r) === selectedBuilding.replace(/^Gedung\s+/i, '').toUpperCase();
-    const matchesFloor =
-      selectedFloor === 'Semua' || r.floor === Number(selectedFloor);
-    return matchesSearch && matchesBuilding && matchesFloor;
+    return matchesSearch;
   });
 
 
 
   const handleAddRoom = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRoom.code || !newRoom.name) {
-      showToast('Harap lengkapi kode dan nama ruangan!', 'error');
+    const identity = buildRoomIdentity(newRoom.building || 'Gedung H', newRoom.name || '');
+    if ('error' in identity) {
+      showToast(identity.error, 'error');
       return;
     }
-    const floor = parseRoomNumber(String(newRoom.floor ?? ''), 'Lantai', 1, 2);
     const capacity = parseRoomNumber(newCapacityText, 'Kapasitas', 1, 100);
-    if ('error' in floor || 'error' in capacity) {
-      showToast('error' in floor ? floor.error : (capacity as { error: string }).error, 'error');
+    if ('error' in capacity) {
+      showToast(capacity.error, 'error');
       return;
     }
+    // Kode & lantai dibentuk ulang oleh backend dari gedung + nama ruang
     const ok = await addBackendRoom({
-      code: newRoom.code.trim(),
-      name: newRoom.name.trim(),
+      name: identity.name,
       building: (newRoom.building || 'H').replace(/^Gedung\s+/i, ''),
-      floor: floor.value,
+      floor: identity.floor,
       capacity: capacity.value,
       is_accessible: Boolean(newRoom.isAccessible),
     });
@@ -157,22 +192,21 @@ export const InventarisRuangPage: React.FC = () => {
   const handleSaveEditRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRoom) return;
-    if (!editingRoom.code.trim() || !editingRoom.name.trim()) {
-      showToast('Kode dan nama ruang tidak boleh kosong.', 'error');
+    // editingRoom.name berisi nilai asli kolom nama_ruang (lihat handleOpenEdit)
+    const identity = buildRoomIdentity(editingRoom.building, editingRoom.name);
+    if ('error' in identity) {
+      showToast(identity.error, 'error');
       return;
     }
-    const floor = parseRoomNumber(String(editingRoom.floor ?? ''), 'Lantai', 1, 2);
     const capacity = parseRoomNumber(editCapacityText, 'Kapasitas', 1, 100);
-    if ('error' in floor || 'error' in capacity) {
-      showToast('error' in floor ? floor.error : (capacity as { error: string }).error, 'error');
+    if ('error' in capacity) {
+      showToast(capacity.error, 'error');
       return;
     }
     const ok = await updateBackendRoom(editingRoom.id, {
-      code: editingRoom.code.trim(),
-      // editingRoom.name berisi nilai asli kolom nama_ruang (lihat handleOpenEdit)
-      name: editingRoom.name.trim(),
+      name: identity.name,
       building: editingRoom.building.replace(/^Gedung\s+/i, ''),
-      floor: floor.value,
+      floor: identity.floor,
       capacity: capacity.value,
       is_accessible: Boolean(editingRoom.isAccessible),
     });
@@ -211,75 +245,43 @@ export const InventarisRuangPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => void handleExport()}
-            disabled={isExporting || dbStatus !== 'ok'}
-            className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            <Download className="w-4 h-4 text-slate-500" />
-            <span>{isExporting ? 'Mengekspor...' : 'Export Data Ruang'}</span>
-          </button>
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 shadow-md shadow-blue-700/20 transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Ruang Baru</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 3 Metric KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
-              Total Ruang Terdata
-            </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-bold text-slate-800">{rooms.length}</span>
-              <span className="text-xs text-slate-500">Ruangan</span>
+    <div className="space-y-5 max-w-7xl mx-auto pb-8">
+      {/* 3 Metric KPI Cards (gaya sama dengan Utilisasi & Ketersediaan Ruang) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Ruang Terdata</span>
+            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <Boxes className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-            <Boxes className="w-5 h-5" />
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-slate-900">{rooms.length}</span>
+            <span className="text-xs text-slate-500">Ruangan</span>
           </div>
         </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
-              Ruang Gedung H
-            </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-bold text-emerald-600">{countGedungH}</span>
-              <span className="text-xs text-slate-500">Ruangan</span>
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ruang Gedung H</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Building2 className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <Building2 className="w-5 h-5" />
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-emerald-700">{countGedungH}</span>
+            <span className="text-xs text-slate-500">Ruangan</span>
           </div>
         </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
-              Ruang Gedung G
-            </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-bold text-blue-700">{countGedungG}</span>
-              <span className="text-xs text-slate-500">Ruangan</span>
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ruang Gedung G</span>
+            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <Building2 className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-            <Building2 className="w-5 h-5" />
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-blue-700">{countGedungG}</span>
+            <span className="text-xs text-slate-500">Ruangan</span>
           </div>
         </div>
       </div>
@@ -299,35 +301,22 @@ export const InventarisRuangPage: React.FC = () => {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <Filter className="w-3.5 h-3.5" />
-            <span>Filter:</span>
-          </div>
-
-          <select
-            value={selectedBuilding}
-            onChange={(e) => {
-              setSelectedBuilding(e.target.value);
-            }}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => void handleExport()}
+            disabled={isExporting || dbStatus !== 'ok'}
+            className="h-9 flex items-center gap-1.5 px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <option value="Semua">Semua Gedung</option>
-            <option value="Gedung G">Gedung G</option>
-            <option value="Gedung H">Gedung H</option>
-          </select>
-
-          <select
-            value={selectedFloor}
-            onChange={(e) => {
-              setSelectedFloor(e.target.value);
-            }}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            <span>{isExporting ? 'Mengekspor...' : 'Export Data Ruang'}</span>
+          </button>
+          <button
+            onClick={() => setIsAddModalOpen(true)}
+            className="h-9 flex items-center gap-2 px-3.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors whitespace-nowrap"
           >
-            <option value="Semua">Semua Lantai</option>
-            <option value="1">Lantai 1</option>
-            <option value="2">Lantai 2</option>
-          </select>
+            <Plus className="w-3.5 h-3.5" />
+            <span>Tambah Ruang Baru</span>
+          </button>
         </div>
       </div>
 
@@ -440,17 +429,35 @@ export const InventarisRuangPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Kode Ruang *
+                    Gedung *
+                  </label>
+                  <select
+                    value={newRoom.building}
+                    onChange={(e) => setNewRoom({ ...newRoom, building: e.target.value })}
+                    className="w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="Gedung H">Gedung H</option>
+                    <option value="Gedung G">Gedung G</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nama Ruang *
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: G-205 / LAB-TK-03"
-                    value={newRoom.code}
-                    onChange={(e) => setNewRoom({ ...newRoom, code: e.target.value })}
+                    placeholder="Format lantai.nomor, contoh: 1.7"
+                    value={newRoom.name}
+                    onChange={(e) => setNewRoom({ ...newRoom, name: e.target.value })}
                     className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
+              </div>
+
+              <RoomIdentityPreview building={newRoom.building || 'Gedung H'} name={newRoom.name || ''} />
+
+              <div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Kapasitas Kursi (Mhs) *
@@ -466,51 +473,6 @@ export const InventarisRuangPage: React.FC = () => {
                     onChange={(e) => setNewCapacityText(e.target.value)}
                     className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nama Ruang / Laboratorium *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Contoh: Ruang Teori Multimedia / Lab Robotika Terpadu"
-                  value={newRoom.name}
-                  onChange={(e) => setNewRoom({ ...newRoom, name: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Gedung
-                  </label>
-                  <select
-                    value={newRoom.building}
-                    onChange={(e) => setNewRoom({ ...newRoom, building: e.target.value })}
-                    className="w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="Gedung H">Gedung H</option>
-                    <option value="Gedung G">Gedung G</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Lantai
-                  </label>
-                  <select
-                    value={newRoom.floor}
-                    onChange={(e) =>
-                      setNewRoom({ ...newRoom, floor: Number(e.target.value) })
-                    }
-                    className="w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value={1}>Lantai 1</option>
-                    <option value={2}>Lantai 2</option>
-                  </select>
                 </div>
               </div>
 
@@ -564,63 +526,42 @@ export const InventarisRuangPage: React.FC = () => {
             <form onSubmit={handleSaveEditRoom} noValidate className="p-5 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Kode Ruang</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingRoom.code}
-                    onChange={(e) => setEditingRoom({ ...editingRoom, code: e.target.value })}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Kapasitas</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    required
-                    step={1}
-                    inputMode="numeric"
-                    value={editCapacityText}
-                    onChange={(e) => setEditCapacityText(e.target.value)}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Ruang</label>
-                <input
-                  type="text"
-                  required
-                  value={editingRoom.name}
-                  onChange={(e) => setEditingRoom({ ...editingRoom, name: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Gedung</label>
                   <select
                     value={editingRoom.building}
                     onChange={(e) => setEditingRoom({ ...editingRoom, building: e.target.value })}
-                    className="w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg"
+                    className="w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <option value="Gedung H">Gedung H</option>
                     <option value="Gedung G">Gedung G</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Lantai</label>
-                  <select
-                    value={editingRoom.floor}
-                    onChange={(e) => setEditingRoom({ ...editingRoom, floor: Number(e.target.value) })}
-                    className="w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg"
-                  >
-                    <option value={1}>Lantai 1</option>
-                    <option value={2}>Lantai 2</option>
-                  </select>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Ruang</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Format lantai.nomor, mis. 1.7"
+                    value={editingRoom.name}
+                    onChange={(e) => setEditingRoom({ ...editingRoom, name: e.target.value })}
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
+              </div>
+              <RoomIdentityPreview building={editingRoom.building} name={editingRoom.name} />
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Kapasitas Kursi (Mhs)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  required
+                  step={1}
+                  inputMode="numeric"
+                  value={editCapacityText}
+                  onChange={(e) => setEditCapacityText(e.target.value)}
+                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
               </div>
               <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-blue-100 bg-blue-50/50 cursor-pointer">
                 <input
@@ -661,11 +602,11 @@ export const InventarisRuangPage: React.FC = () => {
               </div>
               <div className="space-y-1.5 min-w-0">
                 <h3 id="hapus-ruang-title" className="text-base font-bold text-slate-800">
-                  Hapus ruang {roomToDelete.code}?
+                  Hapus {roomToDelete.name}?
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  {roomToDelete.name} ({roomToDelete.building}, Lantai {roomToDelete.floor}) akan dihapus permanen
-                  dari database.
+                  Ruang dengan kode <b className="font-mono">{roomToDelete.code}</b> ({roomToDelete.building}, Lantai{' '}
+                  {roomToDelete.floor}) akan dihapus permanen dari database.
                 </p>
                 <p className="text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-lg px-2.5 py-2 leading-relaxed">
                   Semua jadwal kuliah, pertemuan, dan riwayat perubahan yang memakai ruang ini juga ikut terhapus.

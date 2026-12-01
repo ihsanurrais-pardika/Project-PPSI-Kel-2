@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { apiService, RoomUtilizationItem, ValidationReportResponse } from '../services/api';
+import { ValidationReportResponse } from '../services/api';
+import { UtilisasiHeatmapPage } from './UtilisasiHeatmapPage';
 import { OptimizationComparisonCard } from '../components/OptimizationComparisonCard';
 import { resolveDepartment } from '../utils/departmentHelper';
 import {
@@ -36,7 +37,7 @@ import {
 
 type View = 'dashboard' | 'kalender' | 'jadwal' | 'validasi' | 'konflik' | 'heatmap' | 'riwayat';
 const navItems: { id: View; label: string; icon: React.ElementType; section?: string }[] = [
-  { id: 'dashboard', label: 'Dashboard Eksekutif', icon: LayoutDashboard },
+  { id: 'dashboard', label: 'Dashboard Eksekutif', icon: LayoutDashboard, section: 'UTAMA' },
   { id: 'kalender', label: 'Kalender Jadwal', icon: CalendarDays, section: 'TINJAUAN AKADEMIK' },
   { id: 'jadwal', label: 'Review Per Kelas (Tabel)', icon: ClipboardCheck },
   { id: 'validasi', label: 'Laporan Validasi', icon: ShieldCheck },
@@ -135,18 +136,75 @@ export const WadekWorkspacePage: React.FC = () => {
     wadekReject(note.trim()); setShowRevision(false);
   };
 
-  return <div className="fixed inset-0 z-40 flex bg-[#f5f7fc] text-slate-900 font-sans">
+  return <div className="fixed inset-0 z-40 flex bg-slate-50 text-slate-900 font-sans">
     {mobileNav && <button aria-label="Tutup menu" onClick={() => setMobileNav(false)} className="fixed inset-0 bg-slate-950/30 lg:hidden" />}
-    <aside className={`fixed lg:static inset-y-0 left-0 z-50 flex w-[270px] shrink-0 flex-col border-r border-blue-100 bg-white transition-transform lg:translate-x-0 ${mobileNav ? 'translate-x-0' : '-translate-x-full'}`}>
-      <div className="flex h-[72px] items-center gap-3 border-b border-slate-100 px-5"><img src="/LOGO_FTI_SOSMED-03.png" alt="Logo FTI UNAND" className="h-10 w-10 object-contain rounded-xl shrink-0" /><div><div className="text-xs font-extrabold text-[#082c78]">Universitas Andalas</div><div className="text-[11px] text-slate-500">Fakultas Teknologi Informasi</div></div><button onClick={() => setMobileNav(false)} className="ml-auto lg:hidden"><X size={18} /></button></div>
-      <div className="mx-4 mt-3 flex items-center justify-between rounded-lg bg-blue-50 px-3 py-2 text-[10px]"><span className="flex items-center gap-1.5 text-slate-700"><i className="h-2 w-2 rounded-full bg-blue-600" />Semester Aktif</span><b className="font-mono text-blue-800">{semesterLabel}</b></div>
-      <nav className="flex-1 overflow-y-auto px-3 py-4">
-        {navItems.map((item, index) => <React.Fragment key={item.id}>{item.section && <div className="px-3 pb-2 pt-4 text-[10px] font-bold tracking-wider text-slate-400">{item.section}</div>}<button onClick={() => { setView(item.id); setMobileNav(false) }} className={`mb-0.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-all ${view === item.id ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}><item.icon size={16} />{item.label}{item.id === 'dashboard' && <span className="ml-auto rounded bg-white/15 px-1.5 py-0.5 text-[9px]">WD1</span>}{item.id === 'konflik' && unresolvedConflicts.length > 0 && <span className="ml-auto rounded-full bg-rose-500 px-1.5 py-0.5 text-[9px] text-white font-bold">{unresolvedConflicts.length}</span>}</button></React.Fragment>)}
+    {/* Sidebar — ukuran & gaya disamakan dengan Sidebar admin/dosen (components/Sidebar.tsx) */}
+    <aside className={`fixed lg:static inset-y-0 left-0 z-50 flex w-64 h-screen shrink-0 select-none flex-col overflow-y-auto border-r border-slate-200 bg-white transition-transform lg:translate-x-0 ${mobileNav ? 'translate-x-0' : '-translate-x-full'}`}>
+      <div className="p-5 border-b border-slate-100 flex items-center gap-3">
+        <img src="/LOGO_FTI_SOSMED-03.png" alt="Logo FTI UNAND" className="w-10 h-10 object-contain rounded-xl shrink-0" />
+        <div>
+          <div className="font-extrabold text-xs tracking-tight text-slate-900 leading-tight">UNIVERSITAS ANDALAS</div>
+          <div className="text-[11px] font-semibold text-slate-500 leading-tight">Fakultas Teknologi Informasi</div>
+        </div>
+        <button onClick={() => setMobileNav(false)} className="ml-auto lg:hidden"><X size={18} /></button>
+      </div>
+      <nav className="flex-1 px-3 py-4 text-xs">
+        {navItems.map((item, index) => {
+          const active = view === item.id;
+          return <React.Fragment key={item.id}>
+            {item.section && <div className={`px-3 mb-1.5 text-[10px] font-bold text-slate-400 tracking-wider ${index > 0 ? 'mt-5' : ''}`}>{item.section}</div>}
+            <button onClick={() => { setView(item.id); setMobileNav(false) }} className={`mb-0.5 w-full flex items-center justify-between px-3 py-2 rounded-xl font-semibold transition-all ${active ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'}`}>
+              <div className="flex items-center gap-2.5 truncate">
+                <item.icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-500'}`} />
+                <span className="truncate">{item.label}</span>
+              </div>
+              {item.id === 'konflik' && unresolvedConflicts.length > 0 && <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold tabular-nums">{unresolvedConflicts.length}</span>}
+            </button>
+          </React.Fragment>;
+        })}
       </nav>
-      <div className="border-t border-slate-100 p-3"><div className="flex items-center gap-2 rounded-xl border border-slate-200 p-2"><div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-100 text-sm font-bold text-blue-900">{currentUser.name.charAt(0)}</div><div className="min-w-0 flex-1"><div className="truncate text-[11px] font-bold">{currentUser.name}</div><div className="text-[10px] text-slate-500">Wakil Dekan I · Akademik</div></div><button onClick={logout} title="Keluar" className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><LogOut size={15} /></button></div></div>
+      <div className="p-3 border-t border-slate-200 bg-slate-50/70">
+        <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-slate-200 shadow-2xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center font-bold text-xs shrink-0">WD</div>
+            <div className="min-w-0 flex-1">
+              <div className="font-bold text-slate-800 text-xs truncate leading-tight">{currentUser.name}</div>
+              <div className="text-[10px] text-slate-400 truncate leading-tight mt-0.5">Wakil Dekan I</div>
+            </div>
+          </div>
+          <button onClick={logout} title="Keluar / Logout SSO" className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"><LogOut className="w-4 h-4" /></button>
+        </div>
+      </div>
     </aside>
     <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <header className="z-20 flex min-h-[72px] items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 md:px-6"><div className="flex min-w-0 items-center gap-3"><button onClick={() => setMobileNav(true)} className="lg:hidden"><Menu size={20} /></button><div className="min-w-0"><h1 className="text-base font-extrabold leading-tight text-slate-900">{title}</h1><div className="text-[11px] leading-tight text-slate-500">SIPRAMA FTI UNAND • Portal Eksekutif</div></div></div><div className="flex items-center gap-2 md:gap-3"><div className="hidden items-center gap-2 rounded-full bg-blue-50 px-3 py-2 text-[11px] font-bold text-slate-700 sm:flex"><ShieldCheck size={15} className="text-blue-700" /> Wakil Dekan I</div><button onClick={() => setView('riwayat')} aria-label="Notifikasi keputusan" className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100"><Bell size={17} />{scheduleApprovalStatus === 'Menunggu Persetujuan' && <i className="absolute right-2 top-2 h-2 w-2 rounded-full bg-rose-500" />}</button><div className="grid h-8 w-8 place-items-center rounded-full bg-[#082c78] text-white"><span className="text-xs font-bold">{currentUser.name.charAt(0)}</span></div></div></header>
+      {/* Header — ukuran & gaya disamakan dengan Navbar admin/dosen (components/Navbar.tsx) */}
+      <header className="h-16 shrink-0 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center justify-between gap-3 z-30 shadow-xs">
+        <div className="flex min-w-0 items-center gap-3">
+          <button onClick={() => setMobileNav(true)} className="lg:hidden"><Menu size={20} /></button>
+          <div className="min-w-0">
+            <h1 className="text-base font-extrabold text-slate-900 leading-tight">{title}</h1>
+            <p className="text-[11px] text-slate-500 leading-tight">SIPRAMA FTI UNAND • Portal Eksekutif</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-100 text-blue-900 text-xs font-semibold">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+            <span>{semesterLabel}</span>
+          </div>
+          <button onClick={() => setView('riwayat')} title="Notifikasi keputusan" aria-label="Notifikasi keputusan" className="relative p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors">
+            <Bell className="w-4 h-4" />
+            {scheduleApprovalStatus === 'Menunggu Persetujuan' && <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full" />}
+          </button>
+          <div className="flex items-center gap-2.5 p-1.5 pl-2.5 pr-2 rounded-xl border border-slate-200 bg-white">
+            <div className="text-left hidden sm:block">
+              <div className="text-xs font-bold text-slate-900 leading-tight max-w-[150px] truncate">{currentUser.name}</div>
+              <div className="text-[10px] text-slate-500 leading-tight truncate">{currentUser.department || 'Konsol Akademik FTI'}</div>
+            </div>
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold border bg-indigo-50 text-indigo-700 border-indigo-200">Wakil Dekan I</span>
+            <div className="w-8 h-8 rounded-lg bg-[#082c78] text-white flex items-center justify-center font-bold text-xs shadow-xs">{currentUser.name.charAt(0)}</div>
+          </div>
+        </div>
+      </header>
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1500px] space-y-5 p-4 md:p-6">
           {view === 'dashboard' && <>
@@ -178,7 +236,7 @@ export const WadekWorkspacePage: React.FC = () => {
             />
           )}
           {view === 'konflik' && <ConflictView conflicts={conflicts} />}
-          {view === 'heatmap' && <HeatmapView rooms={rooms} schedule={schedule} />}
+          {view === 'heatmap' && <UtilisasiHeatmapPage />}
           {view === 'riwayat' && <HistoryView rows={reviewLogs} />}
         </div>
       </main>
@@ -519,249 +577,6 @@ const ConflictView: React.FC<{ conflicts: any[] }> = ({ conflicts }) => {
     </section>
 
     <div className="rounded-lg bg-blue-50 p-3 text-xs text-slate-600"><Info size={14} className="inline mr-1 text-blue-600" />Halaman ini menampilkan status validasi dan konflik jadwal. Sebagai Wakil Dekan I, Anda dapat meninjau konflik yang belum teratasi sebelum memberikan persetujuan.</div>
-  </div>;
-};
-
-/* ─────────────── HEATMAP / ROOM UTILIZATION VIEW (NEW) ─────────────── */
-const HeatmapView: React.FC<{ rooms: any[]; schedule: any[] }> = ({ rooms, schedule }) => {
-  const [selectedDay, setSelectedDay] = useState<string>('Senin');
-  const [apiData, setApiData] = useState<{
-    summary: any;
-    rooms: RoomUtilizationItem[];
-  } | null>(null);
-  const [tooltip, setTooltip] = useState<{
-    roomName: string;
-    time: string;
-    courseCode?: string;
-    courseName?: string;
-    classLabel?: string;
-    lecturer?: string;
-    lecturers?: string[];
-    enrolled?: number;
-    capacity?: number;
-    x: number;
-    y: number;
-  } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiService
-      .getRoomUtilization({ day: selectedDay })
-      .then((res) => {
-        if (!cancelled && res.rooms && res.rooms.length > 0) {
-          setApiData({ summary: res.summary, rooms: res.rooms });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setApiData(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedDay]);
-
-  const roomUsage = useMemo(() => {
-    if (apiData && apiData.rooms.length > 0) {
-      return apiData.rooms
-        .map((r) => ({
-          id: r.room_id,
-          name: r.room_code || r.room_name,
-          type: r.room_type || 'Teori',
-          capacity: r.capacity,
-          building: r.building,
-          floor: r.floor,
-          used: r.occupied_slots_count,
-          totalSlots: r.total_slots_available || 6,
-          pct: Math.round(r.utilization_percentage),
-          isOverload: r.is_overload,
-          apiSlots: r.slots,
-        }))
-        .sort((a, b) => b.pct - a.pct);
-    }
-
-    return rooms.map(room => {
-      const slots = schedule.filter(s => s.roomId === room.id && s.day === selectedDay);
-      const totalSlots = 6; // 1 day x 6 sessions
-      const used = slots.length;
-      const pct = Math.round((used / totalSlots) * 100);
-      return { ...room, used, totalSlots, pct, isOverload: false, slots, apiSlots: null };
-    }).sort((a, b) => b.pct - a.pct);
-  }, [apiData, rooms, schedule, selectedDay]);
-
-  const totalRooms = apiData?.summary?.total_rooms ?? roomUsage.length;
-  const avgUtil = apiData?.summary?.average_utilization_percentage != null
-    ? Math.round(apiData.summary.average_utilization_percentage)
-    : roomUsage.length > 0
-      ? Math.round(roomUsage.reduce((acc, r) => acc + r.pct, 0) / roomUsage.length)
-      : 0;
-  const freeSlotsCount = apiData?.summary?.total_free_slots ??
-    roomUsage.reduce((acc, r) => acc + Math.max(0, r.totalSlots - r.used), 0);
-  const overloadCount = apiData?.summary?.overload_classes_count ??
-    roomUsage.filter((r) => r.isOverload).length;
-
-  const heatColor = (pct: number) => {
-    if (pct >= 60) return 'bg-blue-600 text-white';
-    if (pct >= 40) return 'bg-blue-400 text-white';
-    if (pct >= 20) return 'bg-blue-200 text-blue-900';
-    if (pct > 0) return 'bg-blue-100 text-blue-800';
-    return 'bg-slate-100 text-slate-500';
-  };
-
-  return <div className="space-y-4">
-    {/* 4 Summary Metric Cards (matching Admin) */}
-    <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
-        <div className="flex items-center justify-between text-slate-400">
-          <span className="text-[10px] font-bold uppercase tracking-wider">Total Ruang</span>
-          <LayoutDashboard className="w-4 h-4 text-blue-600" />
-        </div>
-        <div className="text-2xl font-black text-slate-900 mt-1">{totalRooms}</div>
-      </div>
-
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
-        <div className="flex items-center justify-between text-slate-400">
-          <span className="text-[10px] font-bold uppercase tracking-wider">Slot Kosong Siap Pakai</span>
-          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-        </div>
-        <div className="text-2xl font-black text-emerald-700 mt-1">{freeSlotsCount} Slot</div>
-      </div>
-
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
-        <div className="flex items-center justify-between text-slate-400">
-          <span className="text-[10px] font-bold uppercase tracking-wider">Ruang Overload / Penuh</span>
-          <AlertTriangle className="w-4 h-4 text-rose-600" />
-        </div>
-        <div className="flex items-baseline gap-2 mt-1">
-          <span className="text-2xl font-black text-rose-700">{overloadCount} Ruang</span>
-          <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${overloadCount > 0 ? 'text-rose-700 bg-rose-50 border-rose-200' : 'text-emerald-700 bg-emerald-50 border-emerald-200'
-            }`}>
-            {overloadCount > 0 ? 'Butuh Aksi' : 'Aman'}
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#082c78]"><Grid3X3 size={16} /> Utilisasi Ruang FTI</h2>
-          <p className="mt-1 text-xs text-slate-500">Tingkat pemanfaatan ruang berdasarkan jadwal yang telah dioptimasi.</p>
-        </div>
-        <div className="flex items-center bg-slate-100 p-1 rounded-xl gap-0.5 self-start">
-          {DAYS.map(day => (
-            <button
-              key={day}
-              onClick={() => setSelectedDay(day)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${selectedDay === day ? 'bg-[#082c78] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
-            >
-              {day}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {roomUsage.map(room => <div key={room.id} className="rounded-xl border border-slate-200/80 p-4 hover:border-blue-300 transition-colors bg-white">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-bold text-slate-800 truncate">{room.name}</div>
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${heatColor(room.pct)}`}>{room.pct}%</span>
-          </div>
-          <div className="mt-1 text-[10px] text-slate-500">{room.type} · Kapasitas {room.capacity} · {room.building} Lt. {room.floor}</div>
-          <div className="mt-2 h-2.5 rounded-full bg-slate-100 overflow-hidden">
-            <div className={`h-full rounded-full transition-all ${room.pct >= 60 ? 'bg-blue-600' : room.pct >= 40 ? 'bg-blue-400' : room.pct >= 20 ? 'bg-blue-300' : 'bg-blue-200'}`} style={{ width: `${Math.max(room.pct, 2)}%` }} />
-          </div>
-          <div className="mt-1.5 text-[9px] text-slate-400">{room.used} dari {room.totalSlots} slot terisi ({selectedDay})</div>
-
-          {/* Slot indikator per jam (pakai jam, bukan sesi) */}
-          <div className="mt-2.5 grid grid-cols-6 gap-1.5">
-            {SESSIONS.map((session, sIdx) => {
-              const startTime = session.label.split(' - ')[0];
-              const apiSlot = room.apiSlots?.[sIdx];
-              const fallbackSlot = !room.apiSlots ? room.slots.find((s: any) => s.sessionIndex === session.idx) : null;
-              const isOver = apiSlot?.status === 'overload';
-              const isUsed = apiSlot ? (apiSlot.status === 'occupied' || apiSlot.status === 'overload') : Boolean(fallbackSlot);
-              return <div key={session.idx} className="text-center">
-                <div className="text-[9px] font-medium text-slate-500 mb-1">{startTime}</div>
-                <div
-                  className={`h-6 rounded-md transition-all ${isOver ? 'bg-rose-500 hover:bg-rose-600 cursor-pointer' : isUsed ? 'bg-blue-500 hover:bg-blue-600 cursor-pointer' : 'bg-slate-100 border border-slate-200/70'
-                    }`}
-                  onMouseEnter={(e) => {
-                    if (!isUsed) return;
-                    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                    setTooltip({
-                      roomName: room.name,
-                      time: session.label,
-                      courseCode: apiSlot?.course_code || fallbackSlot?.courseCode,
-                      courseName: apiSlot?.course_name || fallbackSlot?.courseName,
-                      classLabel: apiSlot?.class_label || fallbackSlot?.classLabel,
-                      lecturer: apiSlot?.lecturer_name || fallbackSlot?.lecturerName || fallbackSlot?.primaryLecturer,
-                      lecturers: apiSlot?.lecturer_names?.length ? apiSlot.lecturer_names : fallbackSlot?.lecturerNames,
-                      enrolled: apiSlot?.enrolled_count ?? fallbackSlot?.studentCount,
-                      capacity: apiSlot?.capacity ?? room.capacity,
-                      x: rect.left,
-                      y: rect.bottom + 200 > window.innerHeight ? rect.top - 175 : rect.bottom + 8,
-                    });
-                  }}
-                  onMouseLeave={() => setTooltip(null)}
-                />
-              </div>;
-            })}
-          </div>
-        </div>)}
-      </div>
-    </section>
-
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white border border-slate-100 px-4 py-2.5 text-[10px] text-slate-600">
-      <div className="flex flex-wrap items-center gap-4">
-        <span className="font-bold text-slate-800">Keterangan Slot:</span>
-        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-blue-500" />Biru: Terisi Kuliah (Occupied)</span>
-        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-rose-500" />Merah: Overload (Melebihi Kapasitas)</span>
-        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-slate-100 border border-slate-200" />Abu-abu: Kosong (Tersedia)</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="font-bold text-slate-800">Tingkat Utilisasi:</span>
-        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" />≥ 60%</span>
-        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-blue-400" />40–59%</span>
-        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-blue-200" />20–39%</span>
-        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-slate-200" />0%</span>
-      </div>
-    </div>
-
-    {tooltip && (
-      <div
-        className="fixed z-50 w-72 rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden pointer-events-none"
-        style={{ top: Math.max(8, tooltip.y), left: Math.min(tooltip.x, window.innerWidth - 300) }}
-      >
-        <div className="bg-[#082c78] text-white px-4 py-2.5">
-          <div className="flex items-center justify-between gap-2 text-[10px] text-blue-200 font-semibold">
-            <span className="font-mono bg-blue-900/60 px-1.5 py-0.5 rounded text-white">{tooltip.courseCode || '-'}</span>
-            {tooltip.classLabel && <span className="bg-white/15 px-1.5 py-0.5 rounded text-white">{tooltip.classLabel}</span>}
-          </div>
-          <div className="font-black text-xs text-white mt-1 leading-snug">{tooltip.courseName || 'Terjadwal'}</div>
-        </div>
-        <div className="bg-blue-50 px-4 py-2.5 grid grid-cols-2 gap-2.5 text-[11px]">
-          <div>
-            <div className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">Hari &amp; Waktu</div>
-            <div className="font-bold text-slate-900 mt-0.5">{selectedDay}</div>
-            <div className="text-slate-600 text-[10px]">{tooltip.time}</div>
-          </div>
-          <div>
-            <div className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">Ruang</div>
-            <div className="font-bold text-slate-900 mt-0.5 truncate">{tooltip.roomName}</div>
-            <div className="text-slate-600 text-[10px]">
-              {tooltip.enrolled != null ? `${tooltip.enrolled} / ${tooltip.capacity} Mahasiswa` : 'Terisi'}
-            </div>
-          </div>
-          <div className="col-span-2 pt-1 border-t border-blue-100">
-            <div className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">Dosen Pengampu</div>
-            {(tooltip.lecturers?.length ? tooltip.lecturers : [tooltip.lecturer || '—']).map((name, i) => (
-              <div key={i} className="font-bold text-slate-900 mt-0.5 leading-snug">{name}</div>
-            ))}
-          </div>
-        </div>
-      </div>
-    )}
   </div>;
 };
 

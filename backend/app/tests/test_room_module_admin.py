@@ -69,68 +69,93 @@ class TestRoomPayloadValidation:
     normalize = staticmethod(MySQLDataStore._normalize_room_payload)
 
     def test_create_valid_with_defaults(self):
-        out = self.normalize({"code": " H-3.1 ", "building": "Gedung H", "floor": 2, "capacity": 40}, partial=False)
-        assert out == {"kode_ruang": "H-3.1", "nama_ruang": "H-3.1", "gedung": "H", "lantai": 2, "kapasitas": 40}
+        out = self.normalize({"name": " 2.1 ", "building": "Gedung H", "floor": 2, "capacity": 40}, partial=False)
+        assert out == {"nama_ruang": "2.1", "gedung": "H", "lantai": 2, "kapasitas": 40}
 
-    def test_create_requires_code(self):
-        with pytest.raises(ValueError, match="Kode ruang wajib diisi"):
-            self.normalize({"name": "1.1", "floor": 1, "capacity": 40}, partial=False)
+    def test_create_requires_name(self):
+        with pytest.raises(ValueError, match="Nama ruang wajib diisi"):
+            self.normalize({"code": "H-1.1", "floor": 1, "capacity": 40}, partial=False)
+
+    def test_create_floor_optional(self):
+        out = self.normalize({"name": "1.1", "capacity": 40}, partial=False)
+        assert "lantai" not in out and out["kapasitas"] == 40
+
+    def test_input_code_is_ignored(self):
+        out = self.normalize({"code": "G-9.9", "name": "1.1", "capacity": 40}, partial=False)
+        assert "kode_ruang" not in out
 
     @pytest.mark.parametrize("cap", [-5, 101])
     def test_capacity_out_of_range(self, cap):
         with pytest.raises(ValueError, match="Kapasitas harus antara 1 dan 100"):
-            self.normalize({"code": "H-1.1", "floor": 1, "capacity": cap}, partial=False)
+            self.normalize({"name": "1.1", "floor": 1, "capacity": cap}, partial=False)
 
     @pytest.mark.parametrize("field, label", [("capacity", "Kapasitas"), ("floor", "Lantai")])
     @pytest.mark.parametrize("partial", [False, True])
     def test_zero_rejected(self, field, label, partial):
-        payload = {"code": "H-1.1", "floor": 1, "capacity": 40, field: 0}
+        payload = {"name": "1.1", "floor": 1, "capacity": 40, field: 0}
         with pytest.raises(ValueError, match=f"{label} tidak boleh 0"):
             self.normalize(payload, partial=partial)
 
     @pytest.mark.parametrize("floor", [-1, 3])
     def test_floor_out_of_range(self, floor):
         with pytest.raises(ValueError, match="Lantai harus antara 1 dan 2"):
-            self.normalize({"code": "H-1.1", "floor": floor, "capacity": 40}, partial=False)
+            self.normalize({"name": "1.1", "floor": floor, "capacity": 40}, partial=False)
 
     @pytest.mark.parametrize("value", ["banyak", "4o", "40.5", 40.5, True])
     def test_non_numeric_rejected(self, value):
         with pytest.raises(ValueError, match="Kapasitas harus berupa angka bulat"):
-            self.normalize({"code": "H-1.1", "floor": 1, "capacity": value}, partial=False)
+            self.normalize({"name": "1.1", "floor": 1, "capacity": value}, partial=False)
 
-    @pytest.mark.parametrize("missing", ["floor", "capacity"])
-    def test_create_requires_floor_and_capacity(self, missing):
-        payload = {"code": "H-1.1", "floor": 1, "capacity": 40}
-        del payload[missing]
-        label = "Lantai" if missing == "floor" else "Kapasitas"
-        with pytest.raises(ValueError, match=f"{label} wajib diisi"):
-            self.normalize(payload, partial=False)
+    def test_create_requires_capacity(self):
+        with pytest.raises(ValueError, match="Kapasitas wajib diisi"):
+            self.normalize({"name": "1.1", "floor": 1}, partial=False)
 
     def test_blank_string_is_required_error(self):
         with pytest.raises(ValueError, match="Kapasitas wajib diisi"):
             self.normalize({"capacity": "  "}, partial=True)
 
     def test_numeric_string_accepted(self):
-        out = self.normalize({"code": "H-1.1", "floor": "2", "capacity": "40"}, partial=False)
+        out = self.normalize({"name": "1.1", "floor": "2", "capacity": "40"}, partial=False)
         assert out["lantai"] == 2 and out["kapasitas"] == 40
 
-    def test_code_too_long(self):
-        with pytest.raises(ValueError, match="maksimal 30 karakter"):
-            self.normalize({"code": "X" * 31, "floor": 1, "capacity": 40}, partial=False)
 
     def test_boundaries_accepted(self):
-        out = self.normalize({"code": "G-1.3", "floor": 2, "capacity": 100}, partial=False)
+        out = self.normalize({"name": "2.3", "floor": 2, "capacity": 100}, partial=False)
         assert out["lantai"] == 2 and out["kapasitas"] == 100
-        assert self.normalize({"code": "H-1.1", "floor": 1, "capacity": 1}, partial=False)["kapasitas"] == 1
+        assert self.normalize({"name": "1.1", "floor": 1, "capacity": 1}, partial=False)["kapasitas"] == 1
 
     def test_partial_only_sends_given_fields(self):
         assert self.normalize({"capacity": 55}, partial=True) == {"kapasitas": 55}
 
-    def test_partial_rejects_blank_name_and_code(self):
+    def test_partial_rejects_blank_name(self):
         with pytest.raises(ValueError, match="Nama ruang tidak boleh kosong"):
             self.normalize({"name": "   "}, partial=True)
-        with pytest.raises(ValueError, match="Kode ruang wajib diisi"):
-            self.normalize({"code": ""}, partial=True)
+
+
+class TestRoomIdentity:
+    """Kode ruang dibentuk otomatis dari gedung + nama ruang (lantai.nomor)."""
+    ident = staticmethod(MySQLDataStore._room_identity)
+
+    @pytest.mark.parametrize("gedung, nama, kode, lantai", [
+        ("H", "1.7", "H-1.7", 1),
+        ("Gedung G", "G-1.7", "G-1.7", 1),
+        ("h", "Ruang H 2.10", "H-2.10", 2),
+    ])
+    def test_builds_code(self, gedung, nama, kode, lantai):
+        out = self.ident(gedung, nama, None)
+        assert out["kode_ruang"] == kode and out["lantai"] == lantai
+
+    @pytest.mark.parametrize("gedung, nama, lantai, pesan", [
+        ("H", "G-1.7", None, "tidak sesuai dengan Gedung H"),
+        ("H", "abc", None, "berformat lantai.nomor"),
+        ("H", "3.1", None, "lantai harus 1 atau 2"),
+        ("H", "2.7", 1, "bukan lantai 1"),
+        ("H", "1.0", None, "Nomor ruang pada 1.0 tidak boleh 0"),
+        ("G", "2.00", None, "Nomor ruang pada 2.00 tidak boleh 0"),
+    ])
+    def test_rejects_inconsistent(self, gedung, nama, lantai, pesan):
+        with pytest.raises(ValueError, match=pesan):
+            self.ident(gedung, nama, lantai)
 
 
 class TestAccessibleFlag:
@@ -170,9 +195,9 @@ class TestRoomPayloadApi:
     @pytest.mark.parametrize(
         "body, pesan",
         [
-            ({"code": "H-9.9", "floor": 1, "capacity": "abc"}, "Kapasitas harus berupa angka bulat."),
-            ({"code": "H-9.9", "floor": 0, "capacity": 40}, "Lantai tidak boleh 0."),
-            ({"code": "H-9.9", "floor": 1}, "Kapasitas wajib diisi."),
+            ({"name": "1.9", "building": "H", "floor": 1, "capacity": "abc"}, "Kapasitas harus berupa angka bulat."),
+            ({"name": "1.9", "building": "H", "floor": 0, "capacity": 40}, "Lantai tidak boleh 0."),
+            ({"name": "1.9", "building": "H", "floor": 1}, "Kapasitas wajib diisi."),
         ],
     )
     def test_add_room_invalid_numbers(self, body, pesan):

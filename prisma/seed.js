@@ -331,6 +331,7 @@ async function main() {
 
   // 7. Seeding Master Ruang Fisik (Gedung H & Gedung G)
   const roomsSeed = [
+    { kode_ruang: 'H-1.6', nama_ruang: '1.6', gedung: 'H', lantai: 1, kapasitas: 45 },
     { kode_ruang: 'H-1.7', nama_ruang: '1.7', gedung: 'H', lantai: 1, kapasitas: 45 },
     { kode_ruang: 'H-1.8', nama_ruang: '1.8', gedung: 'H', lantai: 1, kapasitas: 45 },
     { kode_ruang: 'H-1.9', nama_ruang: '1.9', gedung: 'H', lantai: 1, kapasitas: 45 },
@@ -341,25 +342,18 @@ async function main() {
     { kode_ruang: 'H-2.10', nama_ruang: '2.10', gedung: 'H', lantai: 2, kapasitas: 45 },
     { kode_ruang: 'G-1.1', nama_ruang: '1.1', gedung: 'G', lantai: 1, kapasitas: 60 },
     { kode_ruang: 'G-1.2', nama_ruang: '1.2', gedung: 'G', lantai: 1, kapasitas: 70 },
-    { kode_ruang: 'G-1.3', nama_ruang: '1.3', gedung: 'G', lantai: 1, kapasitas: 100 },
-    { kode_ruang: 'G-2.1', nama_ruang: '2.1', gedung: 'G', lantai: 2, kapasitas: 55 },
-    { kode_ruang: 'G-2.2', nama_ruang: '2.2', gedung: 'G', lantai: 2, kapasitas: 55 },
-    { kode_ruang: 'G-2.3', nama_ruang: '2.3', gedung: 'G', lantai: 2, kapasitas: 60 },
-    { kode_ruang: 'G-2.4', nama_ruang: '2.4', gedung: 'G', lantai: 2, kapasitas: 60 },
   ];
 
   for (const r of roomsSeed) {
     await prisma.ruang.upsert({
       where: { kode_ruang: r.kode_ruang },
       update: {
-        id_prodi_pengelola: null,
         nama_ruang: r.nama_ruang,
         gedung: r.gedung,
         lantai: r.lantai,
         kapasitas: r.kapasitas,
       },
       create: {
-        id_prodi_pengelola: null,
         kode_ruang: r.kode_ruang,
         nama_ruang: r.nama_ruang,
         gedung: r.gedung,

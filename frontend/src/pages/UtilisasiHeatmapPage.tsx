@@ -42,6 +42,8 @@ interface SlotData {
 
 interface RoomRow {
   id: string;
+  /** Kode ruang di database (kolom kode_ruang, mis. "G-1.1") — dipakai untuk pencarian */
+  code: string;
   name: string;
   fullName: string;
   /** Nilai asli kolom nama_ruang di database (mis. "1.2") */
@@ -86,7 +88,6 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     const today = dayNameOf(todayIso());
     return (HARI_KERJA as string[]).includes(today) ? today : 'Senin';
   });
-  const [filterBuilding, setFilterBuilding] = useState<string>('Semua');
   const [filterType, setFilterType] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedRoomDetail, setSelectedRoomDetail] = useState<RoomRow | null>(null);
@@ -175,10 +176,17 @@ export const UtilisasiHeatmapPage: React.FC = () => {
         r.room_type === 'Lab Software' ? 'Lab Software' :
         r.room_type === 'Lab Hardware' ? 'Lab Hardware' : 'Teori';
 
+      // Nama tampilan disamakan dengan halaman Inventaris: "Ruang {gedung} {nama_ruang}" (dari database)
+      const gedungCode = (r.building || '').replace(/^Gedung\s+/i, '').trim();
+      const displayName = r.room_name
+        ? `Ruang ${gedungCode ? `${gedungCode} ` : ''}${r.room_name}`
+        : r.room_code;
+
       return {
         id: r.room_id || r.room_code,
-        name: r.room_code,
-        fullName: r.room_code,
+        code: r.room_code,
+        name: displayName,
+        fullName: displayName,
         rawName: r.room_name,
         type: roomType,
         building: r.building,
@@ -253,7 +261,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     if (isDownloadingReport) return;
     setIsDownloadingReport(true);
     try {
-      const filename = await apiService.exportUtilizationPdf({ day: selectedDay, building: filterBuilding, tanggal: selectedDate });
+      const filename = await apiService.exportUtilizationPdf({ day: selectedDay, tanggal: selectedDate });
       showToast(`Laporan utilisasi ${selectedDay} ${formatDdMmYyyy(selectedDate)} berhasil diunduh (${filename}).`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Gagal mengunduh laporan utilisasi.', 'error');
@@ -262,21 +270,12 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     }
   };
 
-  const buildingOptions = React.useMemo(() => {
-    const set = new Set<string>();
-    rooms.forEach((r) => {
-      if (r.building) set.add(r.building);
-    });
-    return ['Semua', ...Array.from(set).sort()];
-  }, [rooms]);
-
-  // Filtering UC-16 AF-1 (Gedung, Hari, Jam, Tipe, Pencarian)
+  // Filtering UC-16 AF-1 (Hari, Tipe, Pencarian)
   const filteredRooms = rooms.filter((r) => {
-    if (filterBuilding !== 'Semua' && r.building !== filterBuilding) return false;
     if (filterType === 'Teori' && r.type !== 'Teori') return false;
     if (filterType === 'Lab' && r.type === 'Teori') return false;
     // Pencarian hanya di kode ruang, nama ruang, dan gedung (sama dengan halaman Inventaris)
-    if (!matchesRoomSearch(searchQuery, { code: r.name, rawName: r.rawName, building: r.building })) {
+    if (!matchesRoomSearch(searchQuery, { code: r.code, rawName: r.rawName, building: r.building })) {
       return false;
     }
     return true;
@@ -347,30 +346,43 @@ export const UtilisasiHeatmapPage: React.FC = () => {
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-8">
       {/* ── 4 Metric Summary Cards ──────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Total Ruang</span>
-            <Layers className="w-4 h-4 text-blue-600" />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Ruang</span>
+            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <Layers className="w-3.5 h-3.5" />
+            </div>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-1">{totalRooms}</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-slate-900">{totalRooms}</span>
+            <span className="text-xs text-slate-500">Ruangan</span>
+          </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Slot Kosong Siap Pakai</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Slot Kosong Siap Pakai</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </div>
           </div>
-          <div className="text-2xl font-black text-emerald-700 mt-1">{freeSlotsCount} Slot</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-emerald-700">{freeSlotsCount}</span>
+            <span className="text-xs text-slate-500">Slot</span>
+          </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Ruang Overload / Penuh</span>
-            <AlertTriangle className="w-4 h-4 text-rose-600" />
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ruang Overload / Penuh</span>
+            <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+              <AlertTriangle className="w-3.5 h-3.5" />
+            </div>
           </div>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-rose-700">{overloadCount} Ruang</span>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-black text-rose-700">{overloadCount}</span>
+            <span className="text-xs text-slate-500">Ruangan</span>
             <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${
               overloadCount > 0
                 ? 'text-rose-700 bg-rose-50 border-rose-200'
@@ -382,21 +394,18 @@ export const UtilisasiHeatmapPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Bar: hari (memanjang) + filter gedung, pencarian, unduh laporan ── */}
+      {/* ── Bar: hari (memanjang) + pencarian, unduh laporan ── */}
       <RoomScheduleToolbar
         days={days}
         selectedDay={selectedDay}
         onSelectDay={setSelectedDay}
         dayDates={Object.fromEntries(days.map((d) => [d, weekDates[d as HariKerja].displayDate]))}
-        buildingOptions={buildingOptions}
-        building={filterBuilding}
-        onBuildingChange={setFilterBuilding}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         download={{
           label: 'Unduh PDF',
           busy: isDownloadingReport,
-          title: `Unduh laporan utilisasi ${selectedDay} ${formatDdMmYyyy(selectedDate)}${filterBuilding !== 'Semua' ? ` (${filterBuilding})` : ''}`,
+          title: `Unduh laporan utilisasi ${selectedDay} ${formatDdMmYyyy(selectedDate)}`,
           onClick: () => void handleDownloadReport(),
         }}
       />
@@ -426,9 +435,6 @@ export const UtilisasiHeatmapPage: React.FC = () => {
               <Grid3X3 className="w-4 h-4" />
               <span>Utilisasi Ruang FTI</span>
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Arahkan kursor pada indikator biru/merah untuk melihat detail jadwal, atau klik nama ruang untuk melihat rincian pemakaian ruang. Menampilkan {filteredRooms.length} dari {totalRooms} ruang.
-            </p>
           </div>
           <div className="flex items-center gap-2">
             {lastUpdatedAt && !isLoadingApi && (
@@ -475,14 +481,13 @@ export const UtilisasiHeatmapPage: React.FC = () => {
             <Search className="w-6 h-6 text-slate-300 mx-auto" />
             <div className="text-xs font-bold text-slate-700">Tidak ada data utilisasi untuk filter yang dipilih</div>
             <p className="text-[11px] text-slate-500">
-              Ubah filter gedung, hari, atau kata kunci pencarian untuk menampilkan data.
+              Ubah hari atau kata kunci pencarian untuk menampilkan data.
             </p>
             <button
               type="button"
               onClick={() => {
                 setSearchQuery('');
                 setFilterType('Semua');
-                setFilterBuilding('Semua');
               }}
               className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold transition-colors"
             >
@@ -914,9 +919,6 @@ export const UtilisasiHeatmapPage: React.FC = () => {
                   ))}
                 </ul>
               )}
-              <p className="text-[11px] text-slate-500">
-                Daftar ini rekomendasi. Pemindahan ruang dilakukan melalui halaman Buat Jadwal Otomatis / Validasi Konflik.
-              </p>
             </div>
 
             <div className="flex justify-end pt-2 border-t border-slate-100">
