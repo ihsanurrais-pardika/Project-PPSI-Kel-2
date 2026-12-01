@@ -1301,7 +1301,7 @@ class MySQLDataStore:
                 cursor.execute(
                     """
                     SELECT r.id_ruang, r.id_prodi_pengelola, r.kode_ruang, r.nama_ruang,
-                           r.gedung, r.lantai, r.kapasitas, ps.kode_prodi
+                           r.gedung, r.lantai, r.kapasitas, r.ramah_disabilitas, ps.kode_prodi
                     FROM ruang r
                     LEFT JOIN program_studi ps ON r.id_prodi_pengelola = ps.id_prodi
                     ORDER BY r.gedung ASC, r.lantai ASC, r.kode_ruang ASC;
@@ -1324,10 +1324,108 @@ class MySQLDataStore:
                 "capacity": int(r["kapasitas"]),
                 "room_type": "Umum",
                 "department": r["kode_prodi"] or "FTI",
-                "features": [f"Gedung {r['gedung']}", f"Lantai {r['lantai']}", f"Kapasitas {r['kapasitas']} Kursi"],
+                "is_accessible": bool(r["ramah_disabilitas"]),
+                "features": [f"Gedung {r['gedung']}", f"Lantai {r['lantai']}", f"Kapasitas {r['kapasitas']} Kursi"]
+                + (["Ramah Disabilitas"] if r["ramah_disabilitas"] else []),
             }
             for r in rows
         ]
+
+    def get_utilization_fingerprint(self) -> str:
+        """Penanda perubahan data utilisasi: berubah hanya jika isi tabel terkait berubah."""
+        tables = ("ruang", "jadwal_versi", "jadwal_kuliah", "kelas", "mata_kuliah", "pengampu_kelas", "pertemuan_kuliah")
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(f"CHECKSUM TABLE {', '.join(tables)};")
+                rows = cursor.fetchall()
+        finally:
+            conn.close()
+        return "-".join(str(r.get("Checksum")) for r in rows)
+
+    @staticmethod
+    def _normalize_room_payload(payload: Dict[str, Any], partial: bool) -> Dict[str, Any]:
+        """
+        Validasi & normalisasi data ruang (batas mengikuti kolom tabel `ruang`).
+        partial=False (tambah): kode wajib; partial=True (edit): hanya field yang dikirim.
+        Melempar ValueError berpesan bahasa Indonesia bila tidak valid.
+        """
+        def pick(*keys: str) -> Any:
+            for k in keys:
+                if payload.get(k) is not None:
+                    return payload[k]
+            return None
+
+        out: Dict[str, Any] = {}
+
+        kode = pick("kode_ruang", "code")
+        if kode is not None or not partial:
+            kode = str(kode or "").strip()
+            if not kode:
+                raise ValueError("Kode ruang wajib diisi.")
+            if len(kode) > 30:
+                raise ValueError("Kode ruang maksimal 30 karakter.")
+            out["kode_ruang"] = kode
+
+        nama = pick("nama_ruang", "name")
+        if nama is not None:
+            nama = str(nama).strip()
+            if not nama:
+                raise ValueError("Nama ruang tidak boleh kosong.")
+            if len(nama) > 150:
+                raise ValueError("Nama ruang maksimal 150 karakter.")
+            out["nama_ruang"] = nama
+        elif not partial:
+            out["nama_ruang"] = out["kode_ruang"]
+
+        gedung = pick("gedung", "building")
+        if gedung is not None or not partial:
+            gedung = str(gedung if gedung is not None else "H").strip()
+            if gedung.lower().startswith("gedung "):
+                gedung = gedung[7:].strip()
+            if not gedung:
+                raise ValueError("Gedung tidak boleh kosong.")
+            if len(gedung) > 100:
+                raise ValueError("Nama gedung maksimal 100 karakter.")
+            out["gedung"] = gedung
+
+        # Lantai & kapasitas: wajib diisi (saat tambah), angka bulat, tidak boleh 0, dalam batas
+        for key, keys, label, lo, hi in (
+            ("lantai", ("lantai", "floor"), "Lantai", 1, 2),
+            ("kapasitas", ("kapasitas", "capacity"), "Kapasitas", 1, 100),
+        ):
+            raw = pick(*keys)
+            if raw is None and partial:
+                continue
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                raise ValueError(f"{label} wajib diisi.")
+            if isinstance(raw, bool):
+                raise ValueError(f"{label} harus berupa angka bulat.")
+            if isinstance(raw, float):
+                if not raw.is_integer():
+                    raise ValueError(f"{label} harus berupa angka bulat.")
+                val = int(raw)
+            elif isinstance(raw, int):
+                val = raw
+            else:
+                text = str(raw).strip()
+                if not text.lstrip("-").isdigit():
+                    raise ValueError(f"{label} harus berupa angka bulat.")
+                val = int(text)
+            if val == 0:
+                raise ValueError(f"{label} tidak boleh 0.")
+            if not lo <= val <= hi:
+                raise ValueError(f"{label} harus antara {lo} dan {hi}.")
+            out[key] = val
+        return out
+
+    @staticmethod
+    def _read_accessible_flag(payload: Dict[str, Any]) -> Optional[bool]:
+        """Ambil status ramah disabilitas dari payload (`is_accessible` atau `ramah_disabilitas`)."""
+        for key in ("ramah_disabilitas", "is_accessible"):
+            if payload.get(key) is not None:
+                return bool(payload[key])
+        return None
 
     def get_rooms(self) -> List[Room]:
         return [
@@ -1348,14 +1446,13 @@ class MySQLDataStore:
         ]
 
     def add_room(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        kode = (payload.get("kode_ruang") or payload.get("code") or "").strip()
-        nama = (payload.get("nama_ruang") or payload.get("name") or kode).strip()
-        gedung = (payload.get("gedung") or payload.get("building") or "H").strip()
-        if gedung.lower().startswith("gedung "):
-            gedung = gedung[7:].strip()
-        lantai = int(payload.get("lantai") or payload.get("floor") or 1)
-        kapasitas = int(payload.get("kapasitas") or payload.get("capacity") or 45)
+        data = self._normalize_room_payload(payload, partial=False)
+        kode, nama, gedung = data["kode_ruang"], data["nama_ruang"], data["gedung"]
+        lantai, kapasitas = data["lantai"], data["kapasitas"]
         kode_prodi = (payload.get("kode_prodi") or "").strip().upper()
+        ramah = self._read_accessible_flag(payload)
+        if ramah is None:
+            ramah = lantai == 1
 
         conn = get_db_connection()
         try:
@@ -1368,10 +1465,10 @@ class MySQLDataStore:
                     id_prodi = self._get_prodi_map(cursor).get(kode_prodi)
                 cursor.execute(
                     """
-                    INSERT INTO ruang (id_prodi_pengelola, kode_ruang, nama_ruang, gedung, lantai, kapasitas)
-                    VALUES (%s, %s, %s, %s, %s, %s);
+                    INSERT INTO ruang (id_prodi_pengelola, kode_ruang, nama_ruang, gedung, lantai, kapasitas, ramah_disabilitas)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s);
                     """,
-                    (id_prodi, kode, nama, gedung, lantai, kapasitas),
+                    (id_prodi, kode, nama, gedung, lantai, kapasitas, ramah),
                 )
                 new_id = int(cursor.lastrowid)
             conn.commit()
@@ -1384,6 +1481,7 @@ class MySQLDataStore:
         raise RuntimeError("Ruang baru gagal dimuat ulang.")
 
     def update_room(self, room_id: str, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        data = self._normalize_room_payload(payload, partial=True)
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
@@ -1396,26 +1494,25 @@ class MySQLDataStore:
                     return None
                 db_id = int(existing["id_ruang"])
 
+                # Kode ruang unik: tolak bila sudah dipakai ruang lain
+                if "kode_ruang" in data and data["kode_ruang"] != existing["kode_ruang"]:
+                    cursor.execute(
+                        "SELECT id_ruang FROM ruang WHERE kode_ruang = %s AND id_ruang <> %s LIMIT 1;",
+                        (data["kode_ruang"], db_id),
+                    )
+                    if cursor.fetchone():
+                        raise ValueError(f"Kode ruang {data['kode_ruang']} sudah terdaftar.")
+
                 sets: List[str] = []
                 vals: List[Any] = []
-                if payload.get("kode_ruang") or payload.get("code"):
-                    sets.append("kode_ruang = %s")
-                    vals.append((payload.get("kode_ruang") or payload.get("code")).strip())
-                if payload.get("nama_ruang") or payload.get("name"):
-                    sets.append("nama_ruang = %s")
-                    vals.append((payload.get("nama_ruang") or payload.get("name")).strip())
-                if payload.get("gedung") or payload.get("building"):
-                    g = (payload.get("gedung") or payload.get("building")).strip()
-                    if g.lower().startswith("gedung "):
-                        g = g[7:].strip()
-                    sets.append("gedung = %s")
-                    vals.append(g)
-                if payload.get("lantai") is not None or payload.get("floor") is not None:
-                    sets.append("lantai = %s")
-                    vals.append(int(payload.get("lantai") if payload.get("lantai") is not None else payload.get("floor")))
-                if payload.get("kapasitas") is not None or payload.get("capacity") is not None:
-                    sets.append("kapasitas = %s")
-                    vals.append(int(payload.get("kapasitas") if payload.get("kapasitas") is not None else payload.get("capacity")))
+                for col in ("kode_ruang", "nama_ruang", "gedung", "lantai", "kapasitas"):
+                    if col in data:
+                        sets.append(f"{col} = %s")
+                        vals.append(data[col])
+                ramah = self._read_accessible_flag(payload)
+                if ramah is not None:
+                    sets.append("ramah_disabilitas = %s")
+                    vals.append(ramah)
 
                 if sets:
                     vals.append(db_id)
@@ -3859,6 +3956,9 @@ class MySQLDataStore:
                             "lecturer_names": list(slot_cls.get("lecturer_names") or []),
                             "enrolled_count": enrolled,
                             "capacity": cap,
+                            # Jam kuliah sebenarnya (bukan jam slot)
+                            "class_start_time": slot_cls.get("start_time"),
+                            "class_end_time": slot_cls.get("end_time"),
                         })
                     else:
                         room_slots.append({
@@ -3993,10 +4093,13 @@ class MySQLDataStore:
         day: Optional[str] = None,
         building: Optional[str] = None,
         department: Optional[str] = None,
+        tanggal: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Menghitung statistik dan utilisasi ruangan fisik dari jadwal terkini di MySQL (jadwal_kuliah & ruang).
         Mendukung filter berdasarkan versi jadwal, hari, gedung, dan departemen pengelola.
+        Bila `tanggal` (YYYY-MM-DD) diisi, dipakai jadwal nyata tanggal itu
+        (jadwal rutin dalam rentang semester + pertemuan pengganti, tanpa pertemuan yang dipindahkan).
         """
         conn = get_db_connection()
         try:
@@ -4127,6 +4230,34 @@ class MySQLDataStore:
                         })
         finally:
             conn.close()
+
+        if tanggal:
+            # Jadwal nyata per tanggal (impor lokal untuk menghindari impor melingkar)
+            from app import pertemuan_service
+
+            occ = pertemuan_service.get_okupansi_tanggal(tanggal)
+            room_cap = {int(r["id_ruang"]): int(r["kapasitas"] or 45) for r in raw_rooms}
+            scheduled_classes = [
+                {
+                    "id_jadwal": int(it["id_jadwal"]),
+                    "class_id": f"j-{it['id_jadwal']}-p{it['pertemuan_ke']}",
+                    "room_id": str(it["id_ruang"]),
+                    "room_code": it["kode_ruang"],
+                    "day": occ["hari"],
+                    "start_time": it["jam_mulai"],
+                    "end_time": it["jam_selesai"],
+                    "course_code": it["course_code"],
+                    "course_name": it["course_name"],
+                    "class_label": it["class_label"],
+                    "department": it["department"] or "FTI",
+                    "lecturer_name": ", ".join(it["lecturers"]) if it["lecturers"] else "Dosen Pengampu",
+                    "lecturer_names": list(it["lecturers"]),
+                    "enrolled": int(it["enrolled"] or 40),
+                    "capacity": room_cap.get(int(it["id_ruang"]), 45),
+                }
+                for it in occ["items"]
+            ]
+            day = occ["hari"]
 
         return self._compute_utilization(
             rooms=filtered_raw_rooms,

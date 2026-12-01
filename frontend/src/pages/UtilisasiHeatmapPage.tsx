@@ -1,43 +1,34 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
-import { apiService, RoomUtilizationResponse } from '../services/api';
+import { apiService, RoomUtilizationResponse, type AvailableRoomByDay } from '../services/api';
+import { matchesRoomSearch } from '../utils/roomSearch';
+import { RoomScheduleToolbar } from '../components/RoomScheduleToolbar';
+import { buildWeekDateMapping, dayNameOf, formatDdMmYyyy, HARI_KERJA, todayIso, type HariKerja } from '../utils/weekDates';
 import {
   Grid3X3,
-  Info,
-  Download,
   CheckCircle2,
-  Clock,
   Layers,
   BarChart3,
   Search,
-  SlidersHorizontal,
   RefreshCw,
   Building2,
-  Monitor,
   AlertTriangle,
-  User,
-  GraduationCap,
-  Calendar,
-  Compass,
   BookOpen,
-  Users,
-  Plus,
   X,
-  Check,
-  ArrowRight,
-  FileText,
-  Sparkles,
-  ShieldAlert,
-  ChevronRight,
-  Printer,
 } from 'lucide-react';
-import { UserRole } from '../types';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 type SlotType = 'occupied' | 'free' | 'break' | 'overload' | 'maintenance';
 
 interface SlotData {
   type: SlotType;
+  /** ID kelas & jam slot dari API (untuk menghitung rentang jam kuliah sebenarnya) */
+  classId?: string;
+  startTime?: string;
+  endTime?: string;
+  /** Jam mulai & selesai kuliah sebenarnya (dari jadwal di database) */
+  classStart?: string;
+  classEnd?: string;
   code?: string;
   name?: string;
   classLabel?: string;
@@ -53,6 +44,8 @@ interface RoomRow {
   id: string;
   name: string;
   fullName: string;
+  /** Nilai asli kolom nama_ruang di database (mis. "1.2") */
+  rawName?: string;
   type: 'Teori' | 'Lab Software' | 'Lab Hardware';
   building: string;
   floor: number;
@@ -64,22 +57,10 @@ interface RoomRow {
   slots: SlotData[]; // indices 0-7: 07:30, 08:30, 09:30, 10:30, 11:30, [12:30 BREAK], 13:30, 14:30
 }
 
-interface ReplacementRequest {
-  id: string;
-  courseCode: string;
-  courseName: string;
-  classLabel: string;
-  lecturerName: string;
-  targetRoom: string;
-  targetDay: string;
-  targetSession: string;
-  targetDate: string;
-  studentsCount: number;
-  reason: string;
-  status: 'Disetujui Otomatis' | 'Menunggu Verifikasi' | 'Selesai';
-  submittedAt: string;
-  role: 'dosen' | 'mahasiswa';
-}
+
+// Jam kuliah "mulai – selesai"; bila tidak tersedia, pakai jam kolom sebagai cadangan
+const classTimeLabel = (slot: SlotData, fallback: string) =>
+  slot.classStart && slot.classEnd ? `${slot.classStart} – ${slot.classEnd}` : fallback;
 
 // ─── Time columns (aligned with backend SLOT_TIMES) ──────────────────────────
 const TIME_COLS = [
@@ -92,240 +73,22 @@ const TIME_COLS = [
   { time: '16:00', label: '16:00' },
 ];
 
-// ─── Initial mock rooms matching uploaded screenshot ─────────────────────────
-const buildInitialRooms = (): RoomRow[] => [
-  {
-    id: 'g101',
-    name: 'G-101',
-    fullName: 'G-101',
-    type: 'Teori',
-    building: 'Gedung Utama FTI',
-    floor: 1,
-    capacity: 60,
-    unit: 'Mahasiswa',
-    utilPct: 91,
-    accentColor: 'bg-blue-600',
-    slots: [
-      { type: 'occupied', code: 'IF-2101', name: 'Algoritma', classLabel: 'Kelas A', lecturer: 'Dr. Eng. Rahmad, M.T.', dept: 'IF', capacity: 60, enrolled: 56, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'IF-2101', name: 'Algoritma', classLabel: 'Kelas B', lecturer: 'Dr. Eng. Rahmad, M.T.', dept: 'IF', capacity: 60, enrolled: 54, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'SI-1204', name: 'Basis Data', classLabel: 'Kelas A', lecturer: 'Dr. Surya Afnarius', dept: 'SI', capacity: 60, enrolled: 58, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'SI-1204', name: 'Basis Data', classLabel: 'Kelas B', lecturer: 'Dr. Surya Afnarius', dept: 'SI', capacity: 60, enrolled: 55, unit: 'Mahasiswa' },
-      { type: 'free' },
-      { type: 'break' },
-      { type: 'occupied', code: 'TK-3201', name: 'Mikroprosesor', classLabel: 'Kelas A', lecturer: 'Ir. Hendra, M.T.', dept: 'TK', capacity: 60, enrolled: 48, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'TK-3201', name: 'Mikroprosesor', classLabel: 'Kelas B', lecturer: 'Ir. Hendra, M.T.', dept: 'TK', capacity: 60, enrolled: 46, unit: 'Mahasiswa' },
-    ],
-  },
-  {
-    id: 'g102',
-    name: 'G-102',
-    fullName: 'G-102',
-    type: 'Teori',
-    building: 'Gedung Utama FTI',
-    floor: 1,
-    capacity: 50,
-    unit: 'Mahasiswa',
-    utilPct: 82,
-    accentColor: 'bg-blue-500',
-    slots: [
-      { type: 'free' },
-      { type: 'occupied', code: 'SI-2102', name: 'Rekayasa Web', classLabel: 'Kelas A', lecturer: 'Fikri, M.Kom', dept: 'SI', capacity: 50, enrolled: 45, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'SI-2102', name: 'Rekayasa Web', classLabel: 'Kelas B', lecturer: 'Fikri, M.Kom', dept: 'SI', capacity: 50, enrolled: 43, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'SI-2102', name: 'Rekayasa Web', classLabel: 'Kelas C', lecturer: 'Fikri, M.Kom', dept: 'SI', capacity: 50, enrolled: 44, unit: 'Mahasiswa' },
-      { type: 'free' },
-      { type: 'break' },
-      { type: 'occupied', code: 'IF-3301', name: 'Kriptografi', classLabel: 'Kelas A', lecturer: 'Prof. Asril, M.Sc', dept: 'IF', capacity: 50, enrolled: 48, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'IF-3301', name: 'Kriptografi', classLabel: 'Kelas B', lecturer: 'Prof. Asril, M.Sc', dept: 'IF', capacity: 50, enrolled: 46, unit: 'Mahasiswa' },
-    ],
-  },
-  {
-    id: 'g201',
-    name: 'G-201',
-    fullName: 'G-201',
-    type: 'Teori',
-    building: 'Gedung Utama FTI',
-    floor: 2,
-    capacity: 60,
-    unit: 'Mahasiswa',
-    utilPct: 75,
-    accentColor: 'bg-indigo-500',
-    slots: [
-      { type: 'free' },
-      { type: 'free' },
-      { type: 'occupied', code: 'IF-1102', name: 'Matematika Diskrit', classLabel: 'Kelas A', lecturer: 'Dr. Defri, M.Si', dept: 'IF', capacity: 60, enrolled: 55, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'IF-1102', name: 'Matematika Diskrit', classLabel: 'Kelas B', lecturer: 'Dr. Defri, M.Si', dept: 'IF', capacity: 60, enrolled: 53, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'IF-1102', name: 'Matematika Diskrit', classLabel: 'Kelas C', lecturer: 'Dr. Defri, M.Si', dept: 'IF', capacity: 60, enrolled: 50, unit: 'Mahasiswa' },
-      { type: 'break' },
-      { type: 'free' },
-      { type: 'occupied', code: 'TK-1205', name: 'Elektronika', classLabel: 'Kelas A', lecturer: 'Dwi, M.T.', dept: 'TK', capacity: 60, enrolled: 42, unit: 'Mahasiswa' },
-    ],
-  },
-  {
-    id: 'g203',
-    name: 'G-203',
-    fullName: 'G-203',
-    type: 'Teori',
-    building: 'Gedung Utama FTI',
-    floor: 2,
-    capacity: 50,
-    unit: 'Mahasiswa',
-    utilPct: 100,
-    accentColor: 'bg-rose-600',
-    isOverload: true,
-    slots: [
-      { type: 'overload', code: 'SI-3105', name: 'Analisis Proses', classLabel: 'Kelas A', lecturer: 'Husnil Kamil, M.T.', dept: 'SI', capacity: 50, enrolled: 51, unit: 'Mahasiswa' },
-      { type: 'overload', code: 'SI-3105', name: 'Analisis Proses', classLabel: 'Kelas B', lecturer: 'Husnil Kamil, M.T.', dept: 'SI', capacity: 50, enrolled: 50, unit: 'Mahasiswa' },
-      { type: 'overload', code: 'SI-3105', name: 'Analisis Proses', classLabel: 'Kelas C', lecturer: 'Husnil Kamil, M.T.', dept: 'SI', capacity: 50, enrolled: 50, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'IF-2207', name: 'Struktur Data', classLabel: 'Kelas A', lecturer: 'Dwi, M.T.', dept: 'IF', capacity: 50, enrolled: 48, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'IF-2207', name: 'Struktur Data', classLabel: 'Kelas B', lecturer: 'Dwi, M.T.', dept: 'IF', capacity: 50, enrolled: 47, unit: 'Mahasiswa' },
-      { type: 'break' },
-      { type: 'occupied', code: 'TK-2104', name: 'Jaringan Komp', classLabel: 'Kelas A', lecturer: 'Eko, Ph.D', dept: 'TK', capacity: 50, enrolled: 44, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'TK-2104', name: 'Jaringan Komp', classLabel: 'Kelas B', lecturer: 'Eko, Ph.D', dept: 'TK', capacity: 50, enrolled: 42, unit: 'Mahasiswa' },
-    ],
-  },
-  {
-    id: 'g204',
-    name: 'G-204',
-    fullName: 'G-204',
-    type: 'Teori',
-    building: 'Gedung Utama FTI',
-    floor: 2,
-    capacity: 55,
-    unit: 'Mahasiswa',
-    utilPct: 54,
-    accentColor: 'bg-teal-500',
-    slots: [
-      { type: 'free' },
-      { type: 'free' },
-      { type: 'free' },
-      { type: 'free' },
-      { type: 'occupied', code: 'SI-3208', name: 'Audit SI', classLabel: 'Kelas A', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', capacity: 55, enrolled: 48, unit: 'Mahasiswa' },
-      { type: 'break' },
-      { type: 'occupied', code: 'SI-3208', name: 'Audit SI', classLabel: 'Kelas B', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', capacity: 55, enrolled: 46, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'SI-3208', name: 'Audit SI', classLabel: 'Kelas C', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', capacity: 55, enrolled: 44, unit: 'Mahasiswa' },
-    ],
-  },
-  {
-    id: 'g205',
-    name: 'G-205',
-    fullName: 'G-205',
-    type: 'Teori',
-    building: 'Gedung Utama FTI',
-    floor: 2,
-    capacity: 45,
-    unit: 'Mahasiswa',
-    utilPct: 64,
-    accentColor: 'bg-cyan-500',
-    slots: [
-      { type: 'occupied', code: 'TI-1002', name: 'Pengantar TI', classLabel: 'Kelas A', lecturer: 'Tim Pengampu TI', dept: 'SI', capacity: 45, enrolled: 42, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'TI-1002', name: 'Pengantar TI', classLabel: 'Kelas B', lecturer: 'Tim Pengampu TI', dept: 'SI', capacity: 45, enrolled: 40, unit: 'Mahasiswa' },
-      { type: 'free' },
-      { type: 'free' },
-      { type: 'free' },
-      { type: 'break' },
-      { type: 'occupied', code: 'IF-3204', name: 'Teori Bahasa', classLabel: 'Kelas A', lecturer: 'Hasdi, M.Kom', dept: 'IF', capacity: 45, enrolled: 38, unit: 'Mahasiswa' },
-      { type: 'occupied', code: 'IF-3204', name: 'Teori Bahasa', classLabel: 'Kelas B', lecturer: 'Hasdi, M.Kom', dept: 'IF', capacity: 45, enrolled: 36, unit: 'Mahasiswa' },
-    ],
-  },
-  {
-    id: 'lab-soft',
-    name: 'Lab Software 1',
-    fullName: 'Lab Software 1',
-    type: 'Lab Software',
-    building: 'Gedung Lab',
-    floor: 2,
-    capacity: 40,
-    unit: 'PC',
-    utilPct: 100,
-    accentColor: 'bg-purple-600',
-    slots: [
-      { type: 'occupied', code: 'PRAK-IF101', name: 'Praktikum Daspro', classLabel: 'Shift 1', lecturer: 'Asisten Lab IF', dept: 'IF', capacity: 40, enrolled: 38, unit: 'PC' },
-      { type: 'occupied', code: 'PRAK-IF101', name: 'Praktikum Daspro', classLabel: 'Shift 2', lecturer: 'Asisten Lab IF', dept: 'IF', capacity: 40, enrolled: 40, unit: 'PC' },
-      { type: 'occupied', code: 'PRAK-IF101', name: 'Praktikum Daspro', classLabel: 'Shift 3', lecturer: 'Asisten Lab IF', dept: 'IF', capacity: 40, enrolled: 39, unit: 'PC' },
-      { type: 'occupied', code: 'PRAK-SI201', name: 'Praktikum PBO', classLabel: 'Shift 1', lecturer: 'Asisten Lab SI', dept: 'SI', capacity: 40, enrolled: 35, unit: 'PC' },
-      { type: 'occupied', code: 'PRAK-SI201', name: 'Praktikum PBO', classLabel: 'Shift 2', lecturer: 'Asisten Lab SI', dept: 'SI', capacity: 40, enrolled: 37, unit: 'PC' },
-      { type: 'break' },
-      { type: 'occupied', code: 'PRAK-IF302', name: 'Praktikum Basis Data', classLabel: 'Shift A', lecturer: 'Lab Terpadu FTI', dept: 'IF', capacity: 40, enrolled: 39, unit: 'PC' },
-      { type: 'occupied', code: 'PRAK-IF302', name: 'Praktikum Basis Data', classLabel: 'Shift B', lecturer: 'Lab Terpadu FTI', dept: 'IF', capacity: 40, enrolled: 38, unit: 'PC' },
-    ],
-  },
-  {
-    id: 'lab-hard',
-    name: 'Lab Hardware',
-    fullName: 'Lab Hardware',
-    type: 'Lab Hardware',
-    building: 'Gedung Lab',
-    floor: 3,
-    capacity: 35,
-    unit: 'Meja',
-    utilPct: 56,
-    accentColor: 'bg-emerald-600',
-    slots: [
-      { type: 'free' },
-      { type: 'free' },
-      { type: 'occupied', code: 'TK-2201', name: 'Sistem Embedded', classLabel: 'Shift A', lecturer: 'Dr. Eng. Firdaus', dept: 'TK', capacity: 35, enrolled: 30, unit: 'Meja' },
-      { type: 'occupied', code: 'TK-2201', name: 'Sistem Embedded', classLabel: 'Shift B', lecturer: 'Dr. Eng. Firdaus', dept: 'TK', capacity: 35, enrolled: 29, unit: 'Meja' },
-      { type: 'occupied', code: 'TK-2201', name: 'Sistem Embedded', classLabel: 'Shift C', lecturer: 'Dr. Eng. Firdaus', dept: 'TK', capacity: 35, enrolled: 28, unit: 'Meja' },
-      { type: 'break' },
-      { type: 'free' },
-      { type: 'free' },
-    ],
-  },
-];
-
-// Initial mock requests for make-up classes
-const initialRequests: ReplacementRequest[] = [
-  {
-    id: 'REQ-2024-001',
-    courseCode: 'SI-1204',
-    courseName: 'Basis Data',
-    classLabel: 'Kelas B',
-    lecturerName: 'Dr. Surya Afnarius',
-    targetRoom: 'G-102',
-    targetDay: 'Senin',
-    targetSession: '07:30 - 09:10',
-    targetDate: '2024-11-25',
-    studentsCount: 45,
-    reason: 'Kuliah pengganti akibat dosen dinas seminar internasional',
-    status: 'Disetujui Otomatis',
-    submittedAt: '2024-11-20 08:15',
-    role: 'dosen',
-  },
-  {
-    id: 'REQ-2024-002',
-    courseCode: 'IF-2101',
-    courseName: 'Algoritma Pemrograman',
-    classLabel: 'Kelas A',
-    lecturerName: 'Dr. Eng. Rahmad, M.T.',
-    targetRoom: 'G-201',
-    targetDay: 'Rabu',
-    targetSession: '13:30 - 15:10',
-    targetDate: '2024-11-27',
-    studentsCount: 52,
-    reason: 'Responsi dan penguatan materi modul dynamic programming',
-    status: 'Menunggu Verifikasi',
-    submittedAt: '2024-11-20 09:00',
-    role: 'dosen',
-  },
-];
 
 export const UtilisasiHeatmapPage: React.FC = () => {
   const {
-    currentRole,
-    currentUser,
     showToast,
-    rooms: systemRooms,
-    setSelectedRoomForNav,
-    setIsRoomNavModalOpen,
   } = useApp();
 
-  const [rooms, setRooms] = useState<RoomRow[]>(buildInitialRooms);
-  const [selectedDay, setSelectedDay] = useState<string>('Senin');
+  // Data ruang selalu dari database (tanpa data contoh)
+  const [rooms, setRooms] = useState<RoomRow[]>([]);
+  // Hari awal = hari ini (Sabtu/Minggu -> Senin)
+  const [selectedDay, setSelectedDay] = useState<string>(() => {
+    const today = dayNameOf(todayIso());
+    return (HARI_KERJA as string[]).includes(today) ? today : 'Senin';
+  });
   const [filterBuilding, setFilterBuilding] = useState<string>('Semua');
-  const [filterTime, setFilterTime] = useState<string>('Semua');
   const [filterType, setFilterType] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'heatmap' | 'requests'>('heatmap');
   const [selectedRoomDetail, setSelectedRoomDetail] = useState<RoomRow | null>(null);
 
   // Tooltip state on hover
@@ -338,50 +101,28 @@ export const UtilisasiHeatmapPage: React.FC = () => {
   } | null>(null);
 
   // Selected items for Modals
-  const [selectedSlotForBooking, setSelectedSlotForBooking] = useState<{
-    room: RoomRow;
-    colTime: string;
-    colIndex: number;
-  } | null>(null);
-
   const [selectedOccupiedSlot, setSelectedOccupiedSlot] = useState<{
     room: RoomRow;
     colTime: string;
     slot: SlotData;
   } | null>(null);
-
-  const [isOverloadModalOpen, setIsOverloadModalOpen] = useState(false);
-  const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
 
-  // Replacement Requests List
-  const [requestsList, setRequestsList] = useState<ReplacementRequest[]>(initialRequests);
-
-  // Booking Form State (Dosen)
-  const [selectedCourse, setSelectedCourse] = useState('SI-1204 - Basis Data');
-  const [selectedClass, setSelectedClass] = useState('Kelas A');
-  const [bookingDate, setBookingDate] = useState('2024-11-25');
-  const [studentsEst, setStudentsEst] = useState(45);
-  const [bookingReason, setBookingReason] = useState('Tugas Dinas / Konferensi Luar Kota');
-  const [extraNeeds, setExtraNeeds] = useState({
-    projector: true,
-    ac: true,
-    audioMic: true,
-    labPc: false,
-  });
-
-  // Student Reservation Form State
-  const [studentGroupName, setStudentGroupName] = useState('Kelompok 2 - Tugas Besar Rekayasa Web');
-  const [studentPurpose, setStudentPurpose] = useState('Belajar Kelompok & Koding Bersama');
-  const [studentHeadcount, setStudentHeadcount] = useState(6);
-
-  // Quick Finder Drawer State
-  const [finderDay, setFinderDay] = useState('Senin');
-  const [finderSession, setFinderSession] = useState('07:30');
-  const [finderMinCap, setFinderMinCap] = useState(40);
-  const [finderType, setFinderType] = useState('Semua');
+  // Kelas yang melebihi kapasitas ruang (data nyata dari slot yang diklik)
+  const [overloadInfo, setOverloadInfo] = useState<{
+    room: RoomRow;
+    slot: SlotData;
+    startTime: string;
+    endTime: string;
+  } | null>(null);
+  const [overloadAlternatives, setOverloadAlternatives] = useState<AvailableRoomByDay[] | null>(null);
+  const [overloadAltError, setOverloadAltError] = useState<string | null>(null);
 
   const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+  // Tanggal Senin–Jumat minggu berjalan, ditampilkan dd-mm-yyyy di bawah nama hari
+  const weekDates = React.useMemo(() => buildWeekDateMapping(), []);
+  // Data utilisasi memakai jadwal nyata pada tanggal hari terpilih (rutin + pertemuan pengganti)
+  const selectedDate = weekDates[selectedDay as HariKerja]?.dateStr;
 
   // ── API Integration (UC-16: Real-time + Auto-refresh + Error Fallback) ──
   const [apiData, setApiData] = useState<RoomUtilizationResponse | null>(null);
@@ -390,7 +131,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
 
   const mapApiToRoomRows = useCallback((data: RoomUtilizationResponse): RoomRow[] => {
-    if (!data.rooms || data.rooms.length === 0) return buildInitialRooms();
+    if (!data.rooms || data.rooms.length === 0) return [];
 
     const accentColors = [
       'bg-blue-600', 'bg-indigo-500', 'bg-teal-500', 'bg-cyan-500',
@@ -413,6 +154,11 @@ export const UtilisasiHeatmapPage: React.FC = () => {
 
         return {
           type: apiSlot.status === 'overload' ? 'overload' as SlotType : 'occupied' as SlotType,
+          classId: apiSlot.class_id,
+          startTime: apiSlot.start_time,
+          endTime: apiSlot.end_time,
+          classStart: apiSlot.class_start_time,
+          classEnd: apiSlot.class_end_time,
           code: apiSlot.course_code || '',
           name: apiSlot.course_name || '',
           classLabel: apiSlot.class_label || '',
@@ -433,6 +179,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
         id: r.room_id || r.room_code,
         name: r.room_code,
         fullName: r.room_code,
+        rawName: r.room_name,
         type: roomType,
         building: r.building,
         floor: r.floor,
@@ -446,33 +193,74 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     });
   }, []);
 
+  // Status muat terakhir: bila gagal, pemeriksaan berikutnya mencoba memuat ulang
+  const lastFetchFailedRef = useRef(false);
+
   const fetchUtilization = useCallback(async (isSilent = false) => {
     if (!isSilent) setIsLoadingApi(true);
     try {
       const data = await apiService.getRoomUtilization({
         day: selectedDay,
+        tanggal: selectedDate,
       });
       setApiData(data);
       const mapped = mapApiToRoomRows(data);
       setRooms(mapped);
       setApiError(null);
+      lastFetchFailedRef.current = false;
       setLastUpdatedAt(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch {
       // UC-16 EF-1: Pertahankan tampilan terakhir & tampilkan pesan galat
+      lastFetchFailedRef.current = true;
       setApiError('Gagal mengambil data utilisasi terbaru dari server. Menampilkan data terakhir dan mencoba ulang otomatis.');
     } finally {
       if (!isSilent) setIsLoadingApi(false);
     }
-  }, [selectedDay, mapApiToRoomRows]);
+  }, [selectedDay, selectedDate, mapApiToRoomRows]);
 
+  // Muat data saat halaman dibuka atau hari berganti
   useEffect(() => {
     fetchUtilization(false);
-    // UC-16 AF-3: Pembaruan otomatis berkala tiap 30 detik
-    const timer = setInterval(() => {
-      fetchUtilization(true);
-    }, 30000);
-    return () => clearInterval(timer);
   }, [fetchUtilization]);
+
+  // UC-16 AF-3: Auto-sync hanya saat data di database berubah.
+  // Tiap 30 detik cukup memeriksa penanda perubahan (ringan); data lengkap dimuat ulang
+  // hanya jika penandanya berbeda dari sebelumnya, atau jika pemuatan terakhir gagal.
+  const fingerprintRef = useRef<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const checkForChanges = async () => {
+      try {
+        const fp = await apiService.getUtilizationFingerprint();
+        if (cancelled) return;
+        const changed = fingerprintRef.current !== null && fp !== fingerprintRef.current;
+        fingerprintRef.current = fp;
+        if (changed || lastFetchFailedRef.current) fetchUtilization(true);
+      } catch {
+        // Server belum bisa dihubungi; coba lagi pada pemeriksaan berikutnya
+      }
+    };
+    void checkForChanges();
+    const timer = setInterval(() => void checkForChanges(), 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [fetchUtilization]);
+
+  const [isDownloadingReport, setIsDownloadingReport] = useState(false);
+  const handleDownloadReport = async () => {
+    if (isDownloadingReport) return;
+    setIsDownloadingReport(true);
+    try {
+      const filename = await apiService.exportUtilizationPdf({ day: selectedDay, building: filterBuilding, tanggal: selectedDate });
+      showToast(`Laporan utilisasi ${selectedDay} ${formatDdMmYyyy(selectedDate)} berhasil diunduh (${filename}).`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal mengunduh laporan utilisasi.', 'error');
+    } finally {
+      setIsDownloadingReport(false);
+    }
+  };
 
   const buildingOptions = React.useMemo(() => {
     const set = new Set<string>();
@@ -487,46 +275,53 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     if (filterBuilding !== 'Semua' && r.building !== filterBuilding) return false;
     if (filterType === 'Teori' && r.type !== 'Teori') return false;
     if (filterType === 'Lab' && r.type === 'Teori') return false;
-    if (filterTime !== 'Semua') {
-      const colIdx = TIME_COLS.findIndex((t) => t.time === filterTime);
-      if (colIdx !== -1) {
-        const slotAtTime = r.slots[colIdx];
-        // Tampilkan ruang yang terpakai pada jam tersebut (atau cocok filter)
-        if (!slotAtTime || (slotAtTime.type !== 'occupied' && slotAtTime.type !== 'overload')) {
-          return false;
-        }
-      }
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      const matchRoom =
-        r.name.toLowerCase().includes(q) ||
-        r.fullName.toLowerCase().includes(q) ||
-        r.building.toLowerCase().includes(q) ||
-        r.type.toLowerCase().includes(q) ||
-        `lt. ${r.floor}`.includes(q) ||
-        `lantai ${r.floor}`.includes(q);
-      const matchSlot = r.slots.some(
-        (s) =>
-          s.code?.toLowerCase().includes(q) ||
-          s.name?.toLowerCase().includes(q) ||
-          s.classLabel?.toLowerCase().includes(q) ||
-          s.lecturer?.toLowerCase().includes(q) ||
-          s.dept?.toLowerCase().includes(q)
-      );
-      if (!matchRoom && !matchSlot) return false;
+    // Pencarian hanya di kode ruang, nama ruang, dan gedung (sama dengan halaman Inventaris)
+    if (!matchesRoomSearch(searchQuery, { code: r.name, rawName: r.rawName, building: r.building })) {
+      return false;
     }
     return true;
   });
 
-  const totalRooms = apiData?.summary?.total_rooms ?? 28;
+  const totalRooms = apiData?.summary?.total_rooms ?? rooms.length;
   const freeSlotsCount = apiData?.summary?.total_free_slots ?? rooms.reduce((acc, r) => acc + r.slots.filter((s) => s.type === 'free').length, 0);
   const overloadCount = apiData?.summary?.overload_classes_count ?? rooms.filter((r) => r.isOverload).length;
   const avgUtil = apiData?.summary?.average_utilization_percentage != null
     ? Math.round(apiData.summary.average_utilization_percentage)
-    : Math.round(rooms.reduce((acc, r) => acc + r.utilPct, 0) / rooms.length);
+    : rooms.length > 0
+    ? Math.round(rooms.reduce((acc, r) => acc + r.utilPct, 0) / rooms.length)
+    : 0;
 
   // Handle slot click
+  // Kelas melebihi kapasitas: tampilkan data kelas sebenarnya + ruang kosong yang cukup besar
+  // pada hari & jam yang sama (dari database, sebagai rekomendasi relokasi)
+  const openOverload = async (room: RoomRow, slot: SlotData) => {
+    const sameClass = room.slots.filter((s) => s.type !== 'free' && s.type !== 'break' && s.classId && s.classId === slot.classId);
+    const toMin = (t?: string) => {
+      const [h, m] = (t || '0:0').split(':').map(Number);
+      return (h || 0) * 60 + (m || 0);
+    };
+    const starts = sameClass.map((s) => s.startTime).filter(Boolean) as string[];
+    const ends = sameClass.map((s) => s.endTime).filter(Boolean) as string[];
+    // Utamakan jam kuliah sebenarnya dari database; perkiraan dari slot hanya cadangan
+    const startTime = slot.classStart || starts.sort((a, b) => toMin(a) - toMin(b))[0] || slot.startTime || '';
+    const endTime = slot.classEnd || ends.sort((a, b) => toMin(b) - toMin(a))[0] || slot.endTime || '';
+    setOverloadInfo({ room, slot, startTime, endTime });
+    setOverloadAlternatives(null);
+    setOverloadAltError(null);
+    if (!startTime || !endTime) return;
+    try {
+      const res = await apiService.findAvailableRoomsByDay({
+        tanggal: selectedDate,
+        jam_mulai: startTime,
+        jam_selesai: endTime,
+        min_kapasitas: slot.enrolled || 0,
+      });
+      setOverloadAlternatives(res.rooms);
+    } catch (err) {
+      setOverloadAltError(err instanceof Error ? err.message : 'Gagal mencari ruang alternatif.');
+    }
+  };
+
   const handleSlotClick = (room: RoomRow, slot: SlotData, colIdx: number) => {
     const col = TIME_COLS[colIdx];
 
@@ -535,14 +330,11 @@ export const UtilisasiHeatmapPage: React.FC = () => {
       return;
     }
 
-    if (slot.type === 'free') {
-      setSelectedSlotForBooking({ room, colTime: col.time, colIndex: colIdx });
-      setIsBookingModalOpen(true);
-      return;
-    }
+    // Slot kosong: admin hanya memantau (tidak ada pemesanan dari halaman ini)
+    if (slot.type === 'free') return;
 
     if (slot.type === 'overload') {
-      setIsOverloadModalOpen(true);
+      void openOverload(room, slot);
       return;
     }
 
@@ -551,107 +343,6 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     setIsDetailModalOpen(true);
   };
 
-  // Submit Dosen Replacement Booking
-  const handleSubmitDosenBooking = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedSlotForBooking) return;
-
-    if (studentsEst > selectedSlotForBooking.room.capacity) {
-      showToast(
-        `Peringatan: Jumlah mahasiswa (${studentsEst}) melebihi kapasitas fisik ruang ${selectedSlotForBooking.room.name} (${selectedSlotForBooking.room.capacity})!`,
-        'warning'
-      );
-    }
-
-    const newReq: ReplacementRequest = {
-      id: `REQ-${Date.now().toString().slice(-4)}`,
-      courseCode: selectedCourse.split(' - ')[0],
-      courseName: selectedCourse.split(' - ')[1] || selectedCourse,
-      classLabel: selectedClass,
-      lecturerName: currentUser.name || 'Dr. Eng. Rahmad, M.T.',
-      targetRoom: selectedSlotForBooking.room.name,
-      targetDay: selectedDay,
-      targetSession: `${selectedSlotForBooking.colTime} - Selesai`,
-      targetDate: bookingDate,
-      studentsCount: studentsEst,
-      reason: bookingReason,
-      status: 'Disetujui Otomatis',
-      submittedAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
-      role: 'dosen',
-    };
-
-    setRequestsList([newReq, ...requestsList]);
-
-    // Update room slot to occupied
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id === selectedSlotForBooking.room.id) {
-          const newSlots = [...r.slots];
-          newSlots[selectedSlotForBooking.colIndex] = {
-            type: 'occupied',
-            code: newReq.courseCode,
-            name: `${newReq.courseName} (Pengganti)`,
-            classLabel: newReq.classLabel,
-            lecturer: newReq.lecturerName,
-            capacity: r.capacity,
-            enrolled: studentsEst,
-            unit: r.unit,
-          };
-          return { ...r, slots: newSlots };
-        }
-        return r;
-      })
-    );
-
-    setIsBookingModalOpen(false);
-    showToast(
-      `Pengajuan Ruang Pengganti ${selectedSlotForBooking.room.name} (${selectedSlotForBooking.colTime}) berhasil disetujui secara otomatis!`,
-      'success'
-    );
-  };
-
-  // Submit Student Study Reservation
-  const handleSubmitStudentBooking = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedSlotForBooking) return;
-
-    const newReq: ReplacementRequest = {
-      id: `MHS-${Date.now().toString().slice(-4)}`,
-      courseCode: 'DISKUSI',
-      courseName: studentPurpose,
-      classLabel: studentGroupName,
-      lecturerName: currentUser.name || 'Faris Alfath (BP 22)',
-      targetRoom: selectedSlotForBooking.room.name,
-      targetDay: selectedDay,
-      targetSession: `${selectedSlotForBooking.colTime} - Selesai`,
-      targetDate: bookingDate,
-      studentsCount: studentHeadcount,
-      reason: 'Pemanfaatan ruang kosong untuk belajar mandiri / tugas kelompok',
-      status: 'Disetujui Otomatis',
-      submittedAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
-      role: 'mahasiswa',
-    };
-
-    setRequestsList([newReq, ...requestsList]);
-    setIsBookingModalOpen(false);
-    showToast(
-      `Izin penggunaan Ruang ${selectedSlotForBooking.room.name} untuk belajar kelompok berhasil dicatat. Silakan gunakan ruang dengan tertib!`,
-      'success'
-    );
-  };
-
-  // Open Room Navigation for Student/Dosen
-  const handleOpenNavForRoom = (roomName: string) => {
-    const matched =
-      systemRooms.find(
-        (rm) =>
-          rm.name.toLowerCase().includes(roomName.toLowerCase()) ||
-          rm.code.toLowerCase().includes(roomName.toLowerCase())
-      ) || systemRooms[0];
-
-    setSelectedRoomForNav(matched);
-    setIsRoomNavModalOpen(true);
-  };
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-8">
@@ -691,86 +382,24 @@ export const UtilisasiHeatmapPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Filter Bar & Actions ────────────────────────────────────── */}
-      <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap xl:flex-nowrap items-center justify-between gap-3 overflow-x-auto">
-        {/* Day Pills */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-xl gap-0.5">
-          {days.map((day) => (
-            <button
-              key={day}
-              onClick={() => setSelectedDay(day)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                selectedDay === day
-                  ? 'bg-[#082c78] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {day}
-            </button>
-          ))}
-        </div>
-
-        {/* Filter Type & Search Input */}
-        <div className="flex items-center gap-2 flex-wrap xl:flex-nowrap">
-          {/* Filter Gedung (UC-16 AF-1) */}
-          <select
-            value={filterBuilding}
-            onChange={(e) => setFilterBuilding(e.target.value)}
-            aria-label="Filter Gedung"
-            className="text-xs font-semibold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-white text-slate-700 focus:outline-none focus:border-blue-500"
-          >
-            {buildingOptions.map((bld) => (
-              <option key={bld} value={bld}>
-                {bld === 'Semua' ? 'Semua Gedung' : bld}
-              </option>
-            ))}
-          </select>
-
-          {/* Filter Jam (UC-16 AF-1) */}
-          <select
-            value={filterTime}
-            onChange={(e) => setFilterTime(e.target.value)}
-            aria-label="Filter Jam"
-            className="text-xs font-semibold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-white text-slate-700 focus:outline-none focus:border-blue-500"
-          >
-            <option value="Semua">Semua Jam</option>
-            {TIME_COLS.filter((c) => !c.isBreak).map((c) => (
-              <option key={c.time} value={c.time}>
-                Jam {c.label}
-              </option>
-            ))}
-          </select>
-
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari ruang, gedung, MK, dosen..."
-              className="pl-8 pr-7 py-1.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500 w-48 md:w-56"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                title="Hapus pencarian"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          <button
-            onClick={() => showToast('Mengunduh laporan utilisasi ruang dalam format PDF...', 'info')}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>Unduh PDF</span>
-          </button>
-        </div>
-      </div>
+      {/* ── Bar: hari (memanjang) + filter gedung, pencarian, unduh laporan ── */}
+      <RoomScheduleToolbar
+        days={days}
+        selectedDay={selectedDay}
+        onSelectDay={setSelectedDay}
+        dayDates={Object.fromEntries(days.map((d) => [d, weekDates[d as HariKerja].displayDate]))}
+        buildingOptions={buildingOptions}
+        building={filterBuilding}
+        onBuildingChange={setFilterBuilding}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        download={{
+          label: 'Unduh PDF',
+          busy: isDownloadingReport,
+          title: `Unduh laporan utilisasi ${selectedDay} ${formatDdMmYyyy(selectedDate)}${filterBuilding !== 'Semua' ? ` (${filterBuilding})` : ''}`,
+          onClick: () => void handleDownloadReport(),
+        }}
+      />
 
       {/* ── UC-16 EF-1: Error Banner (Pertahankan tampilan terakhir) ───── */}
       {apiError && (
@@ -816,12 +445,37 @@ export const UtilisasiHeatmapPage: React.FC = () => {
           </div>
         </div>
 
-        {filteredRooms.length === 0 ? (
+        {!apiData ? (
+          <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center space-y-2">
+            {apiError ? (
+              <>
+                <AlertTriangle className="w-6 h-6 text-amber-400 mx-auto" />
+                <div className="text-xs font-bold text-slate-700">Data utilisasi belum bisa dimuat dari database</div>
+                <p className="text-[11px] text-slate-500">
+                  Pastikan server backend berjalan. Halaman akan mencoba lagi otomatis, atau tekan Coba Lagi di atas.
+                </p>
+              </>
+            ) : (
+              <>
+                <RefreshCw className="w-6 h-6 text-slate-300 mx-auto animate-spin" />
+                <div className="text-xs font-bold text-slate-700">Memuat data utilisasi dari database...</div>
+              </>
+            )}
+          </div>
+        ) : rooms.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center space-y-2">
+            <Search className="w-6 h-6 text-slate-300 mx-auto" />
+            <div className="text-xs font-bold text-slate-700">Belum ada ruang terdaftar di database</div>
+            <p className="text-[11px] text-slate-500">
+              Tambahkan ruang lewat halaman Inventaris &amp; Spek Ruang, lalu data utilisasinya akan muncul di sini.
+            </p>
+          </div>
+        ) : filteredRooms.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center space-y-2">
             <Search className="w-6 h-6 text-slate-300 mx-auto" />
             <div className="text-xs font-bold text-slate-700">Tidak ada data utilisasi untuk filter yang dipilih</div>
             <p className="text-[11px] text-slate-500">
-              Ubah filter gedung, hari, jam, tipe ruang, atau kata kunci pencarian untuk menampilkan data.
+              Ubah filter gedung, hari, atau kata kunci pencarian untuk menampilkan data.
             </p>
             <button
               type="button"
@@ -829,7 +483,6 @@ export const UtilisasiHeatmapPage: React.FC = () => {
                 setSearchQuery('');
                 setFilterType('Semua');
                 setFilterBuilding('Semua');
-                setFilterTime('Semua');
               }}
               className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold transition-colors"
             >
@@ -913,12 +566,12 @@ export const UtilisasiHeatmapPage: React.FC = () => {
                               });
                             }}
                             onMouseLeave={() => setTooltip(null)}
-                            className={`w-full h-7 rounded-md transition-all cursor-pointer flex items-center justify-center ${
+                            className={`w-full h-7 rounded-md transition-all flex items-center justify-center ${
                               isOver
-                                ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-2xs'
+                                ? 'cursor-pointer bg-rose-500 hover:bg-rose-600 text-white shadow-2xs'
                                 : isUsed
-                                ? 'bg-blue-500 hover:bg-blue-600 text-white shadow-2xs'
-                                : 'bg-slate-100 hover:bg-emerald-100 border border-slate-200/80 text-slate-400'
+                                ? 'cursor-pointer bg-blue-500 hover:bg-blue-600 text-white shadow-2xs'
+                                : 'cursor-default bg-slate-100 border border-slate-200/80 text-slate-400'
                             }`}
                           >
                             {isUsed && (
@@ -982,7 +635,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
             <div>
               <div className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">Hari &amp; Waktu</div>
               <div className="font-bold text-slate-900 mt-0.5">{selectedDay}</div>
-              <div className="text-slate-600 text-[10px]">{tooltip.col} WIB</div>
+              <div className="text-slate-600 text-[10px]">{classTimeLabel(tooltip.slot, tooltip.col)} WIB</div>
             </div>
             <div>
               <div className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">Ruang</div>
@@ -1040,7 +693,9 @@ export const UtilisasiHeatmapPage: React.FC = () => {
                     }`}
                   >
                     <div>
-                      <div className="font-mono font-bold text-slate-700 text-[11px]">{col.label} WIB</div>
+                      <div className="font-mono font-bold text-slate-700 text-[11px]">
+                        {isUsed ? classTimeLabel(slot, col.label) : col.label} WIB
+                      </div>
                       {isUsed ? (
                         <>
                           <div className="font-bold text-slate-900 mt-0.5">
@@ -1078,391 +733,6 @@ export const UtilisasiHeatmapPage: React.FC = () => {
                 Tutup
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Replacement Requests History Tab / View ─────────────────── */}
-      {activeTab === 'requests' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Riwayat Pengajuan Ruang Kuliah Pengganti &amp; Peminjaman
-              </h3>
-              <p className="text-xs text-slate-500">
-                Daftar permohonan ruang perkuliahan yang telah disetujui sistem akademik FTI
-              </p>
-            </div>
-            <button
-              onClick={() => setActiveTab('heatmap')}
-              className="text-xs font-bold text-blue-700 hover:underline"
-            >
-              Kembali ke Matriks
-            </button>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
-                  <th className="p-2.5">ID Pengajuan</th>
-                  <th className="p-2.5">Mata Kuliah / Keperluan</th>
-                  <th className="p-2.5">Pemohon</th>
-                  <th className="p-2.5">Ruang &amp; Sesi</th>
-                  <th className="p-2.5">Tanggal</th>
-                  <th className="p-2.5">Status</th>
-                  <th className="p-2.5 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {requestsList.map((req) => (
-                  <tr key={req.id} className="hover:bg-slate-50/50">
-                    <td className="p-2.5 font-mono text-slate-700 font-bold">{req.id}</td>
-                    <td className="p-2.5">
-                      <div className="font-bold text-slate-800">{req.courseName}</div>
-                      <div className="text-[11px] text-slate-400 font-mono">{req.courseCode} • {req.classLabel}</div>
-                    </td>
-                    <td className="p-2.5 font-medium text-slate-700">{req.lecturerName}</td>
-                    <td className="p-2.5">
-                      <span className="font-bold text-blue-700">{req.targetRoom}</span> ({req.targetDay}, {req.targetSession})
-                    </td>
-                    <td className="p-2.5 text-slate-600">{req.targetDate}</td>
-                    <td className="p-2.5">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <Check className="w-3 h-3 text-emerald-600" />
-                        {req.status}
-                      </span>
-                    </td>
-                    <td className="p-2.5 text-right">
-                      <button
-                        onClick={() => showToast(`Mencetak surat bukti izin ruang ${req.targetRoom} (PDF)...`, 'info')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-2xs"
-                      >
-                        <Printer className="w-3 h-3 text-slate-500" />
-                        <span>Cetak Bukti</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL 1: Form Pengajuan Ruang Pengganti (Khusus Dosen) ───── */}
-      {isBookingModalOpen && selectedSlotForBooking && currentRole === 'dosen' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                  <Plus className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Form Pengajuan Kuliah Pengganti
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Alokasikan ruang kosong untuk mata kuliah susulan / pengganti
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsBookingModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Selected Target Room Info Card */}
-            <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold text-blue-700 uppercase tracking-wider block">
-                  Ruangan Target Terpilih
-                </span>
-                <span className="text-sm font-black text-slate-900">
-                  {selectedSlotForBooking.room.fullName}
-                </span>
-                <div className="text-[11px] text-slate-600 mt-0.5">
-                  Lantai {selectedSlotForBooking.room.floor} • Kapasitas: {selectedSlotForBooking.room.capacity} {selectedSlotForBooking.room.unit}
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="text-[10px] text-slate-500 block">Slot Sesi</span>
-                <span className="text-xs font-bold text-blue-900 bg-white px-2 py-0.5 rounded border border-blue-200">
-                  {selectedDay}, {selectedSlotForBooking.colTime} WIB
-                </span>
-              </div>
-            </div>
-
-            <form onSubmit={handleSubmitDosenBooking} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Mata Kuliah yang Diampu
-                </label>
-                <select
-                  value={selectedCourse}
-                  onChange={(e) => setSelectedCourse(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg p-2 text-slate-800 bg-white focus:outline-none focus:border-blue-600"
-                >
-                  <option value="SI-1204 - Basis Data">SI-1204 - Basis Data (3 SKS)</option>
-                  <option value="IF-2101 - Algoritma Pemrograman">IF-2101 - Algoritma Pemrograman (3 SKS)</option>
-                  <option value="SI-2102 - Rekayasa Web">SI-2102 - Rekayasa Web (3 SKS)</option>
-                  <option value="SI-3105 - Analisis Proses Bisnis">SI-3105 - Analisis Proses Bisnis (3 SKS)</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Kelas / Rombel
-                  </label>
-                  <select
-                    value={selectedClass}
-                    onChange={(e) => setSelectedClass(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg p-2 text-slate-800 bg-white focus:outline-none focus:border-blue-600"
-                  >
-                    <option value="Kelas A">Kelas A</option>
-                    <option value="Kelas B">Kelas B</option>
-                    <option value="Kelas C">Kelas C</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Estimasi Mahasiswa Hadir
-                  </label>
-                  <input
-                    type="number"
-                    value={studentsEst}
-                    onChange={(e) => setStudentsEst(Number(e.target.value))}
-                    min={1}
-                    max={100}
-                    className="w-full border border-slate-200 rounded-lg p-2 text-slate-800 bg-white focus:outline-none focus:border-blue-600"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Tanggal Kuliah Pengganti
-                </label>
-                <input
-                  type="date"
-                  value={bookingDate}
-                  onChange={(e) => setBookingDate(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg p-2 text-slate-800 bg-white focus:outline-none focus:border-blue-600"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Alasan Kuliah Pengganti
-                </label>
-                <select
-                  value={bookingReason}
-                  onChange={(e) => setBookingReason(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg p-2 text-slate-800 bg-white focus:outline-none focus:border-blue-600"
-                >
-                  <option value="Tugas Dinas / Konferensi Luar Kota">Tugas Dinas / Konferensi Luar Kota</option>
-                  <option value="Kuliah Pengganti Libur Nasional">Kuliah Pengganti Libur Nasional</option>
-                  <option value="Kuliah Tambahan / Responsi Materi">Kuliah Tambahan / Responsi Materi</option>
-                  <option value="UTS / UAS Susulan">UTS / UAS Susulan</option>
-                </select>
-              </div>
-
-              {/* Facility Requirements */}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Fasilitas yang Dibutuhkan:
-                </label>
-                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
-                  <label className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={extraNeeds.projector}
-                      onChange={(e) => setExtraNeeds({ ...extraNeeds, projector: e.target.checked })}
-                      className="rounded text-blue-600"
-                    />
-                    <span>Proyektor HD / Smart TV</span>
-                  </label>
-                  <label className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={extraNeeds.ac}
-                      onChange={(e) => setExtraNeeds({ ...extraNeeds, ac: e.target.checked })}
-                      className="rounded text-blue-600"
-                    />
-                    <span>AC Aktif</span>
-                  </label>
-                  <label className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={extraNeeds.audioMic}
-                      onChange={(e) => setExtraNeeds({ ...extraNeeds, audioMic: e.target.checked })}
-                      className="rounded text-blue-600"
-                    />
-                    <span>Mikrofon / Sound System</span>
-                  </label>
-                  <label className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={extraNeeds.labPc}
-                      onChange={(e) => setExtraNeeds({ ...extraNeeds, labPc: e.target.checked })}
-                      className="rounded text-blue-600"
-                    />
-                    <span>Komputer Lab / Software Khusus</span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsBookingModalOpen(false)}
-                  className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#082c78] hover:bg-blue-900 text-white font-bold rounded-xl shadow-xs transition-colors"
-                >
-                  Konfirmasi Pengajuan Ruang
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL 2: Form Peminjaman Belajar Mandiri (Khusus Mahasiswa) ─ */}
-      {isBookingModalOpen && selectedSlotForBooking && currentRole !== 'dosen' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center font-bold">
-                  <GraduationCap className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Reservasi Ruang Belajar Mandiri / Diskusi
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Pemanfaatan ruang kelas yang sedang kosong untuk mahasiswa
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsBookingModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold text-sky-700 uppercase tracking-wider block">
-                  Ruangan Kosong
-                </span>
-                <span className="text-sm font-black text-slate-900">
-                  {selectedSlotForBooking.room.fullName}
-                </span>
-                <div className="text-[11px] text-slate-600 mt-0.5">
-                  Lantai {selectedSlotForBooking.room.floor} • Kapasitas: {selectedSlotForBooking.room.capacity} Orang
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="text-[10px] text-slate-500 block">Jadwal Luang</span>
-                <span className="text-xs font-bold text-sky-900 bg-white px-2 py-0.5 rounded border border-sky-200">
-                  {selectedDay}, {selectedSlotForBooking.colTime} WIB
-                </span>
-              </div>
-            </div>
-
-            <form onSubmit={handleSubmitStudentBooking} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Nama Kelompok / Pemohon
-                </label>
-                <input
-                  type="text"
-                  value={studentGroupName}
-                  onChange={(e) => setStudentGroupName(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg p-2 text-slate-800 bg-white focus:outline-none focus:border-sky-600"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Tujuan Penggunaan
-                </label>
-                <select
-                  value={studentPurpose}
-                  onChange={(e) => setStudentPurpose(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg p-2 text-slate-800 bg-white focus:outline-none focus:border-sky-600"
-                >
-                  <option value="Belajar Kelompok & Koding Bersama">Belajar Kelompok &amp; Koding Bersama</option>
-                  <option value="Diskusi Tugas Akhir / Skripsi">Diskusi Tugas Akhir / Skripsi</option>
-                  <option value="Rapat Himpunan Mahasiswa (HIMA)">Rapat Himpunan Mahasiswa (HIMA)</option>
-                  <option value="Persiapan Lomba / Bootcamp">Persiapan Lomba / Bootcamp</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Jumlah Anggota
-                  </label>
-                  <input
-                    type="number"
-                    value={studentHeadcount}
-                    onChange={(e) => setStudentHeadcount(Number(e.target.value))}
-                    min={2}
-                    max={20}
-                    className="w-full border border-slate-200 rounded-lg p-2 text-slate-800 bg-white focus:outline-none focus:border-sky-600"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Fasilitas Tersedia
-                  </label>
-                  <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600">
-                    ✓ Wi-Fi UNAND • Stop Kontak • AC
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 leading-relaxed">
-                <strong>Tata Tertib Penggunaan:</strong> Harap menjaga kebersihan ruangan, mematikan AC &amp; lampu setelah selesai, serta mengosongkan ruang 10 menit sebelum sesi kuliah berikutnya dimulai.
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                <span />
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsBookingModalOpen(false)}
-                    className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl shadow-xs transition-colors"
-                  >
-                    Catat Reservasi
-                  </button>
-                </div>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -1518,10 +788,11 @@ export const UtilisasiHeatmapPage: React.FC = () => {
 
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-[10px] text-slate-400 uppercase font-semibold block">
-                    Ruang &amp; Sesi
+                    Ruang &amp; Jam Kuliah
                   </span>
                   <span className="font-bold text-slate-800 text-xs mt-0.5 block">
-                    {selectedOccupiedSlot.room.name} ({selectedOccupiedSlot.colTime})
+                    {selectedOccupiedSlot.room.name} ·{' '}
+                    {classTimeLabel(selectedOccupiedSlot.slot, selectedOccupiedSlot.colTime)} WIB
                   </span>
                 </div>
               </div>
@@ -1566,85 +837,91 @@ export const UtilisasiHeatmapPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── MODAL 4: Solusi Overload Slot G-203 (PRD F-18) ───────────── */}
-      {isOverloadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-rose-200 space-y-4">
+      {/* ── MODAL 4: Kelas Melebihi Kapasitas Ruang (data nyata) ───────── */}
+      {overloadInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="overload-title"
+        >
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-rose-200 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center">
                   <AlertTriangle className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Peringatan: Ruang G-203 Mengalami Overload
+                  <h3 id="overload-title" className="text-base font-bold text-slate-900">
+                    Ruang {overloadInfo.room.name} melebihi kapasitas
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Jumlah mahasiswa melampaui kapasitas kursi yang tersedia
+                    {selectedDay}, {overloadInfo.startTime}–{overloadInfo.endTime}
                   </p>
                 </div>
               </div>
               <button
-                onClick={() => setIsOverloadModalOpen(false)}
+                onClick={() => setOverloadInfo(null)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+                aria-label="Tutup"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-1.5 leading-relaxed">
-              <div className="font-bold flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 text-rose-600" />
-                <span>Pelanggaran Batasan Fisik Ruang (Hard Constraint)</span>
+              <div className="font-bold">
+                {overloadInfo.slot.code} {overloadInfo.slot.name} (Kelas {overloadInfo.slot.classLabel}
+                {overloadInfo.slot.dept ? `, ${overloadInfo.slot.dept}` : ''})
               </div>
-              <p>
-                Mata kuliah <strong>SI-3105 Analisis Proses Bisnis (Kelas A)</strong> memiliki <strong>51 mahasiswa terdaftar</strong>, sementara daya tampung fisik Ruang G-203 hanya <strong>50 kursi</strong>.
+              <div>
+                Peserta <strong>{overloadInfo.slot.enrolled ?? 0} mahasiswa</strong>, sedangkan kapasitas ruang{' '}
+                {overloadInfo.room.name} hanya <strong>{overloadInfo.room.capacity} kursi</strong>
+                {' '}(kurang {Math.max(0, (overloadInfo.slot.enrolled ?? 0) - overloadInfo.room.capacity)} kursi).
+              </div>
+              <div className="text-rose-800">
+                Dosen: {(overloadInfo.slot.lecturers && overloadInfo.slot.lecturers.length > 0
+                  ? overloadInfo.slot.lecturers.join(', ')
+                  : overloadInfo.slot.lecturer) || '-'}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-800">
+                Ruang kosong yang cukup besar pada waktu yang sama
+              </div>
+              {overloadAltError ? (
+                <div className="text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">{overloadAltError}</div>
+              ) : overloadAlternatives === null ? (
+                <div className="text-xs text-slate-500 flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Mencari ruang kosong di database...
+                </div>
+              ) : overloadAlternatives.length === 0 ? (
+                <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Tidak ada ruang kosong berkapasitas minimal {overloadInfo.slot.enrolled ?? 0} kursi pada waktu ini.
+                  Pertimbangkan memindahkan jadwal ke hari/jam lain atau membagi kelas.
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  {overloadAlternatives.map((alt) => (
+                    <li key={alt.id_ruang} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                      <span className="font-bold text-slate-800">{alt.kode_ruang}</span>
+                      <span className="text-slate-500">
+                        {alt.gedung} • Lantai {alt.lantai} • {alt.kapasitas} kursi
+                        {alt.ramah_disabilitas ? ' • Ramah disabilitas' : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-[11px] text-slate-500">
+                Daftar ini rekomendasi. Pemindahan ruang dilakukan melalui halaman Buat Jadwal Otomatis / Validasi Konflik.
               </p>
             </div>
 
-            <div>
-              <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">
-                Rekomendasi Ruang Alternatif Sesuai PRD F-18:
-              </h4>
-              <div className="space-y-2 text-xs">
-                <div className="p-3 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-all flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-slate-800">Ruang G-101</div>
-                    <div className="text-[11px] text-slate-500">Lantai 1 • Kapasitas 60 Kursi (+10 Kursi Luang)</div>
-                  </div>
-                  <button
-                    onClick={() => {
-                      showToast('Jadwal SI-3105 Kelas A berhasil direlokasi ke Ruang G-101.', 'success');
-                      setIsOverloadModalOpen(false);
-                    }}
-                    className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs rounded-lg shadow-2xs"
-                  >
-                    Relokasi ke G-101
-                  </button>
-                </div>
-
-                <div className="p-3 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-all flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-slate-800">Ruang G-201</div>
-                    <div className="text-[11px] text-slate-500">Lantai 2 • Kapasitas 60 Kursi (+10 Kursi Luang)</div>
-                  </div>
-                  <button
-                    onClick={() => {
-                      showToast('Jadwal SI-3105 Kelas A berhasil direlokasi ke Ruang G-201.', 'success');
-                      setIsOverloadModalOpen(false);
-                    }}
-                    className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs rounded-lg shadow-2xs"
-                  >
-                    Relokasi ke G-201
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 flex justify-end">
+            <div className="flex justify-end pt-2 border-t border-slate-100">
               <button
-                type="button"
-                onClick={() => setIsOverloadModalOpen(false)}
+                onClick={() => setOverloadInfo(null)}
                 className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold text-xs"
               >
                 Tutup
