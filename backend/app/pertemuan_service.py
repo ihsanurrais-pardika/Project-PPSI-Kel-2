@@ -353,6 +353,8 @@ def _validate_window(tanggal: str, jam_mulai: str, jam_selesai: str) -> date:
         raise PertemuanError("Format tanggal tidak valid (YYYY-MM-DD).")
     if tgl.weekday() > 4:
         raise PertemuanError("Jadwal pengganti hanya bisa pada hari Senin–Jumat.")
+    if tgl < date.today():
+        raise PertemuanError("Tanggal tidak boleh sebelum hari ini.")
     if parse_time_to_minutes(jam_selesai) <= parse_time_to_minutes(jam_mulai):
         raise PertemuanError("Jam selesai harus lebih akhir dari jam mulai.")
     return tgl
@@ -393,6 +395,117 @@ def get_ruang_tersedia(
             "kapasitas": int(r["kapasitas"] or 0),
         })
     return {"tanggal": tgl.isoformat(), "hari": HARI[tgl.weekday()], "jam_mulai": jam_mulai, "jam_selesai": jam_selesai, "rooms": out}
+
+
+# ── Cari ruang kosong per HARI (jadwal rutin mingguan, tanpa tanggal) ────────
+def get_ruang_kosong(
+    jam_mulai: str,
+    jam_selesai: str,
+    hari: Optional[str] = None,
+    tanggal: Optional[str] = None,
+    min_kapasitas: int = 0,
+    gedung: Optional[str] = None,
+    ramah_disabilitas: bool = False,
+) -> Dict[str, Any]:
+    """
+    Ruang kosong pada rentang jam tertentu.
+    - `tanggal` (YYYY-MM-DD): berdasarkan jadwal nyata tanggal itu
+      (jadwal rutin dalam rentang semester + pertemuan pengganti, tanpa pertemuan yang dipindahkan).
+    - `hari` (Senin-Jumat): berdasarkan jadwal rutin mingguan versi aktif.
+    """
+    try:
+        menit_mulai, menit_selesai = parse_time_to_minutes(jam_mulai), parse_time_to_minutes(jam_selesai)
+    except (TypeError, ValueError, AttributeError):
+        raise PertemuanError("Format jam tidak valid (HH:MM).")
+    if menit_selesai <= menit_mulai:
+        raise PertemuanError("Jam selesai harus lebih akhir dari jam mulai.")
+
+    tgl: Optional[date] = None
+    if tanggal:
+        try:
+            tgl = _to_date(tanggal)
+        except Exception:
+            raise PertemuanError("Format tanggal tidak valid (YYYY-MM-DD).")
+        if tgl.weekday() > 4:
+            raise PertemuanError("Tanggal harus jatuh pada hari Senin sampai Jumat.")
+        if tgl < date.today():
+            raise PertemuanError("Pencarian ruang kosong hanya bisa mulai hari ini.")
+        hari_norm = HARI[tgl.weekday()]
+    else:
+        try:
+            hari_norm = normalize_day_name(hari or "")
+        except ValueError:
+            hari_norm = ""
+        if hari_norm not in HARI[:5]:
+            raise PertemuanError("Hari harus Senin sampai Jumat.")
+    gedung_code = (gedung or "").strip()
+    if gedung_code.lower().startswith("gedung "):
+        gedung_code = gedung_code[7:].strip()
+    if gedung_code.lower() == "semua":
+        gedung_code = ""
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            ver = _active_version(cursor)
+            busy: set = set()
+            if ver and tgl is not None:
+                busy = _busy_room_ids(cursor, tgl, jam_mulai, jam_selesai, ver)
+            elif ver:
+                cursor.execute(
+                    """
+                    SELECT jk.id_ruang, jk.hari,
+                           TIME_FORMAT(jk.jam_mulai, '%%H:%%i') AS jm, TIME_FORMAT(jk.jam_selesai, '%%H:%%i') AS js
+                    FROM jadwal_kuliah jk
+                    WHERE jk.id_versi = %s;
+                    """,
+                    (int(ver["id_versi"]),),
+                )
+                for j in cursor.fetchall():
+                    if normalize_day_name(j["hari"]) == hari_norm and _overlap(j["jm"], j["js"], jam_mulai, jam_selesai):
+                        busy.add(int(j["id_ruang"]))
+            cursor.execute(
+                """
+                SELECT id_ruang, kode_ruang, nama_ruang, gedung, lantai, kapasitas, ramah_disabilitas
+                FROM ruang ORDER BY gedung, lantai, kode_ruang;
+                """
+            )
+            rooms = cursor.fetchall()
+    finally:
+        conn.close()
+
+    free: List[Dict[str, Any]] = []
+    total_cocok = 0
+    for r in rooms:
+        g = (r["gedung"] or "").strip()
+        if gedung_code and g.lower() != gedung_code.lower():
+            continue
+        if int(r["kapasitas"] or 0) < int(min_kapasitas or 0):
+            continue
+        if ramah_disabilitas and not r["ramah_disabilitas"]:
+            continue
+        total_cocok += 1
+        if int(r["id_ruang"]) in busy:
+            continue
+        free.append({
+            "id_ruang": int(r["id_ruang"]),
+            "kode_ruang": r["kode_ruang"],
+            "nama_ruang": r["nama_ruang"],
+            "gedung": f"Gedung {g}" if len(g) <= 2 else g,
+            "lantai": int(r["lantai"] or 1),
+            "kapasitas": int(r["kapasitas"] or 0),
+            "ramah_disabilitas": bool(r["ramah_disabilitas"]),
+        })
+    free.sort(key=lambda x: (x["kapasitas"], x["kode_ruang"]))
+    return {
+        "tanggal": tgl.isoformat() if tgl else None,
+        "hari": hari_norm,
+        "jam_mulai": jam_mulai,
+        "jam_selesai": jam_selesai,
+        "id_versi": int(ver["id_versi"]) if ver else None,
+        "total_ruang_sesuai_kriteria": total_cocok,
+        "rooms": free,
+    }
 
 
 # ── Simpan jadwal pengganti ke pertemuan_kuliah ──────────────────────────────

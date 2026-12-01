@@ -87,6 +87,9 @@ class RoomSlotDetail(BaseModel):
     lecturer_names: List[str] = []
     enrolled_count: Optional[int] = None
     capacity: Optional[int] = None
+    # Jam kuliah sebenarnya dari jadwal (start_time/end_time di atas adalah jam slot)
+    class_start_time: Optional[str] = None
+    class_end_time: Optional[str] = None
 
 
 class RoomUtilizationItem(BaseModel):
