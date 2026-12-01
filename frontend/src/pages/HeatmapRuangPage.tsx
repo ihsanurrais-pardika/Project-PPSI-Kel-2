@@ -2,26 +2,31 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import type { Room, ScheduleItem } from '../types';
 import { resolveDepartment } from '../utils/departmentHelper';
-import { apiService, type OkupansiItem, type JadwalSayaKelas } from '../services/api';
+import { apiService, type OkupansiItem, type JadwalSayaKelas, type AvailableRoomsByDayResponse } from '../services/api';
+import { matchesRoomSearch, rawRoomName } from '../utils/roomSearch';
+import { RoomScheduleToolbar } from '../components/RoomScheduleToolbar';
+import {
+  buildWeekDateMapping,
+  clampSearchDate,
+  dayNameOf,
+  formatDdMmYyyy,
+  isBeforeToday,
+  todayIso,
+  upcomingDateOf,
+  type HariKerja,
+} from '../utils/weekDates';
 import {
   Calendar,
-  Clock,
   Layers,
   Search,
-  Download,
   CheckCircle2,
   AlertCircle,
   PlusCircle,
-  Moon,
   X,
   Building,
-  Tv,
   Users,
   Check,
   ChevronRight,
-  Sparkles,
-  GraduationCap,
-  User as UserIcon,
   RefreshCw,
   Info,
   MapPin,
@@ -68,12 +73,17 @@ interface CourseScheduleCell {
   pertemuanKe?: number;
   tanggalAsli?: string;
   isPengganti?: boolean;
+  /** Menit sejak 00:00 untuk posisi pada garis waktu heatmap */
+  startMin?: number;
+  endMin?: number;
 }
 
 interface RoomDefinition {
   id: string;
   code: string;
   name: string;
+  /** Nilai asli kolom nama_ruang di database (dipakai untuk pencarian) */
+  rawName?: string;
   type: 'Teori' | 'Lab' | 'Seminar';
   building: string;
   floor: number;
@@ -91,6 +101,8 @@ interface RoomDefinition {
       sesi5?: CourseScheduleCell;
     };
   };
+  /** Semua kelas per hari dengan jam sebenarnya (untuk heatmap garis waktu) */
+  timeline: { [day: string]: CourseScheduleCell[] };
 }
 
 
@@ -108,11 +120,40 @@ const toMinutes = (t: string) => {
   return (h || 0) * 60 + (m || 0);
 };
 
+// ─── Garis waktu heatmap: 07:30–17:40, pembagian 50 menit (1 SKS), ishoma 12:30–13:30 ──
+const TIMELINE_START = 7 * 60 + 30; // 07:30
+const TIMELINE_END = 17 * 60 + 40; // 17:40
+const TIMELINE_STEP = 50;
+const ISHOMA = { start: 12 * 60 + 30, end: 13 * 60 + 30 }; // 12:30–13:30
+const toHHMM = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+/**
+ * Slot 50 menit:
+ * - pagi  : 07:30, 08:20, 09:10, 10:00, 10:50, 11:40 (s.d. 12:30)
+ * - siang : 13:30, 14:20, 15:10, 16:00, 16:50 (s.d. 17:40)
+ */
+const TIMELINE_SLOTS: Array<{ start: number; end: number }> = (() => {
+  const out: Array<{ start: number; end: number }> = [];
+  for (const [from, to] of [[TIMELINE_START, ISHOMA.start], [ISHOMA.end, TIMELINE_END]]) {
+    for (let t = from; t + TIMELINE_STEP <= to; t += TIMELINE_STEP) {
+      out.push({ start: t, end: t + TIMELINE_STEP });
+    }
+  }
+  return out;
+})();
+const TIMELINE_SPAN = TIMELINE_END - TIMELINE_START;
+const pctOf = (min: number) => ((Math.min(Math.max(min, TIMELINE_START), TIMELINE_END) - TIMELINE_START) / TIMELINE_SPAN) * 100;
+
 const DEPT_ACCENT: Record<'SI' | 'IF' | 'TK' | 'GKB', string> = {
   SI: 'bg-orange-500',
   IF: 'bg-blue-900',
   TK: 'bg-green-800',
   GKB: 'bg-amber-500',
+};
+
+// Departemen kelas: nilai dari database (prodi pengaju kelas); awalan kode MK hanya cadangan
+const classDept = (dbDept: string | undefined, courseCode: string): 'SI' | 'IF' | 'TK' => {
+  const d = String(dbDept || '').trim().toUpperCase();
+  return d === 'SI' || d === 'IF' || d === 'TK' ? d : resolveDepartment(dbDept, courseCode);
 };
 
 const roomDeptCode = (room: Room): 'SI' | 'IF' | 'TK' | 'GKB' => {
@@ -128,6 +169,7 @@ function buildRoomsFromDb(rooms: Room[], schedule: ScheduleItem[]): RoomDefiniti
     const dept = roomDeptCode(room);
     const isLab = /lab/i.test(room.type || '') || /lab/i.test(room.name || '');
     const schedules: RoomDefinition['schedules'] = {};
+    const timeline: RoomDefinition['timeline'] = {};
 
     schedule
       .filter((s) => (s.roomId && s.roomId === room.id) || s.roomName === room.code || s.roomName === room.name)
@@ -143,9 +185,10 @@ function buildRoomsFromDb(rooms: Room[], schedule: ScheduleItem[]): RoomDefiniti
         if (!sessions.length && s.sessionIndex >= 1 && s.sessionIndex <= 5) {
           sessions = [HEATMAP_SESSIONS[s.sessionIndex - 1]];
         }
-        if (!sessions.length) return;
-
         const day = String(s.day);
+        const hasRealTime = sEnd > sStart;
+        if (!sessions.length && !hasRealTime) return;
+
         if (!schedules[day]) schedules[day] = {};
         const cell: CourseScheduleCell = {
           id: s.id,
@@ -153,21 +196,27 @@ function buildRoomsFromDb(rooms: Room[], schedule: ScheduleItem[]): RoomDefiniti
           name: s.courseName,
           classLabel: s.classLabel || s.className || '-',
           lecturer: s.lecturerName || s.primaryLecturer || '-',
-          dept: resolveDepartment(String(s.department || ''), s.courseCode),
+          dept: classDept(String(s.department || ''), s.courseCode),
           enrolled: s.studentCount,
           capacity: s.capacity || room.capacity,
           roomName: room.code,
-          sessionTime: s.timeLabel || `${sessions[0].start} - ${sessions[sessions.length - 1].end}`,
+          sessionTime: s.timeLabel || (sessions.length ? `${sessions[0].start} - ${sessions[sessions.length - 1].end}` : ''),
+          startMin: hasRealTime ? sStart : sessions.length ? toMinutes(sessions[0].start) : undefined,
+          endMin: hasRealTime ? sEnd : sessions.length ? toMinutes(sessions[sessions.length - 1].end) : undefined,
         };
         sessions.forEach((ses) => {
           if (!schedules[day][ses.key]) schedules[day][ses.key] = cell;
         });
+        if (cell.startMin !== undefined && cell.endMin !== undefined) {
+          (timeline[day] = timeline[day] || []).push(cell);
+        }
       });
 
     return {
       id: room.id,
       code: room.code,
       name: room.name,
+      rawName: rawRoomName(room.name, room.rawName),
       type: isLab ? 'Lab' : 'Teori',
       building: room.building || 'Gedung FTI',
       floor: room.floor,
@@ -177,6 +226,7 @@ function buildRoomsFromDb(rooms: Room[], schedule: ScheduleItem[]): RoomDefiniti
       accentColor: DEPT_ACCENT[dept],
       facilities: room.facilities || [],
       schedules,
+      timeline,
     };
   });
 }
@@ -185,6 +235,7 @@ function buildRoomsFromDb(rooms: Room[], schedule: ScheduleItem[]): RoomDefiniti
 function applyDateOccupancy(baseRooms: RoomDefinition[], items: OkupansiItem[], day: string): RoomDefinition[] {
   return baseRooms.map((room) => {
     const daySched: RoomDefinition['schedules'][string] = {};
+    const dayTimeline: CourseScheduleCell[] = [];
     items
       .filter((it) => String(it.id_ruang) === room.id || it.kode_ruang === room.code)
       .forEach((it) => {
@@ -196,7 +247,7 @@ function applyDateOccupancy(baseRooms: RoomDefinition[], items: OkupansiItem[], 
           name: it.course_name,
           classLabel: it.class_label,
           lecturer: it.lecturers.join(', ') || '-',
-          dept: resolveDepartment(it.department, it.course_code),
+          dept: classDept(it.department, it.course_code),
           enrolled: it.enrolled,
           capacity: room.capacity,
           roomName: room.code,
@@ -205,392 +256,22 @@ function applyDateOccupancy(baseRooms: RoomDefinition[], items: OkupansiItem[], 
           pertemuanKe: it.pertemuan_ke,
           tanggalAsli: it.tanggal_asli,
           isPengganti: it.is_pengganti,
+          startMin: sStart,
+          endMin: sEnd,
         };
+        dayTimeline.push(cell);
         HEATMAP_SESSIONS.filter((ses) => sStart < toMinutes(ses.end) && sEnd > toMinutes(ses.start)).forEach((ses) => {
           if (!daySched[ses.key]) daySched[ses.key] = cell;
         });
       });
-    return { ...room, schedules: { ...room.schedules, [day]: daySched } };
+    return {
+      ...room,
+      schedules: { ...room.schedules, [day]: daySched },
+      timeline: { ...room.timeline, [day]: dayTimeline },
+    };
   });
 }
 
-// Tanggal Senin–Jumat pada minggu berjalan (Sabtu/Minggu → minggu berikutnya)
-type HariKerja = 'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat';
-function buildWeekDateMapping(): Record<HariKerja, { dateStr: string; displayDate: string }> {
-  const now = new Date();
-  const wd = now.getDay(); // 0 Minggu .. 6 Sabtu
-  const monday = new Date(now);
-  monday.setDate(now.getDate() + (wd === 0 ? 1 : wd === 6 ? 2 : 1 - wd));
-  const names: HariKerja[] = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
-  const out = {} as Record<HariKerja, { dateStr: string; displayDate: string }>;
-  names.forEach((n, i) => {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + i);
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    out[n] = { dateStr: iso, displayDate: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) };
-  });
-  return out;
-}
-
-// ─── Master Room Data (fallback offline): Prodi SI, IF, TK, and GKB Bersama ───────────────────────
-const MASTER_ROOMS: RoomDefinition[] = [
-  // ── Ruangan Departemen Sistem Informasi (SI) ──
-  {
-    id: 'r-g101',
-    code: 'G-101',
-    name: 'G-101 (Teori SI)',
-    type: 'Teori',
-    building: 'Gedung FTI',
-    floor: 1,
-    capacity: 60,
-    dept: 'SI',
-    accentColor: 'bg-orange-500',
-    facilities: ['2 AC', 'Proyektor Smart HDMI', 'Sound System', 'Akses Disabilitas Lantai 1'],
-    schedules: {
-      Senin: {
-        sesi1: { id: 's-1', code: 'IF-2101', name: 'Algoritma Pemrograman', classLabel: 'Kelas A', lecturer: 'Dosen TIM', dept: 'IF', enrolled: 56, capacity: 60, roomName: 'G-101', sessionTime: '07:30 - 09:10' },
-        sesi2: { id: 's-2', code: 'SI-1204', name: 'Basis Data Terdistribusi', classLabel: 'Kelas B', lecturer: 'Dr. Surya Afnarius', dept: 'SI', enrolled: 58, capacity: 60, roomName: 'G-101', sessionTime: '09:20 - 11:00' },
-        sesi4: { id: 's-3', code: 'TK-3201', name: 'Mikroprosesor & Antarmuka', classLabel: 'Kelas A', lecturer: 'Ir. Hendra, M.T.', dept: 'TK', enrolled: 48, capacity: 60, roomName: 'G-101', sessionTime: '13:30 - 15:10' },
-      },
-      Selasa: {
-        sesi1: { id: 's-4', code: 'SI-2201', name: 'Manajemen Rantai Pasok', classLabel: 'Kelas A', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', enrolled: 52, capacity: 60, roomName: 'G-101', sessionTime: '07:30 - 09:10' },
-        sesi3: { id: 's-5', code: 'SI-1102', name: 'Konsep Sistem Informasi', classLabel: 'Kelas B', lecturer: 'Husnil Kamil, M.T.', dept: 'SI', enrolled: 55, capacity: 60, roomName: 'G-101', sessionTime: '11:10 - 12:50' },
-      },
-      Rabu: {
-        sesi2: { id: 's-6', code: 'SI-3102', name: 'Tata Kelola TI (COBIT)', classLabel: 'Kelas A', lecturer: 'Ricky Akbar, M.Kom', dept: 'SI', enrolled: 50, capacity: 60, roomName: 'G-101', sessionTime: '09:20 - 11:00' },
-        sesi4: { id: 's-7', code: 'SI-2104', name: 'Analisis & Perancangan SI', classLabel: 'Kelas C', lecturer: 'Fikri, M.Kom', dept: 'SI', enrolled: 54, capacity: 60, roomName: 'G-101', sessionTime: '13:30 - 15:10' },
-      },
-      Kamis: {
-        sesi1: { id: 's-8', code: 'SI-1204', name: 'Basis Data Terdistribusi', classLabel: 'Kelas A', lecturer: 'Dr. Surya Afnarius', dept: 'SI', enrolled: 57, capacity: 60, roomName: 'G-101', sessionTime: '07:30 - 09:10' },
-      },
-      Jumat: {
-        sesi1: { id: 's-9', code: 'SI-3205', name: 'Etika Profesi & Hukum Siber', classLabel: 'Kelas A', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', enrolled: 48, capacity: 60, roomName: 'G-101', sessionTime: '07:30 - 09:10' },
-      },
-    },
-  },
-  {
-    id: 'r-g203',
-    code: 'G-203',
-    name: 'G-203 (Teori Multimedia SI)',
-    type: 'Teori',
-    building: 'Gedung FTI',
-    floor: 2,
-    capacity: 50,
-    dept: 'SI',
-    accentColor: 'bg-orange-500',
-    facilities: ['2 AC', 'Smart TV 75"', 'Sound System', 'Whiteboard Magnetic'],
-    schedules: {
-      Senin: {
-        sesi1: { id: 's-10', code: 'SI-3105', name: 'Analisis Proses Bisnis', classLabel: 'Kelas A', lecturer: 'Husnil Kamil, M.T.', dept: 'SI', enrolled: 49, capacity: 50, roomName: 'G-203', sessionTime: '07:30 - 09:10' },
-        sesi2: { id: 's-11', code: 'SI-3105', name: 'Analisis Proses Bisnis', classLabel: 'Kelas B', lecturer: 'Husnil Kamil, M.T.', dept: 'SI', enrolled: 49, capacity: 50, roomName: 'G-203', sessionTime: '09:20 - 11:00' },
-        sesi3: { id: 's-12', code: 'IF-2207', name: 'Struktur Data & Algoritma', classLabel: 'Kelas B', lecturer: 'Dwi, M.T.', dept: 'IF', enrolled: 50, capacity: 50, roomName: 'G-203', sessionTime: '11:10 - 12:50' },
-        sesi4: { id: 's-13', code: 'TK-2104', name: 'Jaringan Komputer', classLabel: 'Kelas C', lecturer: 'Eko, Ph.D', dept: 'TK', enrolled: 44, capacity: 50, roomName: 'G-203', sessionTime: '13:30 - 15:10' },
-      },
-      Selasa: {
-        sesi2: { id: 's-14', code: 'SI-2102', name: 'Rekayasa Web Lanjutan', classLabel: 'Kelas A', lecturer: 'Fikri, M.Kom', dept: 'SI', enrolled: 45, capacity: 50, roomName: 'G-203', sessionTime: '09:20 - 11:00' },
-      },
-      Rabu: {
-        sesi1: { id: 's-15', code: 'SI-3302', name: 'Sistem Informasi Eksekutif', classLabel: 'Kelas A', lecturer: 'Ricky Akbar, M.Kom', dept: 'SI', enrolled: 42, capacity: 50, roomName: 'G-203', sessionTime: '07:30 - 09:10' },
-        sesi3: { id: 's-16', code: 'SI-2204', name: 'Keamanan Sistem Informasi', classLabel: 'Kelas B', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', enrolled: 47, capacity: 50, roomName: 'G-203', sessionTime: '11:10 - 12:50' },
-      },
-      Kamis: {
-        sesi3: { id: 's-17', code: 'SI-1202', name: 'Algoritma & Struktur Data SI', classLabel: 'Kelas A', lecturer: 'Dr. Eng. Rahmad, M.T.', dept: 'SI', enrolled: 48, capacity: 50, roomName: 'G-203', sessionTime: '11:10 - 12:50' },
-      },
-      Jumat: {
-        sesi1: { id: 's-18', code: 'SI-3105', name: 'Analisis Proses Bisnis', classLabel: 'Kelas C', lecturer: 'Husnil Kamil, M.T.', dept: 'SI', enrolled: 46, capacity: 50, roomName: 'G-203', sessionTime: '07:30 - 09:10' },
-      },
-    },
-  },
-  {
-    id: 'r-g204',
-    code: 'G-204',
-    name: 'G-204 (Teori Standar SI)',
-    type: 'Teori',
-    building: 'Gedung FTI',
-    floor: 2,
-    capacity: 55,
-    dept: 'SI',
-    accentColor: 'bg-orange-500',
-    facilities: ['2 AC', 'Proyektor HD', 'Whiteboard Magnetic', 'Sound System'],
-    schedules: {
-      Senin: {
-        sesi4: { id: 's-19', code: 'SI-3208', name: 'Audit Sistem Informasi', classLabel: 'Kelas A', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', enrolled: 48, capacity: 55, roomName: 'G-204', sessionTime: '13:30 - 15:10' },
-        sesi5: { id: 's-20', code: 'SI-3208', name: 'Audit Sistem Informasi', classLabel: 'Kelas B', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', enrolled: 46, capacity: 55, roomName: 'G-204', sessionTime: '15:30 - 17:10' },
-      },
-      Selasa: {
-        sesi1: { id: 's-21', code: 'SI-2101', name: 'Pemrograman Berorientasi Objek', classLabel: 'Kelas B', lecturer: 'Fikri, M.Kom', dept: 'SI', enrolled: 50, capacity: 55, roomName: 'G-204', sessionTime: '07:30 - 09:10' },
-        sesi2: { id: 's-22', code: 'SI-2101', name: 'Pemrograman Berorientasi Objek', classLabel: 'Kelas C', lecturer: 'Fikri, M.Kom', dept: 'SI', enrolled: 52, capacity: 55, roomName: 'G-204', sessionTime: '09:20 - 11:00' },
-      },
-      Rabu: {
-        sesi4: { id: 's-23', code: 'SI-3104', name: 'Manajemen Proyek SI', classLabel: 'Kelas A', lecturer: 'Ricky Akbar, M.Kom', dept: 'SI', enrolled: 51, capacity: 55, roomName: 'G-204', sessionTime: '13:30 - 15:10' },
-      },
-      Kamis: {
-        sesi2: { id: 's-24', code: 'SI-1101', name: 'Pengantar Teknologi Informasi', classLabel: 'Kelas A', lecturer: 'Dosen Tim SI', dept: 'SI', enrolled: 54, capacity: 55, roomName: 'G-204', sessionTime: '09:20 - 11:00' },
-      },
-      Jumat: {},
-    },
-  },
-  {
-    id: 'r-lab-si',
-    code: 'LAB-SI-01',
-    name: 'Lab SI-01 (Basis Data & Rekayasa Web)',
-    type: 'Lab',
-    building: 'Gedung FTI',
-    floor: 2,
-    capacity: 40,
-    dept: 'SI',
-    accentColor: 'bg-orange-500',
-    facilities: ['40 PC i7/16GB', 'AC Sentral', 'Server Database Oracle/PostgreSQL', 'LAN Gigabit'],
-    schedules: {
-      Senin: {
-        sesi2: { id: 's-25', code: 'PRAK-SI101', name: 'Praktikum Basis Data Terdistribusi', classLabel: 'Shift 1', lecturer: 'Asisten Lab SI', dept: 'SI', enrolled: 38, capacity: 40, roomName: 'LAB-SI-01', sessionTime: '09:20 - 11:00' },
-        sesi3: { id: 's-26', code: 'PRAK-SI101', name: 'Praktikum Basis Data Terdistribusi', classLabel: 'Shift 2', lecturer: 'Asisten Lab SI', dept: 'SI', enrolled: 39, capacity: 40, roomName: 'LAB-SI-01', sessionTime: '11:10 - 12:50' },
-      },
-      Selasa: {
-        sesi3: { id: 's-27', code: 'PRAK-SI202', name: 'Praktikum Rekayasa Web', classLabel: 'Shift 1', lecturer: 'Asisten Lab SI', dept: 'SI', enrolled: 37, capacity: 40, roomName: 'LAB-SI-01', sessionTime: '11:10 - 12:50' },
-        sesi4: { id: 's-28', code: 'PRAK-SI202', name: 'Praktikum Rekayasa Web', classLabel: 'Shift 2', lecturer: 'Asisten Lab SI', dept: 'SI', enrolled: 36, capacity: 40, roomName: 'LAB-SI-01', sessionTime: '13:30 - 15:10' },
-      },
-      Rabu: {},
-      Kamis: {
-        sesi4: { id: 's-29', code: 'PRAK-SI301', name: 'Praktikum Business Intelligence', classLabel: 'Shift A', lecturer: 'Lab Terpadu SI', dept: 'SI', enrolled: 35, capacity: 40, roomName: 'LAB-SI-01', sessionTime: '13:30 - 15:10' },
-      },
-      Jumat: {},
-    },
-  },
-
-  // ── Ruangan GKB Bersama (Gedung Kuliah Bersama & Fasilitas Bersama) ──
-  {
-    id: 'r-gkb101',
-    code: 'GKB-101',
-    name: 'GKB-101 (Teori Bersama)',
-    type: 'Teori',
-    building: 'GKB',
-    floor: 1,
-    capacity: 80,
-    dept: 'GKB',
-    accentColor: 'bg-amber-500',
-    facilities: ['3 AC', 'Dual Proyektor', 'Microphone Wireless', 'Ramah Disabilitas'],
-    schedules: {
-      Senin: {
-        sesi2: { id: 's-30', code: 'UNAND-101', name: 'Pendidikan Pancasila & Kewarganegaraan', classLabel: 'Kelas Gabungan FTI', lecturer: 'Dosen MKU', dept: 'GKB', enrolled: 76, capacity: 80, roomName: 'GKB-101', sessionTime: '09:20 - 11:00' },
-        sesi4: { id: 's-31', code: 'UNAND-102', name: 'Bahasa Indonesia Akademik', classLabel: 'Kelas FTI Bersama', lecturer: 'Dosen MKU', dept: 'GKB', enrolled: 72, capacity: 80, roomName: 'GKB-101', sessionTime: '13:30 - 15:10' },
-      },
-      Selasa: {
-        sesi1: { id: 's-32', code: 'UNAND-103', name: 'Pendidikan Agama', classLabel: 'Kelas Bersama A', lecturer: 'Dosen PAI', dept: 'GKB', enrolled: 75, capacity: 80, roomName: 'GKB-101', sessionTime: '07:30 - 09:10' },
-      },
-      Rabu: {},
-      Kamis: {
-        sesi3: { id: 's-33', code: 'FTI-1001', name: 'Kalkulus Dasar Terpadu', classLabel: 'Kelas Bersama SI & IF', lecturer: 'Dr. Defri, M.Si', dept: 'GKB', enrolled: 78, capacity: 80, roomName: 'GKB-101', sessionTime: '11:10 - 12:50' },
-      },
-      Jumat: {},
-    },
-  },
-  {
-    id: 'r-gkb204',
-    code: 'GKB-204',
-    name: 'GKB-204 (Teori Bersama)',
-    type: 'Teori',
-    building: 'GKB',
-    floor: 2,
-    capacity: 75,
-    dept: 'GKB',
-    accentColor: 'bg-amber-500',
-    facilities: ['2 AC', 'Proyektor HD', 'Sound System', 'Wi-Fi Eduroam'],
-    schedules: {
-      Senin: {
-        sesi3: { id: 's-34', code: 'UNAND-201', name: 'Kewirausahaan Berbasis Teknologi', classLabel: 'Kelas FTI 2022', lecturer: 'Tim Inkubator', dept: 'GKB', enrolled: 68, capacity: 75, roomName: 'GKB-204', sessionTime: '11:10 - 12:50' },
-      },
-      Selasa: {},
-      Rabu: {
-        sesi2: { id: 's-35', code: 'FTI-1002', name: 'Fisika Dasar untuk TI', classLabel: 'Kelas Bersama FTI', lecturer: 'Dosen Fisika', dept: 'GKB', enrolled: 70, capacity: 75, roomName: 'GKB-204', sessionTime: '09:20 - 11:00' },
-      },
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-  {
-    id: 'r-gkb302',
-    code: 'GKB-302',
-    name: 'GKB-302 (Teori Bersama)',
-    type: 'Teori',
-    building: 'GKB',
-    floor: 3,
-    capacity: 65,
-    dept: 'GKB',
-    accentColor: 'bg-amber-500',
-    facilities: ['2 AC', 'Proyektor', 'Whiteboard Magnetic'],
-    schedules: {
-      Senin: {},
-      Selasa: {
-        sesi4: { id: 's-36', code: 'UNAND-104', name: 'Bahasa Inggris Saintifik', classLabel: 'Kelas SI & TK', lecturer: 'Dosen Bahasa', dept: 'GKB', enrolled: 60, capacity: 65, roomName: 'GKB-302', sessionTime: '13:30 - 15:10' },
-      },
-      Rabu: {},
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-  {
-    id: 'r-g102',
-    code: 'G-102',
-    name: 'G-102 (Teori Besar FTI Bersama)',
-    type: 'Teori',
-    building: 'Gedung FTI',
-    floor: 1,
-    capacity: 70,
-    dept: 'GKB',
-    accentColor: 'bg-blue-600',
-    facilities: ['3 AC', 'Dual Smart Proyektor', 'Sound System', 'Tiered Amphitheater'],
-    schedules: {
-      Senin: {
-        sesi2: { id: 's-37', code: 'SI-2102', name: 'Rekayasa Web', classLabel: 'Kelas C', lecturer: 'Fikri, M.Kom', dept: 'SI', enrolled: 45, capacity: 70, roomName: 'G-102', sessionTime: '09:20 - 11:00' },
-        sesi4: { id: 's-38', code: 'IF-3301', name: 'Kriptografi & Keamanan', classLabel: 'Kelas B', lecturer: 'Prof. Asril, M.Sc', dept: 'IF', enrolled: 48, capacity: 70, roomName: 'G-102', sessionTime: '13:30 - 15:10' },
-        sesi5: { id: 's-39', code: 'SI-3205', name: 'Etika Profesi TI', classLabel: 'Kelas A', lecturer: 'Dr. Rahmi, M.Kom', dept: 'SI', enrolled: 42, capacity: 70, roomName: 'G-102', sessionTime: '15:30 - 17:10' },
-      },
-      Selasa: {},
-      Rabu: {
-        sesi1: { id: 's-40', code: 'FTI-2001', name: 'Statistika Komputasi', classLabel: 'Kelas Bersama SI-IF', lecturer: 'Dwi, M.T.', dept: 'GKB', enrolled: 65, capacity: 70, roomName: 'G-102', sessionTime: '07:30 - 09:10' },
-      },
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-  {
-    id: 'r-seminar',
-    code: 'SEM-FTI',
-    name: 'Ruang Seminar FTI (Dekanat)',
-    type: 'Seminar',
-    building: 'Gedung FTI',
-    floor: 2,
-    capacity: 100,
-    dept: 'GKB',
-    accentColor: 'bg-purple-600',
-    facilities: ['Hybrid Teleconference', 'Microphone Ceiling Array', '3 Smart Display 85"', 'Izin Dekanat'],
-    schedules: {
-      Senin: {},
-      Selasa: {},
-      Rabu: {},
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-
-  // ── Ruangan Departemen Informatika (IF) ──
-  {
-    id: 'r-g201',
-    code: 'G-201',
-    name: 'G-201 (Teori IF)',
-    type: 'Teori',
-    building: 'Gedung FTI',
-    floor: 2,
-    capacity: 60,
-    dept: 'IF',
-    accentColor: 'bg-blue-900',
-    facilities: ['2 AC', 'Proyektor Smart HDMI', 'Whiteboard Magnetic'],
-    schedules: {
-      Senin: {
-        sesi2: { id: 's-41', code: 'IF-1102', name: 'Matematika Diskrit', classLabel: 'Kelas A', lecturer: 'Dr. Defri, M.Si', dept: 'IF', enrolled: 55, capacity: 60, roomName: 'G-201', sessionTime: '09:20 - 11:00' },
-        sesi3: { id: 's-42', code: 'IF-1102', name: 'Matematika Diskrit', classLabel: 'Kelas B', lecturer: 'Dr. Defri, M.Si', dept: 'IF', enrolled: 53, capacity: 60, roomName: 'G-201', sessionTime: '11:10 - 12:50' },
-        sesi5: { id: 's-43', code: 'TK-1205', name: 'Elektronika Digital', classLabel: 'Kelas A', lecturer: 'Dwi, M.T.', dept: 'TK', enrolled: 42, capacity: 60, roomName: 'G-201', sessionTime: '15:30 - 17:10' },
-      },
-      Selasa: {},
-      Rabu: {},
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-  {
-    id: 'r-g205',
-    code: 'G-205',
-    name: 'G-205 (Teori IF)',
-    type: 'Teori',
-    building: 'Gedung FTI',
-    floor: 2,
-    capacity: 45,
-    dept: 'IF',
-    accentColor: 'bg-blue-900',
-    facilities: ['2 AC', 'Proyektor HDMI', 'Sound System'],
-    schedules: {
-      Senin: {
-        sesi1: { id: 's-44', code: 'TI-1002', name: 'Pengantar Pemrograman C++', classLabel: 'Kelas A', lecturer: 'Tim Dosen IF', dept: 'IF', enrolled: 42, capacity: 45, roomName: 'G-205', sessionTime: '07:30 - 09:10' },
-        sesi2: { id: 's-45', code: 'TI-1002', name: 'Pengantar Pemrograman C++', classLabel: 'Kelas B', lecturer: 'Tim Dosen IF', dept: 'IF', enrolled: 40, capacity: 45, roomName: 'G-205', sessionTime: '09:20 - 11:00' },
-        sesi4: { id: 's-46', code: 'IF-3204', name: 'Teori Bahasa & Otomata', classLabel: 'Kelas A', lecturer: 'Hasdi, M.Kom', dept: 'IF', enrolled: 38, capacity: 45, roomName: 'G-205', sessionTime: '13:30 - 15:10' },
-      },
-      Selasa: {},
-      Rabu: {},
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-  {
-    id: 'r-lab-soft-1',
-    code: 'LAB-IF-01',
-    name: 'Lab Software 1 (Lab Terpadu IF)',
-    type: 'Lab',
-    building: 'Gedung FTI',
-    floor: 2,
-    capacity: 40,
-    dept: 'IF',
-    accentColor: 'bg-blue-900',
-    facilities: ['40 Workstations i7/GPU', 'AC Sentral', 'Server Komputasi', 'LAN Gigabit'],
-    schedules: {
-      Senin: {
-        sesi1: { id: 's-47', code: 'PRAK-IF101', name: 'Praktikum Dasar Pemrograman', classLabel: 'Shift 1', lecturer: 'Asisten Lab IF', dept: 'IF', enrolled: 38, capacity: 40, roomName: 'LAB-IF-01', sessionTime: '07:30 - 09:10' },
-        sesi2: { id: 's-48', code: 'PRAK-IF101', name: 'Praktikum Dasar Pemrograman', classLabel: 'Shift 2', lecturer: 'Asisten Lab IF', dept: 'IF', enrolled: 40, capacity: 40, roomName: 'LAB-IF-01', sessionTime: '09:20 - 11:00' },
-        sesi3: { id: 's-49', code: 'PRAK-IF201', name: 'Praktikum Pemrograman Web', classLabel: 'Shift 1', lecturer: 'Asisten Lab IF', dept: 'IF', enrolled: 39, capacity: 40, roomName: 'LAB-IF-01', sessionTime: '11:10 - 12:50' },
-        sesi4: { id: 's-50', code: 'PRAK-IF302', name: 'Praktikum Basis Data Lanjut', classLabel: 'Shift A', lecturer: 'Lab Terpadu IF', dept: 'IF', enrolled: 39, capacity: 40, roomName: 'LAB-IF-01', sessionTime: '13:30 - 15:10' },
-      },
-      Selasa: {},
-      Rabu: {},
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-
-  // ── Ruangan Departemen Teknik Komputer (TK) ──
-  {
-    id: 'r-h102',
-    code: 'H-102',
-    name: 'H-102 (Teori TK)',
-    type: 'Teori',
-    building: 'Gedung FTI',
-    floor: 1,
-    capacity: 45,
-    dept: 'TK',
-    accentColor: 'bg-green-800',
-    facilities: ['2 AC', 'Smart TV 65"', 'Workbench Meja Lab'],
-    schedules: {
-      Senin: {
-        sesi1: { id: 's-51', code: 'TK-2101', name: 'Rangkaian Logika Digital', classLabel: 'Kelas A', lecturer: 'Darwison, M.T.', dept: 'TK', enrolled: 38, capacity: 45, roomName: 'H-102', sessionTime: '07:30 - 09:10' },
-        sesi4: { id: 's-52', code: 'TK-3103', name: 'Arsitektur Komputer Modern', classLabel: 'Kelas B', lecturer: 'Dr. Eng. Firdaus', dept: 'TK', enrolled: 40, capacity: 45, roomName: 'H-102', sessionTime: '13:30 - 15:10' },
-      },
-      Selasa: {},
-      Rabu: {},
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-  {
-    id: 'r-lab-hard',
-    code: 'LAB-TK-02',
-    name: 'Lab Hardware & IoT (TK)',
-    type: 'Lab',
-    building: 'Gedung FTI',
-    floor: 3,
-    capacity: 35,
-    dept: 'TK',
-    accentColor: 'bg-green-800',
-    facilities: ['35 Modul IoT Workbench', 'Oscilloscope', 'Kit ESP32', 'Smart TV'],
-    schedules: {
-      Senin: {
-        sesi3: { id: 's-53', code: 'TK-2201', name: 'Sistem Embedded & IoT', classLabel: 'Kelas B', lecturer: 'Dr. Eng. Firdaus', dept: 'TK', enrolled: 30, capacity: 35, roomName: 'LAB-TK-02', sessionTime: '11:10 - 12:50' },
-      },
-      Selasa: {},
-      Rabu: {},
-      Kamis: {},
-      Jumat: {},
-    },
-  },
-];
 
 // ─── Pop-up Modal Cari Kelas Pengganti (Flow 3-Step: Form -> Results -> Confirm) ──
 interface CariKelasPenggantiModalProps {
@@ -636,8 +317,12 @@ const CariKelasPenggantiModal: React.FC<CariKelasPenggantiModalProps> = ({
   }, [course, allRooms]);
 
   // Form states
-  const [formDay, setFormDay] = useState<'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat'>(originalDay);
-  const [formDate, setFormDate] = useState<string>(course.tanggalAsli || dayDateMapping[originalDay]?.dateStr || '2024-11-25');
+  // Pencarian hanya mulai hari ini: tanggal yang sudah lewat digeser ke hari kerja terdekat
+  const initialFormDate = clampSearchDate(course.tanggalAsli || dayDateMapping[originalDay]?.dateStr);
+  const [formDay, setFormDay] = useState<'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat'>(
+    (dayNameOf(initialFormDate) as HariKerja) || originalDay
+  );
+  const [formDate, setFormDate] = useState<string>(initialFormDate);
 
   // Parse time
   const timeParts = (course.sessionTime || '07:30 - 09:10').split(' - ');
@@ -739,6 +424,10 @@ const CariKelasPenggantiModal: React.FC<CariKelasPenggantiModalProps> = ({
       setValidationError('Tanggal pelaksanaan wajib diisi.');
       return;
     }
+    if (isBeforeToday(formDate)) {
+      setValidationError(`Pencarian hanya bisa mulai hari ini (${formatDdMmYyyy(todayIso())}).`);
+      return;
+    }
     if (!formTimeStart || !formTimeEnd) {
       setValidationError('Jam mulai dan jam selesai wajib diisi.');
       return;
@@ -772,7 +461,7 @@ const CariKelasPenggantiModal: React.FC<CariKelasPenggantiModalProps> = ({
               return base || {
                 id: String(r.id_ruang), code: r.kode_ruang, name: r.kode_ruang, type: 'Teori' as const,
                 building: r.gedung, floor: r.lantai, capacity: r.kapasitas, dept: 'GKB' as const,
-                isShared: true, accentColor: 'bg-amber-500', facilities: [], schedules: {},
+                isShared: true, accentColor: 'bg-amber-500', facilities: [], schedules: {}, timeline: {},
               };
             })
           );
@@ -947,6 +636,7 @@ const CariKelasPenggantiModal: React.FC<CariKelasPenggantiModalProps> = ({
                   </label>
                   <input
                     type="date"
+                    min={todayIso()}
                     value={formDate}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1100,7 +790,7 @@ const CariKelasPenggantiModal: React.FC<CariKelasPenggantiModalProps> = ({
                   <div className="flex flex-col sm:flex-row items-center justify-center gap-2 text-xs">
                     <span className="text-slate-500">Saran:</span>
                     <button
-                      onClick={() => { setFormDay('Selasa'); setFormDate(dayDateMapping['Selasa']?.dateStr || '2024-11-26'); setStep('form'); }}
+                      onClick={() => { setFormDay('Selasa'); setFormDate(upcomingDateOf('Selasa')); setStep('form'); }}
                       className="text-blue-700 hover:underline font-semibold"
                     >Coba hari Selasa</button>
                     <span className="text-slate-300">|</span>
@@ -1317,7 +1007,7 @@ const CariRuangKosongModal: React.FC<CariRuangKosongModalProps> = ({
   const [step, setStep] = useState<'form' | 'results' | 'confirm'>('form');
 
   // Form states - ONLY uses Tanggal Pelaksanaan
-  const [formDate, setFormDate] = useState<string>(defaultDate || '2024-11-25');
+  const [formDate, setFormDate] = useState<string>(clampSearchDate(defaultDate));
   const [formTimeStart, setFormTimeStart] = useState('07:30');
   const [formTimeEnd, setFormTimeEnd] = useState('09:10');
   const [formMinCapacity, setFormMinCapacity] = useState(30);
@@ -1406,6 +1096,10 @@ const CariRuangKosongModal: React.FC<CariRuangKosongModalProps> = ({
   const handleSearch = () => {
     if (!formDate) {
       setValidationError('Tanggal pelaksanaan wajib diisi.');
+      return;
+    }
+    if (isBeforeToday(formDate)) {
+      setValidationError(`Pencarian hanya bisa mulai hari ini (${formatDdMmYyyy(todayIso())}).`);
       return;
     }
     if (!formTimeStart || !formTimeEnd) {
@@ -1513,6 +1207,7 @@ const CariRuangKosongModal: React.FC<CariRuangKosongModalProps> = ({
                   </label>
                   <input
                     type="date"
+                    min={todayIso()}
                     value={formDate}
                     onChange={(e) => {
                       setFormDate(e.target.value);
@@ -1830,6 +1525,235 @@ const CariRuangKosongModal: React.FC<CariRuangKosongModalProps> = ({
   );
 };
 
+// ─── Pop-up Cari Ruang Kosong (Admin): per tanggal & jam, langsung dari database ──
+const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const hariDariTanggal = (iso: string) => {
+  const [y, m, d] = (iso || '').split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return NAMA_HARI[new Date(y, m - 1, d).getDay()];
+};
+
+const AdminCariRuangKosongModal: React.FC<{
+  defaultDate: string;
+  onClose: () => void;
+}> = ({ defaultDate, onClose }) => {
+  const [date, setDate] = useState<string>(clampSearchDate(defaultDate));
+  const [timeStart, setTimeStart] = useState('07:30');
+  const [timeEnd, setTimeEnd] = useState('09:10');
+  const [minCapacity, setMinCapacity] = useState(0);
+  const [building, setBuilding] = useState<'Semua' | 'G' | 'H'>('Semua');
+  const [accessibleOnly, setAccessibleOnly] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<AvailableRoomsByDayResponse | null>(null);
+
+  const dayName = hariDariTanggal(date);
+  const isWeekend = dayName === 'Sabtu' || dayName === 'Minggu';
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!date) {
+      setError('Tanggal wajib diisi.');
+      return;
+    }
+    if (isBeforeToday(date)) {
+      setError(`Pencarian hanya bisa mulai hari ini (${formatDdMmYyyy(todayIso())}).`);
+      return;
+    }
+    if (isWeekend) {
+      setError(`Tanggal yang dipilih jatuh pada hari ${dayName}. Pilih tanggal Senin sampai Jumat.`);
+      return;
+    }
+    if (!timeStart || !timeEnd || toMinutes(timeEnd) <= toMinutes(timeStart)) {
+      setError('Jam selesai harus lebih akhir dari jam mulai.');
+      return;
+    }
+    setError(null);
+    setIsSearching(true);
+    try {
+      const res = await apiService.findAvailableRoomsByDay({
+        tanggal: date,
+        jam_mulai: timeStart,
+        jam_selesai: timeEnd,
+        min_kapasitas: minCapacity || 0,
+        gedung: building,
+        ramah_disabilitas: accessibleOnly,
+      });
+      setResult(res);
+    } catch (err) {
+      setResult(null);
+      setError(err instanceof Error ? err.message : 'Gagal mencari ruang kosong.');
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const fieldClass =
+    'w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="admin-cari-ruang-title"
+    >
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="bg-emerald-700 text-white px-6 py-4 flex items-start justify-between gap-4 shrink-0">
+          <div>
+            <h2 id="admin-cari-ruang-title" className="text-base font-black leading-snug">Cari Ruang Kosong</h2>
+            <p className="text-xs text-emerald-100 mt-0.5">
+              Berdasarkan jadwal nyata pada tanggal yang dipilih: jadwal kuliah rutin dan pertemuan pengganti.
+            </p>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-lg hover:bg-emerald-600" aria-label="Tutup">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSearch} className="p-5 space-y-3 border-b border-slate-100 shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="col-span-2">
+              <label htmlFor="acr-tanggal" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Tanggal{dayName && <span className={isWeekend ? 'text-rose-600' : 'text-slate-400'}> ({dayName})</span>}
+              </label>
+              <input
+                id="acr-tanggal"
+                type="date"
+                min={todayIso()}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className={fieldClass}
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="acr-mulai" className="block text-[11px] font-semibold text-slate-600 mb-1">Jam Mulai</label>
+              <input
+                id="acr-mulai"
+                type="time"
+                min="07:30"
+                max="17:40"
+                value={timeStart}
+                onChange={(e) => setTimeStart(e.target.value)}
+                className={fieldClass}
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="acr-selesai" className="block text-[11px] font-semibold text-slate-600 mb-1">Jam Selesai</label>
+              <input
+                id="acr-selesai"
+                type="time"
+                min="07:30"
+                max="17:40"
+                value={timeEnd}
+                onChange={(e) => setTimeEnd(e.target.value)}
+                className={fieldClass}
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="acr-kapasitas" className="block text-[11px] font-semibold text-slate-600 mb-1">Kapasitas Min.</label>
+              <input
+                id="acr-kapasitas"
+                type="number"
+                min={0}
+                value={minCapacity}
+                onChange={(e) => setMinCapacity(Math.max(0, Number(e.target.value) || 0))}
+                className={fieldClass}
+              />
+            </div>
+            <div>
+              <label htmlFor="acr-gedung" className="block text-[11px] font-semibold text-slate-600 mb-1">Gedung</label>
+              <select id="acr-gedung" value={building} onChange={(e) => setBuilding(e.target.value as 'Semua' | 'G' | 'H')} className={fieldClass}>
+                <option value="Semua">Semua Gedung</option>
+                <option value="G">Gedung G</option>
+                <option value="H">Gedung H</option>
+              </select>
+            </div>
+            <label className="col-span-2 flex items-center gap-2 self-end pb-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                id="acr-ramah"
+                type="checkbox"
+                checked={accessibleOnly}
+                onChange={(e) => setAccessibleOnly(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300"
+              />
+              Hanya ruang ramah disabilitas
+            </label>
+          </div>
+          {error && (
+            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={isSearching}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-60"
+            >
+              <Search className="w-3.5 h-3.5" />
+              {isSearching ? 'Mencari...' : 'Cari Ruang Kosong'}
+            </button>
+          </div>
+        </form>
+
+        <div className="p-5 overflow-y-auto min-h-[120px]">
+          {!result && !isSearching && (
+            <p className="text-xs text-slate-500 text-center py-6">
+              Pilih hari dan jam, lalu tekan <strong>Cari Ruang Kosong</strong>.
+            </p>
+          )}
+          {result && (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-600">
+                <strong className="text-slate-900">{result.rooms.length}</strong> dari {result.total_ruang_sesuai_kriteria} ruang
+                yang sesuai kriteria kosong pada{' '}
+                <strong>
+                  {result.hari}
+                  {result.tanggal
+                    ? `, ${new Date(`${result.tanggal}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`
+                    : ''}
+                  , {result.jam_mulai}–{result.jam_selesai}
+                </strong>
+                .
+              </p>
+              {result.rooms.length === 0 ? (
+                <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-3">
+                  Tidak ada ruang kosong pada waktu tersebut. Coba sesi lain, kurangi kapasitas minimum, atau pilih semua gedung.
+                </div>
+              ) : (
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {result.rooms.map((r) => (
+                    <li key={r.id_ruang} className="border border-slate-200 rounded-lg p-3 flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-900">{r.kode_ruang}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {r.gedung} • Lantai {r.lantai} • {r.kapasitas} kursi
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                          r.ramah_disabilitas ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {r.ramah_disabilitas ? 'Ramah disabilitas' : 'Akses tangga'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const HeatmapRuangPage: React.FC = () => {
   const {
     currentUser,
@@ -1845,8 +1769,11 @@ export const HeatmapRuangPage: React.FC = () => {
 
   // Data ruang & jadwal diambil dari database (MySQL) saat backend terhubung.
   const isDbConnected = backendStatus === 'connected';
+  // Semua peran (termasuk admin) memakai jadwal nyata per tanggal: rutin + pertemuan pengganti.
+  const isAdmin = currentRole === 'admin';
   const baseRooms = useMemo<RoomDefinition[]>(() => {
-    if (!isDbConnected) return MASTER_ROOMS;
+    // Tanpa koneksi database tidak ada data yang ditampilkan (tidak memakai data contoh)
+    if (!isDbConnected) return [];
     return buildRoomsFromDb(ctxRooms, latestCPSATResult ? ctxSchedule : []);
   }, [isDbConnected, ctxRooms, ctxSchedule, latestCPSATResult]);
 
@@ -1942,7 +1869,8 @@ export const HeatmapRuangPage: React.FC = () => {
   const [isGeneralSearchModalOpen, setIsGeneralSearchModalOpen] = useState(false);
   const [selectedSlotForBooking, setSelectedSlotForBooking] = useState<{
     room: RoomDefinition;
-    sessionKey: 'sesi1' | 'sesi2' | 'sesi3' | 'sesi4' | 'sesi5';
+    start: string; // "HH:MM" awal slot 50 menit yang diklik
+    end: string;
     sessionLabel: string;
   } | null>(null);
 
@@ -1982,44 +1910,61 @@ export const HeatmapRuangPage: React.FC = () => {
       const roomGedung = room.code.startsWith('H') ? 'Gedung H' : 'Gedung G';
       if (selectedBuilding !== 'Semua' && roomGedung !== selectedBuilding) return false;
 
-      // 3. Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchRoom = room.code.toLowerCase().includes(q) || room.name.toLowerCase().includes(q);
-        const daySched = room.schedules[selectedDay] || {};
-        const matchCourse = Object.values(daySched).some(
-          (c) => c && (c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q) || c.lecturer.toLowerCase().includes(q))
-        );
-        if (!matchRoom && !matchCourse) return false;
+      // 3. Pencarian: hanya kode ruang, nama ruang, dan gedung (sama dengan halaman Inventaris)
+      if (
+        !matchesRoomSearch(searchQuery, {
+          code: room.code,
+          rawName: rawRoomName(room.name, room.rawName),
+          building: room.building,
+        })
+      ) {
+        return false;
       }
 
       return true;
     });
-  }, [allRooms, activeProdiView, selectedBuilding, searchQuery, selectedDay]);
+  }, [allRooms, activeProdiView, selectedBuilding, searchQuery]);
+
+  // Unduh matriks pemakaian ruang dari database (Excel, sesuai filter gedung)
+  const [isDownloadingMatrix, setIsDownloadingMatrix] = useState(false);
+  const handleDownloadMatrix = async () => {
+    if (isDownloadingMatrix) return;
+    setIsDownloadingMatrix(true);
+    try {
+      const filename = await apiService.exportRoomMatrixExcel({
+        hari: selectedDay,
+        building: selectedBuilding,
+        tanggal: selectedDate,
+      });
+      showToast(`Matriks pemakaian ruang berhasil diunduh (${filename}).`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal mengunduh matriks pemakaian ruang.', 'error');
+    } finally {
+      setIsDownloadingMatrix(false);
+    }
+  };
 
   // Calculate dynamic metrics based on visible rooms
   const totalVisibleRooms = visibleRooms.length;
 
-  const totalPossibleSlots = totalVisibleRooms * 5;
+  // Slot 50 menit (07:30–17:40) yang beririsan dengan kelas dihitung terisi
+  const isSlotBusy = (items: CourseScheduleCell[], slot: { start: number; end: number }) =>
+    items.some((c) => (c.startMin ?? 0) < slot.end && (c.endMin ?? 0) > slot.start);
+  const totalPossibleSlots = totalVisibleRooms * TIMELINE_SLOTS.length;
   const occupiedSlotsCount = visibleRooms.reduce((acc, r) => {
-    const s = r.schedules[selectedDay] || {};
-    return acc + Object.keys(s).length;
+    const items = r.timeline[selectedDay] || [];
+    return acc + TIMELINE_SLOTS.filter((slot) => isSlotBusy(items, slot)).length;
   }, 0);
   const freeSlotsCount = Math.max(0, totalPossibleSlots - occupiedSlotsCount);
-  const avgOccupancy = totalPossibleSlots > 0 ? Math.round((occupiedSlotsCount / totalPossibleSlots) * 100) : 0;
 
   // Handle slot action
-  const handleSlotClick = (
-    room: RoomDefinition,
-    sessionKey: 'sesi1' | 'sesi2' | 'sesi3' | 'sesi4' | 'sesi5',
-    sessionLabel: string
-  ) => {
-    setSelectedSlotForBooking({ room, sessionKey, sessionLabel });
+  const handleSlotClick = (room: RoomDefinition, start: string, end: string) => {
+    setSelectedSlotForBooking({ room, start, end, sessionLabel: `${start}–${end}` });
     if (currentRole === 'dosen' && myClasses.length > 0) {
       const first = myClasses[0];
       setSlotClassId(first.id_jadwal);
       setSlotMeeting(first.current_meeting);
-      setSlotDate(selectedDate);
+      setSlotDate(clampSearchDate(selectedDate));
     }
   };
 
@@ -2036,9 +1981,15 @@ export const HeatmapRuangPage: React.FC = () => {
         showToast('Pilih kelas yang Anda ampu terlebih dahulu.', 'warning');
         return;
       }
-      const ses = HEATMAP_SESSIONS.find((x) => x.key === selectedSlotForBooking.sessionKey) || HEATMAP_SESSIONS[0];
+      const tanggalPengganti = slotDate || selectedDate;
+      if (isBeforeToday(tanggalPengganti)) {
+        showToast(`Tanggal pengganti tidak boleh sebelum hari ini (${formatDdMmYyyy(todayIso())}).`, 'warning');
+        return;
+      }
+      // Mulai pada awal slot 50 menit yang diklik, durasi mengikuti durasi kelas
+      const jamMulai = selectedSlotForBooking.start;
       const durasi = toMinutes(cls.end_time) - toMinutes(cls.start_time);
-      const endMin = toMinutes(ses.start) + (durasi > 0 ? durasi : 100);
+      const endMin = toMinutes(jamMulai) + (durasi > 0 ? durasi : 100);
       const jamSelesai = `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
       setIsSavingSlot(true);
       apiService
@@ -2046,8 +1997,8 @@ export const HeatmapRuangPage: React.FC = () => {
           email: currentUser.email,
           id_jadwal: cls.id_jadwal,
           pertemuan_ke: slotMeeting,
-          tanggal: slotDate || selectedDate,
-          jam_mulai: ses.start,
+          tanggal: tanggalPengganti,
+          jam_mulai: jamMulai,
           jam_selesai: jamSelesai,
           id_ruang: Number(selectedSlotForBooking.room.id),
         })
@@ -2061,37 +2012,7 @@ export const HeatmapRuangPage: React.FC = () => {
       return;
     }
 
-    if (replacementStudents > selectedSlotForBooking.room.capacity) {
-      showToast(
-        `Perhatian: Jumlah mahasiswa (${replacementStudents}) melampaui kapasitas ruang ${selectedSlotForBooking.room.code} (${selectedSlotForBooking.room.capacity} kursi)!`,
-        'warning'
-      );
-    }
-
-    // Add schedule dynamically
-    const newCell: CourseScheduleCell = {
-      id: `rep-${Date.now()}`,
-      code: replacementCourse.split(' - ')[0],
-      name: `${replacementCourse.split(' - ')[1] || replacementCourse} (Pengganti)`,
-      classLabel: replacementClass,
-      lecturer: currentUser.name || 'Dr. Eng. Rahmad, M.T.',
-      dept: activeProdiView === 'ALL' ? 'SI' : activeProdiView,
-      enrolled: replacementStudents,
-      capacity: selectedSlotForBooking.room.capacity,
-      roomName: selectedSlotForBooking.room.code,
-      sessionTime: selectedSlotForBooking.sessionLabel,
-    };
-
-    if (!selectedSlotForBooking.room.schedules[selectedDay]) {
-      selectedSlotForBooking.room.schedules[selectedDay] = {};
-    }
-    selectedSlotForBooking.room.schedules[selectedDay][selectedSlotForBooking.sessionKey] = newCell;
-
-    setSelectedSlotForBooking(null);
-    showToast(
-      `Kuliah pengganti ${newCell.name} berhasil dijadwalkan di ${selectedSlotForBooking.room.code} (${selectedDay}, ${selectedSlotForBooking.sessionLabel})!`,
-      'success'
-    );
+    showToast('Server belum terhubung ke database. Jadwal pengganti tidak dapat disimpan.', 'error');
   };
 
   // Submit Student Study Reservation
@@ -2140,13 +2061,15 @@ export const HeatmapRuangPage: React.FC = () => {
   };
 
   // Helper component for schedule cell (Pastel card, click for details)
-  const RenderCourseCell: React.FC<{ item: CourseScheduleCell }> = ({ item }) => {
+  const RenderCourseCell: React.FC<{ item: CourseScheduleCell; fill?: boolean }> = ({ item, fill }) => {
+    // fill: isi penuh tinggi blok pada garis waktu
+    const sizing = fill ? 'h-full overflow-hidden' : 'min-h-[58px]';
     // Filter departemen: kelas departemen lain tetap ditandai terisi, tapi diredam
     if (activeProdiView !== 'ALL' && item.dept !== activeProdiView) {
       const deptName = item.dept === 'GKB' ? 'Bersama' : getProdiFullName(item.dept);
       return (
         <div
-          className="w-full min-h-[58px] p-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-400 flex flex-col justify-center"
+          className={`w-full ${sizing} p-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-400 flex flex-col justify-center`}
           title={`Terisi oleh kelas departemen ${deptName}`}
         >
           <div className="text-[11px] font-semibold">Terisi</div>
@@ -2163,8 +2086,8 @@ export const HeatmapRuangPage: React.FC = () => {
       <button
         type="button"
         onClick={() => setSelectedCourseDetail(item)}
-        className={`w-full text-left p-2 rounded-lg border border-l-4 transition-all shadow-2xs cursor-pointer group ${cardColor}`}
-        title="Klik untuk melihat detail lengkap mata kuliah & kapasitas"
+        className={`w-full ${fill ? 'h-full overflow-hidden' : ''} text-left p-2 rounded-lg border border-l-4 transition-all shadow-2xs cursor-pointer group ${cardColor}`}
+        title={`${item.name} • ${item.classLabel} • ${item.sessionTime} — klik untuk detail`}
       >
         {own && (
           <div className="mb-0.5 mr-1 inline-block text-[9px] font-extrabold uppercase tracking-wide bg-yellow-400 text-yellow-950 px-1.5 rounded">
@@ -2190,21 +2113,22 @@ export const HeatmapRuangPage: React.FC = () => {
   // Helper component for empty slot (Clean, hover-only "+ Pilih Ruang")
   const RenderEmptySlot: React.FC<{
     room: RoomDefinition;
-    sessionKey: 'sesi1' | 'sesi2' | 'sesi3' | 'sesi4' | 'sesi5';
-    sessionLabel: string;
-  }> = ({ room, sessionKey, sessionLabel }) => {
+    start: string;
+    end: string;
+  }> = ({ room, start, end }) => {
+    const sessionLabel = `${start}–${end}`;
     if (currentRole === 'admin' || currentRole === 'mahasiswa') {
       return (
         <div
-          className="w-full h-full min-h-[58px] rounded-lg border border-dashed border-slate-200"
+          className="w-full h-full rounded-lg border border-dashed border-slate-200"
           title={`Slot Kosong: ${room.code} (${sessionLabel})`}
         />
       );
     }
     return (
       <div
-        onClick={() => handleSlotClick(room, sessionKey, sessionLabel)}
-        className="group relative w-full h-full min-h-[58px] rounded-lg border border-dashed border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 flex items-center justify-center transition-all cursor-pointer p-1"
+        onClick={() => handleSlotClick(room, start, end)}
+        className="group relative w-full h-full rounded-lg border border-dashed border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 flex items-center justify-center transition-all cursor-pointer p-1"
         title={`Slot Kosong: ${room.code} (${sessionLabel}) - Klik untuk ${
           currentRole === 'dosen' ? 'ajukan ruang pengganti' : 'cek ruang & reservasi'
         }`}
@@ -2238,22 +2162,17 @@ export const HeatmapRuangPage: React.FC = () => {
             <span>Cari Ruang Kosong</span>
           </button>
 
-          {/* Info hint for Cari Kelas Pengganti */}
-          <button
-            onClick={() => showToast('Klik kartu mata kuliah di heatmap untuk membuka fitur Cari Kelas Pengganti.', 'info')}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs transition-colors"
-          >
-            <Info className="w-3.5 h-3.5 text-slate-500" />
-            <span>Cara Cari Kelas Pengganti</span>
-          </button>
+          {/* Info hint for Cari Kelas Pengganti (admin tidak membuat kelas pengganti) */}
+          {!isAdmin && (
+            <button
+              onClick={() => showToast('Klik kartu mata kuliah di heatmap untuk membuka fitur Cari Kelas Pengganti.', 'info')}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs transition-colors"
+            >
+              <Info className="w-3.5 h-3.5 text-slate-500" />
+              <span>Cara Cari Kelas Pengganti</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => showToast('Mengunduh matriks pemakaian ruang perkuliahan (PDF)...', 'info')}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs transition-colors"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>Unduh Matriks</span>
-          </button>
         </div>
       </div>
 
@@ -2277,7 +2196,7 @@ export const HeatmapRuangPage: React.FC = () => {
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-              Slot Kosong Hari Ini
+              Slot Kosong {selectedDay} {formatDdMmYyyy(selectedDate)}
             </span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <Calendar className="w-3.5 h-3.5" />
@@ -2285,7 +2204,7 @@ export const HeatmapRuangPage: React.FC = () => {
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="text-2xl font-black text-emerald-700">{freeSlotsCount}</span>
-            <span className="text-xs text-slate-500">Slot Sesi</span>
+            <span className="text-xs text-slate-500">Slot 50 Menit</span>
           </div>
         </div>
 
@@ -2314,123 +2233,92 @@ export const HeatmapRuangPage: React.FC = () => {
         )}
       </div>
 
-      {/* ── Filter and Pastel Legend Bar ── */}
-      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        {/* Day Pills (tanpa tanggal) */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-lg">
-          {days.map((day) => {
-            const isSelected = selectedDay === day;
-            return (
-              <button
-                key={day}
-                onClick={() => handleSelectDayWithDate(day)}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
-                  isSelected
-                    ? 'bg-[#082c78] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {day}
-                <span className={`block text-[9px] font-medium ${isSelected ? 'text-blue-100' : 'text-slate-400'}`}>
-                  {dayDateMapping[day].displayDate}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+      {/* ── Bar: hari (memanjang) + filter gedung, pencarian, unduh matriks ── */}
+      <RoomScheduleToolbar
+        days={days}
+        selectedDay={selectedDay}
+        onSelectDay={(day) => handleSelectDayWithDate(day as HariKerja)}
+        dayDates={Object.fromEntries(days.map((d) => [d, dayDateMapping[d].displayDate]))}
+        buildingOptions={['Semua', 'Gedung G', 'Gedung H']}
+        building={selectedBuilding}
+        onBuildingChange={setSelectedBuilding}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        download={{
+          label: 'Unduh Matriks',
+          busy: isDownloadingMatrix,
+          disabled: !isDbConnected,
+          title: `Unduh matriks pemakaian ruang minggu ${dayDateMapping.Senin.displayDate} s.d. ${dayDateMapping.Jumat.displayDate} (Excel, jadwal nyata per tanggal; sheet ${selectedDay} dibuka pertama)`,
+          onClick: () => void handleDownloadMatrix(),
+        }}
+      />
 
-        {/* Dropdown Filters & Search */}
-        <div className="flex items-center gap-2.5">
-          <select
-            value={selectedBuilding}
-            onChange={(e) => setSelectedBuilding(e.target.value)}
-            className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 bg-white focus:outline-none focus:border-blue-500 font-medium"
-          >
-            <option value="Semua">Semua Gedung</option>
-            <option value="Gedung G">Gedung G</option>
-            <option value="Gedung H">Gedung H</option>
-          </select>
-
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari ruang / mata kuliah..."
-              className="text-xs border border-slate-200 rounded-lg pl-8 pr-2.5 py-1.5 text-slate-700 bg-white focus:outline-none focus:border-blue-500 w-44"
-            />
-          </div>
-        </div>
-
-        {/* Soft Pastel Legend per Department */}
-        <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-xs bg-orange-100 border border-orange-300 border-l-2 border-l-orange-500" />
-            <span className="font-medium text-slate-700">Sistem Informasi</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-xs bg-blue-100 border border-blue-300 border-l-2 border-l-blue-900" />
-            <span className="font-medium text-slate-700">Informatika</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-xs bg-green-100 border border-green-300 border-l-2 border-l-green-800" />
-            <span className="font-medium text-slate-700">Teknik Komputer</span>
-          </div>
-          {(currentRole === 'dosen' || currentRole === 'mahasiswa') && (
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-xs bg-yellow-100 border border-yellow-300 border-l-2 border-l-yellow-500" />
-              <span className="font-semibold text-slate-700">Kelas Saya</span>
-            </div>
-          )}
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-xs border border-dashed border-slate-300 bg-slate-50" />
-            <span className="text-slate-500">Slot Kosong</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Heatmap Matrix Table (Exact HeatmapRuangPage Structure) ───── */}
+      {/* ── Heatmap Garis Waktu 07:30–17:40 (pembagian 50 menit) ───── */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th className="py-3 px-4 min-w-[200px] whitespace-nowrap">Ruang Perkuliahan</th>
-                <th className="py-3 px-3 text-center">
-                  <div>07:30 - 09:10</div>
-                  <div className="text-[10px] text-slate-400 font-normal">Sesi 1 (100m)</div>
+                <th className="py-3 px-4 min-w-[200px] whitespace-nowrap sticky left-0 bg-slate-50 z-10 border-r border-slate-100">
+                  Ruang Perkuliahan
                 </th>
-                <th className="py-3 px-3 text-center">
-                  <div>09:20 - 11:00</div>
-                  <div className="text-[10px] text-slate-400 font-normal">Sesi 2 (100m)</div>
-                </th>
-                <th className="py-3 px-3 text-center">
-                  <div>11:10 - 12:50</div>
-                  <div className="text-[10px] text-slate-400 font-normal">Sesi 3 (100m)</div>
-                </th>
-                <th className="py-3 px-2 text-center bg-slate-100/70 w-24">
-                  <div>12:50 - 13:30</div>
-                  <div className="text-[10px] text-slate-400 font-normal">Istirahat (40m)</div>
-                </th>
-                <th className="py-3 px-3 text-center">
-                  <div>13:30 - 15:10</div>
-                  <div className="text-[10px] text-slate-400 font-normal">Sesi 4 (100m)</div>
-                </th>
-                <th className="py-3 px-3 text-center">
-                  <div>15:30 - 17:10</div>
-                  <div className="text-[10px] text-slate-400 font-normal">Sesi 5 (100m)</div>
+                <th className="py-3 px-3">
+                  {/* Label waktu tiap 50 menit (07:30–17:40) + ishoma 12:30–13:30 */}
+                  <div className="relative h-5 min-w-[1040px]">
+                    <span
+                      className="absolute top-0 bottom-0 flex items-center justify-center text-[9px] font-bold text-amber-700 bg-amber-50 rounded normal-case tracking-normal"
+                      style={{ left: `${pctOf(ISHOMA.start)}%`, width: `${pctOf(ISHOMA.end) - pctOf(ISHOMA.start)}%` }}
+                    >
+                      Ishoma
+                    </span>
+                    <span
+                      className="absolute top-0 -translate-x-1/2 font-mono text-[10px] text-slate-500 normal-case tracking-normal"
+                      style={{ left: `${pctOf(ISHOMA.start)}%` }}
+                    >
+                      {toHHMM(ISHOMA.start)}
+                    </span>
+                    {TIMELINE_SLOTS.map((slot) => (
+                      <span
+                        key={slot.start}
+                        className="absolute top-0 -translate-x-1/2 font-mono text-[10px] text-slate-500 normal-case tracking-normal"
+                        style={{ left: `${pctOf(slot.start)}%` }}
+                      >
+                        {toHHMM(slot.start)}
+                      </span>
+                    ))}
+                    <span
+                      className="absolute top-0 -translate-x-full font-mono text-[10px] text-slate-500 normal-case tracking-normal"
+                      style={{ left: '100%' }}
+                    >
+                      {toHHMM(TIMELINE_END)}
+                    </span>
+                  </div>
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {visibleRooms.map((room) => {
-                const daySched = room.schedules[selectedDay] || {};
+                const items = [...(room.timeline[selectedDay] || [])].sort(
+                  (a, b) => (a.startMin ?? 0) - (b.startMin ?? 0)
+                );
+                // Kelas yang tumpang tindih di ruang yang sama ditumpuk pada baris (lane) berbeda
+                const laneEnds: number[] = [];
+                const placed = items.map((item) => {
+                  let lane = laneEnds.findIndex((end) => end <= (item.startMin ?? 0));
+                  if (lane === -1) {
+                    lane = laneEnds.length;
+                    laneEnds.push(0);
+                  }
+                  laneEnds[lane] = item.endMin ?? 0;
+                  return { item, lane };
+                });
+                const laneCount = Math.max(1, laneEnds.length);
+                const LANE_H = 64;
 
                 return (
                   <tr key={room.id} className="hover:bg-slate-50/50 transition-colors">
                     {/* Room Header Info Cell */}
-                    <td className="p-3 border-r border-slate-100 whitespace-nowrap min-w-[200px]">
+                    <td className="p-3 border-r border-slate-100 whitespace-nowrap min-w-[200px] sticky left-0 bg-white z-10">
                       <div className="flex items-center gap-2">
                         <span className={`w-1.5 h-8 rounded-full ${room.accentColor}`} />
                         <div>
@@ -2455,57 +2343,57 @@ export const HeatmapRuangPage: React.FC = () => {
                       </div>
                     </td>
 
-                    {/* Sesi 1 (07:30 - 09:10) */}
-                    <td className="p-2">
-                      {daySched.sesi1 ? (
-                        <RenderCourseCell item={daySched.sesi1} />
-                      ) : (
-                        <RenderEmptySlot room={room} sessionKey="sesi1" sessionLabel="07:30 - 09:10 (Sesi 1)" />
-                      )}
-                    </td>
+                    {/* Garis waktu 07:30–17:40 */}
+                    <td className="p-2 align-top">
+                      <div className="relative min-w-[1040px]" style={{ height: laneCount * LANE_H }}>
+                        {/* Ishoma 12:30–13:30 (bukan slot kuliah) */}
+                        <div
+                          className="absolute top-0 bottom-0 bg-amber-50/70 border-x border-amber-100 flex items-center justify-center"
+                          style={{ left: `${pctOf(ISHOMA.start)}%`, width: `${pctOf(ISHOMA.end) - pctOf(ISHOMA.start)}%` }}
+                          title="Ishoma 12:30–13:30"
+                        >
+                          <span className="text-[9px] font-semibold text-amber-600 [writing-mode:vertical-rl] rotate-180">
+                            ISHOMA
+                          </span>
+                        </div>
 
-                    {/* Sesi 2 (09:20 - 11:00) */}
-                    <td className="p-2">
-                      {daySched.sesi2 ? (
-                        <RenderCourseCell item={daySched.sesi2} />
-                      ) : (
-                        <RenderEmptySlot room={room} sessionKey="sesi2" sessionLabel="09:20 - 11:00 (Sesi 2)" />
-                      )}
-                    </td>
+                        {/* Garis bantu tiap 50 menit */}
+                        {TIMELINE_SLOTS.map((slot) => (
+                          <div
+                            key={`g-${slot.start}`}
+                            className="absolute top-0 bottom-0 border-l border-slate-100"
+                            style={{ left: `${pctOf(slot.start)}%` }}
+                            aria-hidden="true"
+                          />
+                        ))}
 
-                    {/* Sesi 3 (11:10 - 12:50) */}
-                    <td className="p-2">
-                      {daySched.sesi3 ? (
-                        <RenderCourseCell item={daySched.sesi3} />
-                      ) : (
-                        <RenderEmptySlot room={room} sessionKey="sesi3" sessionLabel="11:10 - 12:50 (Sesi 3)" />
-                      )}
-                    </td>
+                        {/* Slot 50 menit yang kosong */}
+                        {TIMELINE_SLOTS.filter((slot) => !isSlotBusy(items, slot)).map((slot) => (
+                          <div
+                            key={`e-${slot.start}`}
+                            className="absolute top-1 bottom-1 px-0.5"
+                            style={{ left: `${pctOf(slot.start)}%`, width: `${pctOf(slot.end) - pctOf(slot.start)}%` }}
+                          >
+                            <RenderEmptySlot room={room} start={toHHMM(slot.start)} end={toHHMM(slot.end)} />
+                          </div>
+                        ))}
 
-                    {/* Istirahat (12:50 - 13:30) */}
-                    <td className="p-2 bg-slate-100/50 text-center">
-                      <div className="flex flex-col items-center justify-center text-slate-400 text-[10px] gap-1 py-3">
-                        <Moon className="w-3.5 h-3.5 text-slate-400" />
-                        <span>Jeda Shalat</span>
+                        {/* Kelas pada jam sebenarnya */}
+                        {placed.map(({ item, lane }) => (
+                          <div
+                            key={`${item.id}-${item.startMin}`}
+                            className="absolute px-0.5"
+                            style={{
+                              left: `${pctOf(item.startMin ?? TIMELINE_START)}%`,
+                              width: `${Math.max(pctOf(item.endMin ?? TIMELINE_START) - pctOf(item.startMin ?? TIMELINE_START), 1)}%`,
+                              top: lane * LANE_H + 4,
+                              height: LANE_H - 8,
+                            }}
+                          >
+                            <RenderCourseCell item={item} fill />
+                          </div>
+                        ))}
                       </div>
-                    </td>
-
-                    {/* Sesi 4 (13:30 - 15:10) */}
-                    <td className="p-2">
-                      {daySched.sesi4 ? (
-                        <RenderCourseCell item={daySched.sesi4} />
-                      ) : (
-                        <RenderEmptySlot room={room} sessionKey="sesi4" sessionLabel="13:30 - 15:10 (Sesi 4)" />
-                      )}
-                    </td>
-
-                    {/* Sesi 5 (15:30 - 17:10) */}
-                    <td className="p-2">
-                      {daySched.sesi5 ? (
-                        <RenderCourseCell item={daySched.sesi5} />
-                      ) : (
-                        <RenderEmptySlot room={room} sessionKey="sesi5" sessionLabel="15:30 - 17:10 (Sesi 5)" />
-                      )}
                     </td>
                   </tr>
                 );
@@ -2514,15 +2402,52 @@ export const HeatmapRuangPage: React.FC = () => {
           </table>
         </div>
 
-        {/* Clean footer bar */}
-        <div className="p-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>
-              Klik <strong>kartu mata kuliah</strong> untuk melihat detail & opsi Cari Kelas Pengganti. Gunakan <strong>Cari Ruang Kosong</strong> untuk pencarian umum.
-            </span>
+        {visibleRooms.length === 0 && (
+          <div className="p-6 text-center text-xs text-slate-500 border-t border-slate-100">
+            {backendStatus === 'checking' ? (
+              'Memuat data ruang dan jadwal dari database...'
+            ) : !isDbConnected ? (
+              <span className="text-rose-600 font-semibold">
+                Gagal memuat data ruang dari database. Pastikan server backend berjalan, lalu muat ulang halaman.
+              </span>
+            ) : allRooms.length === 0 ? (
+              'Belum ada ruang terdaftar di database.'
+            ) : (
+              'Tidak ada ruang yang cocok dengan pencarian atau filter.'
+            )}
           </div>
-          <span className="font-medium text-slate-600">{visibleRooms.length} Ruangan Ditampilkan ({getProdiFullName(activeProdiView)} & GKB)</span>
+        )}
+      </div>
+
+      {/* ── Indikator heatmap (di bawah heatmap) ── */}
+      <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 shadow-xs">
+        <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-xs bg-orange-100 border border-orange-300 border-l-2 border-l-orange-500" />
+            <span className="font-medium text-slate-700">Sistem Informasi</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-xs bg-blue-100 border border-blue-300 border-l-2 border-l-blue-900" />
+            <span className="font-medium text-slate-700">Informatika</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-xs bg-green-100 border border-green-300 border-l-2 border-l-green-800" />
+            <span className="font-medium text-slate-700">Teknik Komputer</span>
+          </div>
+          {(currentRole === 'dosen' || currentRole === 'mahasiswa') && (
+            <div className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-xs bg-yellow-100 border border-yellow-300 border-l-2 border-l-yellow-500" />
+              <span className="font-semibold text-slate-700">Kelas Saya</span>
+            </div>
+          )}
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-xs border border-dashed border-slate-300 bg-slate-50" />
+            <span className="text-slate-500">Slot Kosong (50 menit)</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-xs bg-amber-50 border border-amber-200" />
+            <span className="text-slate-500">Ishoma 12:30–13:30</span>
+          </div>
         </div>
       </div>
 
@@ -2613,6 +2538,7 @@ export const HeatmapRuangPage: React.FC = () => {
                       <label className="block font-semibold text-slate-700 mb-1">Tanggal Pengganti</label>
                       <input
                         type="date"
+                        min={todayIso()}
                         value={slotDate || selectedDate}
                         onChange={(e) => setSlotDate(e.target.value)}
                         className="w-full border border-slate-200 rounded-lg p-2 bg-white text-slate-800"
@@ -2689,6 +2615,7 @@ export const HeatmapRuangPage: React.FC = () => {
                 <label className="block font-semibold text-slate-700 mb-1">Tanggal Pengganti</label>
                 <input
                   type="date"
+                  min={todayIso()}
                   value={replacementDate}
                   onChange={(e) => setReplacementDate(e.target.value)}
                   className="w-full border border-slate-200 rounded-lg p-2 bg-white text-slate-800"
@@ -3007,8 +2934,8 @@ export const HeatmapRuangPage: React.FC = () => {
                         Tutup
                       </button>
 
-                      {/* BUTTON CARI KELAS PENGGANTI – HANYA BISA JIKA MAHASISWA MENGAMBIL MATAKULIAH & JADWAL TERSEBUT / DOSEN PENGAMPU */}
-                      {canRequestReplacement ? (
+                      {/* BUTTON CARI KELAS PENGGANTI – HANYA DOSEN PENGAMPU; ADMIN TIDAK MEMBUAT KELAS PENGGANTI */}
+                      {isAdmin ? null : canRequestReplacement ? (
                         <button
                           onClick={() => {
                             const courseToReplace = selectedCourseDetail;
@@ -3056,7 +2983,13 @@ export const HeatmapRuangPage: React.FC = () => {
       )}
 
       {/* ── Pop-up Modal: Cari Ruang Kosong Umum (Flow 3-Step: Form -> Results -> Confirm) ── */}
-      {isGeneralSearchModalOpen && (
+      {isGeneralSearchModalOpen && isAdmin && (
+        <AdminCariRuangKosongModal
+          defaultDate={dayDateMapping[selectedDay].dateStr}
+          onClose={() => setIsGeneralSearchModalOpen(false)}
+        />
+      )}
+      {isGeneralSearchModalOpen && !isAdmin && (
         <CariRuangKosongModal
           userRole={currentRole}
           userProdi={activeProdiView === 'ALL' ? 'SI' : activeProdiView}
