@@ -4,7 +4,8 @@ import { Download, Search, X } from 'lucide-react';
 /**
  * Bar di atas heatmap ruang — dipakai bersama oleh halaman Ketersediaan Ruang & Utilisasi Ruang
  * agar ukuran dan tata letaknya seragam:
- * [ toggle hari (memanjang, tanggal dd-mm-yyyy) ] [ filter gedung | pencarian | tombol unduh ]
+ * [ toggle hari (memanjang, tanggal dd-mm-yyyy) ] [ pencarian | tombol unduh | aksi tambahan ]
+ * Filter gedung hanya tampil bila `buildingOptions` & `onBuildingChange` diberikan.
  */
 export interface RoomScheduleToolbarProps {
   days: string[];
@@ -13,9 +14,9 @@ export interface RoomScheduleToolbarProps {
   /** Tanggal dd-mm-yyyy per hari, ditampilkan di bawah nama hari */
   dayDates: Record<string, string>;
 
-  buildingOptions: string[]; // termasuk 'Semua'
-  building: string;
-  onBuildingChange: (value: string) => void;
+  buildingOptions?: string[]; // termasuk 'Semua'
+  building?: string;
+  onBuildingChange?: (value: string) => void;
 
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -28,6 +29,9 @@ export interface RoomScheduleToolbarProps {
     title?: string;
     onClick: () => void;
   };
+
+  /** Tombol tambahan di kanan tombol unduh (mis. "Cari Ruang Kosong") */
+  extraActions?: React.ReactNode;
 }
 
 export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
@@ -41,6 +45,7 @@ export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
   searchQuery,
   onSearchChange,
   download,
+  extraActions,
 }) => (
   <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
     {/* Toggle hari: memanjang mengisi sisa ruang */}
@@ -71,22 +76,26 @@ export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
       })}
     </div>
 
-    {/* Filter gedung, pencarian, unduh */}
-    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 lg:ml-auto shrink-0">
-      <select
-        value={building}
-        onChange={(e) => onBuildingChange(e.target.value)}
-        aria-label="Filter gedung"
-        className="h-9 text-xs font-medium border border-slate-200 rounded-lg px-2.5 text-slate-700 bg-white focus:outline-none focus:border-blue-500"
-      >
-        {buildingOptions.map((b) => (
-          <option key={b} value={b}>
-            {b === 'Semua' ? 'Semua Gedung' : b}
-          </option>
-        ))}
-      </select>
+    {/* Filter gedung, pencarian, unduh, aksi tambahan.
+        Lebar bagian kanan dibuat tetap (34rem) di semua halaman, kolom pencarian mengisi sisanya,
+        sehingga panjang toggle hari sama di Ketersediaan Ruang & Utilisasi Ruang. */}
+    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 lg:ml-auto shrink-0 lg:w-[34rem]">
+      {buildingOptions && onBuildingChange && (
+        <select
+          value={building}
+          onChange={(e) => onBuildingChange(e.target.value)}
+          aria-label="Filter gedung"
+          className="h-9 text-xs font-medium border border-slate-200 rounded-lg px-2.5 text-slate-700 bg-white focus:outline-none focus:border-blue-500"
+        >
+          {buildingOptions.map((b) => (
+            <option key={b} value={b}>
+              {b === 'Semua' ? 'Semua Gedung' : b}
+            </option>
+          ))}
+        </select>
+      )}
 
-      <div className="relative">
+      <div className="relative flex-1 min-w-[12rem]">
         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"
@@ -94,7 +103,7 @@ export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Cari kode, nama ruang, gedung..."
           aria-label="Cari ruang"
-          className="h-9 w-56 text-xs border border-slate-200 rounded-lg pl-8 pr-7 text-slate-700 bg-white focus:outline-none focus:border-blue-500"
+          className="h-9 w-full text-xs border border-slate-200 rounded-lg pl-8 pr-7 text-slate-700 bg-white focus:outline-none focus:border-blue-500"
         />
         {searchQuery && (
           <button
@@ -119,6 +128,8 @@ export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
         <Download className="w-3.5 h-3.5 text-slate-500" />
         <span>{download.busy ? download.busyLabel || 'Mengunduh...' : download.label}</span>
       </button>
+
+      {extraActions}
     </div>
   </div>
 );

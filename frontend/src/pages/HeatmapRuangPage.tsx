@@ -1589,7 +1589,12 @@ const AdminCariRuangKosongModal: React.FC<{
   };
 
   const fieldClass =
-    'w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500';
+    'w-full h-9 text-xs px-2.5 border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500';
+  const labelClass = 'block text-[11px] font-semibold text-slate-600 mb-1';
+  const roomLabel = (r: { gedung: string; nama_ruang: string; kode_ruang: string }) => {
+    const g = (r.gedung || '').replace(/^Gedung\s+/i, '').trim();
+    return r.nama_ruang ? `Ruang ${g ? `${g} ` : ''}${r.nama_ruang}` : r.kode_ruang;
+  };
 
   return (
     <div
@@ -1598,23 +1603,29 @@ const AdminCariRuangKosongModal: React.FC<{
       aria-modal="true"
       aria-labelledby="admin-cari-ruang-title"
     >
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="bg-emerald-700 text-white px-6 py-4 flex items-start justify-between gap-4 shrink-0">
-          <div>
-            <h2 id="admin-cari-ruang-title" className="text-base font-black leading-snug">Cari Ruang Kosong</h2>
-            <p className="text-xs text-emerald-100 mt-0.5">
-              Berdasarkan jadwal nyata pada tanggal yang dipilih: jadwal kuliah rutin dan pertemuan pengganti.
-            </p>
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+        {/* Header — gaya sama dengan modal sistem lain (navy) */}
+        <div className="bg-[#082c78] text-white px-5 py-4 flex items-start justify-between gap-4 shrink-0">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+              <Search className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 id="admin-cari-ruang-title" className="text-base font-black leading-snug">Cari Ruang Kosong</h2>
+              <p className="text-[11px] text-blue-100 mt-0.5 leading-snug">
+                Berdasarkan jadwal kuliah rutin dan pertemuan pengganti pada tanggal yang dipilih.
+              </p>
+            </div>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-emerald-600" aria-label="Tutup">
-            <X className="w-5 h-5" />
+          <button onClick={onClose} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20" aria-label="Tutup">
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSearch} className="p-5 space-y-3 border-b border-slate-100 shrink-0">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="col-span-2">
-              <label htmlFor="acr-tanggal" className="block text-[11px] font-semibold text-slate-600 mb-1">
+        <div className="overflow-y-auto">
+          <form onSubmit={handleSearch} className="p-5 space-y-3.5">
+            <div>
+              <label htmlFor="acr-tanggal" className={labelClass}>
                 Tanggal{dayName && <span className={isWeekend ? 'text-rose-600' : 'text-slate-400'}> ({dayName})</span>}
               </label>
               <input
@@ -1627,121 +1638,119 @@ const AdminCariRuangKosongModal: React.FC<{
                 required
               />
             </div>
-            <div>
-              <label htmlFor="acr-mulai" className="block text-[11px] font-semibold text-slate-600 mb-1">Jam Mulai</label>
-              <input
-                id="acr-mulai"
-                type="time"
-                min="07:30"
-                max="17:40"
-                value={timeStart}
-                onChange={(e) => setTimeStart(e.target.value)}
-                className={fieldClass}
-                required
-              />
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="acr-mulai" className={labelClass}>Jam Mulai</label>
+                <input
+                  id="acr-mulai"
+                  type="time"
+                  min="07:30"
+                  max="17:40"
+                  value={timeStart}
+                  onChange={(e) => setTimeStart(e.target.value)}
+                  className={fieldClass}
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="acr-selesai" className={labelClass}>Jam Selesai</label>
+                <input
+                  id="acr-selesai"
+                  type="time"
+                  min="07:30"
+                  max="17:40"
+                  value={timeEnd}
+                  onChange={(e) => setTimeEnd(e.target.value)}
+                  className={fieldClass}
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="acr-kapasitas" className={labelClass}>Kapasitas Minimum</label>
+                <input
+                  id="acr-kapasitas"
+                  type="number"
+                  min={0}
+                  value={minCapacity}
+                  onChange={(e) => setMinCapacity(Math.max(0, Number(e.target.value) || 0))}
+                  className={fieldClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="acr-gedung" className={labelClass}>Gedung</label>
+                <select id="acr-gedung" value={building} onChange={(e) => setBuilding(e.target.value as 'Semua' | 'G' | 'H')} className={fieldClass}>
+                  <option value="Semua">Semua Gedung</option>
+                  <option value="G">Gedung G</option>
+                  <option value="H">Gedung H</option>
+                </select>
+              </div>
             </div>
-            <div>
-              <label htmlFor="acr-selesai" className="block text-[11px] font-semibold text-slate-600 mb-1">Jam Selesai</label>
-              <input
-                id="acr-selesai"
-                type="time"
-                min="07:30"
-                max="17:40"
-                value={timeEnd}
-                onChange={(e) => setTimeEnd(e.target.value)}
-                className={fieldClass}
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="acr-kapasitas" className="block text-[11px] font-semibold text-slate-600 mb-1">Kapasitas Min.</label>
-              <input
-                id="acr-kapasitas"
-                type="number"
-                min={0}
-                value={minCapacity}
-                onChange={(e) => setMinCapacity(Math.max(0, Number(e.target.value) || 0))}
-                className={fieldClass}
-              />
-            </div>
-            <div>
-              <label htmlFor="acr-gedung" className="block text-[11px] font-semibold text-slate-600 mb-1">Gedung</label>
-              <select id="acr-gedung" value={building} onChange={(e) => setBuilding(e.target.value as 'Semua' | 'G' | 'H')} className={fieldClass}>
-                <option value="Semua">Semua Gedung</option>
-                <option value="G">Gedung G</option>
-                <option value="H">Gedung H</option>
-              </select>
-            </div>
-            <label className="col-span-2 flex items-center gap-2 self-end pb-2 text-xs font-semibold text-slate-700 cursor-pointer">
+
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
               <input
                 id="acr-ramah"
                 type="checkbox"
                 checked={accessibleOnly}
                 onChange={(e) => setAccessibleOnly(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300"
+                className="w-4 h-4 rounded border-slate-300 accent-blue-600"
               />
               Hanya ruang ramah disabilitas
             </label>
-          </div>
-          {error && (
-            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-          <div className="flex justify-end">
+
+            {error && (
+              <div className="text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={isSearching}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-60"
+              className="w-full flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors disabled:opacity-60"
             >
               <Search className="w-3.5 h-3.5" />
               {isSearching ? 'Mencari...' : 'Cari Ruang Kosong'}
             </button>
-          </div>
-        </form>
+          </form>
 
-        <div className="p-5 overflow-y-auto min-h-[120px]">
-          {!result && !isSearching && (
-            <p className="text-xs text-slate-500 text-center py-6">
-              Pilih hari dan jam, lalu tekan <strong>Cari Ruang Kosong</strong>.
-            </p>
-          )}
           {result && (
-            <div className="space-y-3">
-              <p className="text-xs text-slate-600">
-                <strong className="text-slate-900">{result.rooms.length}</strong> dari {result.total_ruang_sesuai_kriteria} ruang
-                yang sesuai kriteria kosong pada{' '}
-                <strong>
-                  {result.hari}
-                  {result.tanggal
-                    ? `, ${new Date(`${result.tanggal}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`
-                    : ''}
-                  , {result.jam_mulai}–{result.jam_selesai}
-                </strong>
-                .
+            <div className="px-5 pb-5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                <span className="text-xs font-bold text-slate-800">Hasil Pencarian</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+                  {result.rooms.length} dari {result.total_ruang_sesuai_kriteria} ruang kosong
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {result.hari}
+                {result.tanggal
+                  ? `, ${new Date(`${result.tanggal}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`
+                  : ''}
+                {' '}• {result.jam_mulai}–{result.jam_selesai} WIB
               </p>
               {result.rooms.length === 0 ? (
                 <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-3">
-                  Tidak ada ruang kosong pada waktu tersebut. Coba sesi lain, kurangi kapasitas minimum, atau pilih semua gedung.
+                  Tidak ada ruang kosong pada waktu tersebut. Coba jam lain, kurangi kapasitas minimum, atau pilih semua gedung.
                 </div>
               ) : (
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {result.rooms.map((r) => (
-                    <li key={r.id_ruang} className="border border-slate-200 rounded-lg p-3 flex items-start justify-between gap-2">
+                <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {[...result.rooms]
+                    .sort((a, b) => roomLabel(a).localeCompare(roomLabel(b), 'id', { numeric: true }))
+                    .map((r) => (
+                    <li key={r.id_ruang} className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-slate-50">
                       <div className="min-w-0">
-                        <div className="text-sm font-bold text-slate-900">{r.kode_ruang}</div>
+                        <div className="text-xs font-bold text-slate-900">{roomLabel(r)}</div>
                         <div className="text-[11px] text-slate-500">
                           {r.gedung} • Lantai {r.lantai} • {r.kapasitas} kursi
                         </div>
                       </div>
-                      <span
-                        className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                          r.ramah_disabilitas ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {r.ramah_disabilitas ? 'Ramah disabilitas' : 'Akses tangga'}
-                      </span>
+                      {r.ramah_disabilitas && (
+                        <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                          Ramah disabilitas
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -1796,7 +1805,6 @@ export const HeatmapRuangPage: React.FC = () => {
   const todayName = (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'] as const)[new Date().getDay() - 1];
   const [selectedDay, setSelectedDay] = useState<'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat'>(todayName || 'Senin');
   const [selectedDate, setSelectedDate] = useState<string>(dayDateMapping[todayName || 'Senin'].dateStr);
-  const [selectedBuilding, setSelectedBuilding] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const handleSelectDayWithDate = (day: 'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat') => {
@@ -1906,11 +1914,7 @@ export const HeatmapRuangPage: React.FC = () => {
         return false;
       }
 
-      // 2. Building Dropdown Filter (Gedung G & Gedung H)
-      const roomGedung = room.code.startsWith('H') ? 'Gedung H' : 'Gedung G';
-      if (selectedBuilding !== 'Semua' && roomGedung !== selectedBuilding) return false;
-
-      // 3. Pencarian: hanya kode ruang, nama ruang, dan gedung (sama dengan halaman Inventaris)
+      // 2. Pencarian: hanya kode ruang, nama ruang, dan gedung (sama dengan halaman Inventaris)
       if (
         !matchesRoomSearch(searchQuery, {
           code: room.code,
@@ -1923,9 +1927,9 @@ export const HeatmapRuangPage: React.FC = () => {
 
       return true;
     });
-  }, [allRooms, activeProdiView, selectedBuilding, searchQuery]);
+  }, [allRooms, activeProdiView, searchQuery]);
 
-  // Unduh matriks pemakaian ruang dari database (Excel, sesuai filter gedung)
+  // Unduh matriks pemakaian ruang dari database (Excel, semua gedung)
   const [isDownloadingMatrix, setIsDownloadingMatrix] = useState(false);
   const handleDownloadMatrix = async () => {
     if (isDownloadingMatrix) return;
@@ -1933,7 +1937,7 @@ export const HeatmapRuangPage: React.FC = () => {
     try {
       const filename = await apiService.exportRoomMatrixExcel({
         hari: selectedDay,
-        building: selectedBuilding,
+        building: 'Semua',
         tanggal: selectedDate,
       });
       showToast(`Matriks pemakaian ruang berhasil diunduh (${filename}).`, 'success');
@@ -2150,31 +2154,6 @@ export const HeatmapRuangPage: React.FC = () => {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-8">
-      {/* ── Aksi Halaman ───────────────── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-end gap-4">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Cari Ruang Kosong – general */}
-          <button
-            onClick={() => setIsGeneralSearchModalOpen(true)}
-            className="flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm active:scale-98 transition-all"
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span>Cari Ruang Kosong</span>
-          </button>
-
-          {/* Info hint for Cari Kelas Pengganti (admin tidak membuat kelas pengganti) */}
-          {!isAdmin && (
-            <button
-              onClick={() => showToast('Klik kartu mata kuliah di heatmap untuk membuka fitur Cari Kelas Pengganti.', 'info')}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs transition-colors"
-            >
-              <Info className="w-3.5 h-3.5 text-slate-500" />
-              <span>Cara Cari Kelas Pengganti</span>
-            </button>
-          )}
-
-        </div>
-      </div>
 
       {/* ── Metric Cards + Filter Departemen ───────────────── */}
       <div className={`grid grid-cols-1 gap-3.5 ${currentRole === 'admin' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
@@ -2233,15 +2212,12 @@ export const HeatmapRuangPage: React.FC = () => {
         )}
       </div>
 
-      {/* ── Bar: hari (memanjang) + filter gedung, pencarian, unduh matriks ── */}
+      {/* ── Bar: hari (memanjang) + pencarian, unduh matriks, cari ruang kosong ── */}
       <RoomScheduleToolbar
         days={days}
         selectedDay={selectedDay}
         onSelectDay={(day) => handleSelectDayWithDate(day as HariKerja)}
         dayDates={Object.fromEntries(days.map((d) => [d, dayDateMapping[d].displayDate]))}
-        buildingOptions={['Semua', 'Gedung G', 'Gedung H']}
-        building={selectedBuilding}
-        onBuildingChange={setSelectedBuilding}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         download={{
@@ -2251,6 +2227,30 @@ export const HeatmapRuangPage: React.FC = () => {
           title: `Unduh matriks pemakaian ruang minggu ${dayDateMapping.Senin.displayDate} s.d. ${dayDateMapping.Jumat.displayDate} (Excel, jadwal nyata per tanggal; sheet ${selectedDay} dibuka pertama)`,
           onClick: () => void handleDownloadMatrix(),
         }}
+        extraActions={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsGeneralSearchModalOpen(true)}
+              className="h-9 flex items-center gap-2 px-3.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors whitespace-nowrap"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Cari Ruang Kosong</span>
+            </button>
+            {/* Petunjuk Cari Kelas Pengganti (admin tidak membuat kelas pengganti) */}
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => showToast('Klik kartu mata kuliah di heatmap untuk membuka fitur Cari Kelas Pengganti.', 'info')}
+                title="Cara Cari Kelas Pengganti"
+                aria-label="Cara Cari Kelas Pengganti"
+                className="h-9 w-9 flex items-center justify-center text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shrink-0"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+            )}
+          </>
+        }
       />
 
       {/* ── Heatmap Garis Waktu 07:30–17:40 (pembagian 50 menit) ───── */}
@@ -2262,7 +2262,7 @@ export const HeatmapRuangPage: React.FC = () => {
                 <th className="py-3 px-4 min-w-[200px] whitespace-nowrap sticky left-0 bg-slate-50 z-10 border-r border-slate-100">
                   Ruang Perkuliahan
                 </th>
-                <th className="py-3 px-3">
+                <th className="py-3 px-4">
                   {/* Label waktu tiap 50 menit (07:30–17:40) + ishoma 12:30–13:30 */}
                   <div className="relative h-5 min-w-[1040px]">
                     <span
@@ -2320,7 +2320,6 @@ export const HeatmapRuangPage: React.FC = () => {
                     {/* Room Header Info Cell */}
                     <td className="p-3 border-r border-slate-100 whitespace-nowrap min-w-[200px] sticky left-0 bg-white z-10">
                       <div className="flex items-center gap-2">
-                        <span className={`w-1.5 h-8 rounded-full ${room.accentColor}`} />
                         <div>
                           <div className="font-bold text-slate-800 flex items-center gap-1.5">
                             <span>{room.code}</span>
@@ -2344,7 +2343,7 @@ export const HeatmapRuangPage: React.FC = () => {
                     </td>
 
                     {/* Garis waktu 07:30–17:40 */}
-                    <td className="p-2 align-top">
+                    <td className="p-3 align-top">
                       <div className="relative min-w-[1040px]" style={{ height: laneCount * LANE_H }}>
                         {/* Ishoma 12:30–13:30 (bukan slot kuliah) */}
                         <div
