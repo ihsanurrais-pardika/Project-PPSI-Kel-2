@@ -7,6 +7,7 @@ Ekspor Dokumen Modul Ruang - SIPRAMA FTI UNAND.
 from __future__ import annotations
 
 import io
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -232,110 +233,212 @@ def _latin1(text: Any) -> str:
     return s.encode("latin-1", "replace").decode("latin-1")
 
 
+def _room_display_name(r: Dict[str, Any]) -> str:
+    """Nama ruang seperti di halaman Inventaris: "Ruang {gedung} {nama_ruang}" (mis. "Ruang G 1.1")."""
+    name = (r.get("room_name") or "").strip()
+    if not name:
+        return r.get("room_code") or "-"
+    gedung = re.sub(r"^Gedung\s+", "", (r.get("building") or "").strip(), flags=re.IGNORECASE)
+    return f"Ruang {gedung} {name}" if gedung else f"Ruang {name}"
+
+
+def _room_sort_key(r: Dict[str, Any]):
+    """Urutan alami: gedung, lalu angka pada nama ruang (H 1.6 < H 1.7 < H 1.10 < H 2.7)."""
+    gedung = re.sub(r"^Gedung\s+", "", (r.get("building") or "").strip(), flags=re.IGNORECASE).upper()
+    name = (r.get("room_name") or r.get("room_code") or "").strip()
+    nums = [int(n) for n in re.findall(r"\d+", name)]
+    return (gedung, nums, name)
+
+
+_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
+          "Agustus", "September", "Oktober", "November", "Desember"]
+
+
+class _KopPDF(FPDF):
+    """PDF ber-kop surat FTI UNAND (sama dengan surat usulan kebutuhan, modul4_exports._SuratPDF)."""
+
+    printed_at: str = ""
+
+    def header(self) -> None:
+        if self.page_no() == 1:
+            x1, x2 = self.l_margin, self.w - self.r_margin
+            self.set_text_color(0, 0, 0)
+            self.set_font("Helvetica", "B", 11)
+            self.cell(0, 5, "KEMENTERIAN PENDIDIKAN TINGGI, SAINS, DAN TEKNOLOGI", new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
+            self.set_font("Helvetica", "B", 13)
+            self.cell(0, 6, "UNIVERSITAS ANDALAS", new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
+            self.set_font("Helvetica", "B", 11)
+            self.cell(0, 5, "FAKULTAS TEKNOLOGI INFORMASI", new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
+            self.set_font("Helvetica", "", 8.5)
+            self.cell(0, 4, "Kampus Universitas Andalas Limau Manis, Padang 25163 | https://fti.unand.ac.id", new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
+            self.set_draw_color(0, 0, 0)
+            self.set_line_width(0.6)
+            self.line(x1, self.get_y() + 2, x2, self.get_y() + 2)
+            self.set_line_width(0.2)
+            self.line(x1, self.get_y() + 3.2, x2, self.get_y() + 3.2)
+            self.ln(8)
+
+    def footer(self) -> None:
+        self.set_y(-13)
+        self.set_font("Helvetica", "I", 7.5)
+        self.set_text_color(100, 116, 139)
+        self.cell(0, 5, _latin1(f"Dicetak melalui SIPRAMA FTI UNAND pada {self.printed_at}"), align="L")
+        self.set_x(self.l_margin)
+        self.cell(0, 5, f"Halaman {self.page_no()}/{{nb}}", align="R")
+
+
+def _fit(pdf: FPDF, text: Any, width: float) -> str:
+    """Potong teks agar muat di sel (pakai '...' bila terlalu panjang)."""
+    s = _latin1(text)
+    max_w = width - 2.2
+    if pdf.get_string_width(s) <= max_w:
+        return s
+    while s and pdf.get_string_width(s + "...") > max_w:
+        s = s[:-1]
+    return s.rstrip(" ,") + "..."
+
+
+def _section_title(pdf: FPDF, text: str) -> None:
+    pdf.set_text_color(15, 23, 42)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(0, 6, _latin1(text), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(0.5)
+
+
+def _draw_table(pdf: FPDF, cols, rows, *, font_size: float = 8.5, row_h: float = 6, fills=None) -> None:
+    """Tabel dengan judul kolom yang diulang otomatis di setiap halaman baru."""
+
+    def head() -> None:
+        pdf.set_fill_color(8, 44, 120)
+        pdf.set_draw_color(148, 163, 184)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Helvetica", "B", font_size)
+        for title, w, _ in cols:
+            pdf.cell(w, row_h + 0.5, title, border=1, align="C", fill=True)
+        pdf.ln()
+        pdf.set_text_color(15, 23, 42)
+        pdf.set_font("Helvetica", "", font_size)
+
+    head()
+    bottom = pdf.h - pdf.b_margin
+    for idx, row in enumerate(rows):
+        if pdf.get_y() + row_h > bottom:
+            pdf.add_page()
+            head()
+        fill = (fills[idx] if fills else None) or ((248, 250, 252) if idx % 2 else (255, 255, 255))
+        pdf.set_fill_color(*fill)
+        for (_, w, align), v in zip(cols, row):
+            pdf.cell(w, row_h, _fit(pdf, v, w), border=1, align=align, fill=True)
+        pdf.ln()
+
+
 def build_utilization_pdf(
     data: Dict[str, Any],
     day: Optional[str] = None,
     building: Optional[str] = None,
     tanggal: Optional[str] = None,
 ) -> bytes:
-    """Laporan PDF utilisasi ruang (ringkasan + tabel per ruang + rincian kelas)."""
+    """Laporan PDF utilisasi ruang berformat surat resmi (A4 tegak, ber-kop FTI UNAND)."""
     summary = data.get("summary") or {}
-    rooms = data.get("rooms") or []
+    rooms = sorted(data.get("rooms") or [], key=_room_sort_key)
+    now = datetime.now()
 
-    pdf = FPDF(orientation="L", unit="mm", format="A4")
-    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf = _KopPDF(orientation="P", unit="mm", format="A4")
+    pdf.printed_at = now.strftime("%d-%m-%Y %H:%M")
+    pdf.alias_nb_pages()
+    pdf.set_margins(15, 12, 15)
+    pdf.set_auto_page_break(auto=True, margin=18)
     pdf.add_page()
+    full_w = pdf.w - pdf.l_margin - pdf.r_margin  # 180 mm
 
-    pdf.set_fill_color(8, 44, 120)
-    pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Helvetica", "B", 13)
-    pdf.cell(0, 10, _latin1("LAPORAN UTILISASI RUANG PERKULIAHAN - FTI UNIVERSITAS ANDALAS"), new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C", fill=True)
+    # Judul dokumen
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Helvetica", "BU", 12)
+    pdf.cell(0, 6, "LAPORAN UTILISASI RUANG PERKULIAHAN", new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
+    pdf.ln(3)
 
-    pdf.set_text_color(30, 58, 138)
-    pdf.set_font("Helvetica", "I", 9)
+    # Identitas laporan
     if tanggal:
         y, m, d = tanggal.split("-")
-        waktu = f"Tanggal: {day or ''} {d}-{m}-{y} (jadwal nyata)".replace("  ", " ")
+        waktu = f"{day + ', ' if day else ''}{int(d)} {_BULAN[int(m) - 1]} {y}"
     else:
-        waktu = f"Hari: {day or 'Senin-Jumat'} (jadwal rutin)"
-    scope = f"{waktu}  |  Gedung: {building or 'Semua'}  |  Dicetak: {datetime.now().strftime('%d-%m-%Y %H:%M')}"
-    pdf.cell(0, 7, _latin1(scope), new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
-    pdf.ln(2)
+        waktu = f"{day or 'Senin - Jumat'} (jadwal rutin)"
+    pdf.set_font("Helvetica", "", 9.5)
+    for label, value in (
+        ("Hari / Tanggal", waktu),
+        ("Gedung", building if building and building != "Semua" else "Semua Gedung"),
+        ("Jumlah Ruang", f"{summary.get('total_rooms', len(rooms))} ruang"),
+    ):
+        pdf.cell(32, 5.5, label)
+        pdf.cell(4, 5.5, ":")
+        pdf.cell(0, 5.5, _latin1(value), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(3)
 
-    # Ringkasan
-    pdf.set_text_color(15, 23, 42)
-    pdf.set_font("Helvetica", "B", 10)
-    pdf.cell(0, 6, "Ringkasan", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.set_font("Helvetica", "", 9)
+    # A. Ringkasan (kotak 2 kolom)
+    _section_title(pdf, "A. Ringkasan Utilisasi")
     items = [
-        ("Total ruang", summary.get("total_rooms", len(rooms))),
         ("Rata-rata utilisasi", f"{float(summary.get('average_utilization_percentage') or 0):.1f}%"),
         ("Slot terpakai / tersedia", f"{summary.get('total_occupied_slots', 0)} / {summary.get('total_slots_available', 0)}"),
-        ("Slot kosong", summary.get("total_free_slots", 0)),
-        ("Kelas melebihi kapasitas", summary.get("overload_classes_count", 0)),
+        ("Slot kosong", f"{summary.get('total_free_slots', 0)} slot"),
+        ("Kelas melebihi kapasitas", f"{summary.get('overload_classes_count', 0)} kelas"),
         ("Tingkat keterisian kursi", f"{float(summary.get('seat_fill_rate_percentage') or 0):.1f}%"),
-        ("Hari tersibuk", summary.get("busiest_day") or "-"),
         ("Jam tersibuk", summary.get("busiest_time") or "-"),
     ]
-    for i, (label, value) in enumerate(items):
-        pdf.cell(55, 5.5, _latin1(label), border=0)
-        pdf.cell(80, 5.5, _latin1(f": {value}"), border=0, **({'new_x': XPos.LMARGIN, 'new_y': YPos.NEXT} if i % 2 else {}))
-    pdf.ln(4)
-
-    # Tabel per ruang
-    cols = [("No", 10), ("Kode Ruang", 28), ("Gedung", 26), ("Lantai", 16), ("Kapasitas", 22),
-            ("Slot Terpakai", 26), ("Slot Kosong", 24), ("Utilisasi", 22), ("Status", 30)]
-    pdf.set_font("Helvetica", "B", 9)
-    pdf.set_fill_color(30, 58, 138)
-    pdf.set_text_color(255, 255, 255)
-    for title, w in cols:
-        pdf.cell(w, 7, title, border=1, align="C", fill=True)
-    pdf.ln()
-    pdf.set_text_color(15, 23, 42)
+    half = full_w / 2
+    pdf.set_fill_color(239, 246, 255)
+    pdf.set_draw_color(191, 219, 254)
     pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(15, 23, 42)
+    for i in range(0, len(items), 2):
+        for label, value in items[i:i + 2]:
+            pdf.cell(46, 6.5, _latin1(f"  {label}"), border="LTB", fill=True)
+            pdf.cell(half - 46, 6.5, _latin1(f": {value}"), border="RTB", fill=True)
+        pdf.ln()
+    pdf.ln(5)
+
+    # B. Utilisasi per ruang
+    _section_title(pdf, "B. Utilisasi per Ruang")
+    room_cols = [("No", 9, "C"), ("Nama Ruang", 28, "L"), ("Gedung", 20, "L"), ("Lantai", 13, "C"),
+                 ("Kapasitas", 18, "C"), ("Terpakai", 17, "C"), ("Kosong", 16, "C"),
+                 ("Utilisasi", 18, "C"), ("Status", 41, "L")]
+    room_rows, room_fills = [], []
     for i, r in enumerate(rooms, start=1):
         util = float(r.get("utilization_percentage") or 0)
-        status = "Melebihi kapasitas" if r.get("is_overload") else ("Tinggi" if util >= 75 else "Normal" if util >= 30 else "Rendah")
-        row = [i, r.get("room_code"), r.get("building"), r.get("floor"), r.get("capacity"),
-               r.get("occupied_slots_count", 0), r.get("free_slots_count", 0), f"{util:.1f}%", status]
-        for (title, w), v in zip(cols, row):
-            pdf.cell(w, 6.5, _latin1(v), border=1, align="L" if title in ("Kode Ruang", "Gedung", "Status") else "C")
-        pdf.ln()
+        over = bool(r.get("is_overload"))
+        status = "Melebihi kapasitas" if over else ("Tinggi" if util >= 75 else "Normal" if util >= 30 else "Rendah")
+        room_rows.append([i, _room_display_name(r), r.get("building"), r.get("floor"), r.get("capacity"),
+                          f"{r.get('occupied_slots_count', 0)} slot", f"{r.get('free_slots_count', 0)} slot",
+                          f"{util:.1f}%", status])
+        room_fills.append((255, 228, 230) if over else None)
+    _draw_table(pdf, room_cols, room_rows, fills=room_fills)
+    pdf.set_font("Helvetica", "I", 7.5)
+    pdf.set_text_color(100, 116, 139)
+    pdf.cell(0, 5, "Baris berwarna merah muda: ada kelas dengan peserta melebihi kapasitas ruang.", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(4)
 
-    # Rincian kelas terjadwal
-    occupied = [
-        (r.get("room_code"), s)
-        for r in rooms
-        for s in (r.get("slots") or [])
-        if s.get("status") in ("occupied", "overload") and s.get("course_code")
-    ]
-    if occupied:
-        pdf.ln(4)
-        pdf.set_font("Helvetica", "B", 10)
-        pdf.cell(0, 6, "Rincian Kelas Terjadwal", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        dcols = [("Ruang", 22), ("Hari", 20), ("Jam", 30), ("Kode MK", 26), ("Mata Kuliah", 82),
-                 ("Kelas", 18), ("Peserta", 18), ("Dosen", 61)]
-        pdf.set_font("Helvetica", "B", 8.5)
-        pdf.set_fill_color(30, 58, 138)
-        pdf.set_text_color(255, 255, 255)
-        for title, w in dcols:
-            pdf.cell(w, 6.5, title, border=1, align="C", fill=True)
-        pdf.ln()
-        pdf.set_text_color(15, 23, 42)
-        pdf.set_font("Helvetica", "", 8)
-        seen = set()
-        for code, s in occupied:
-            key = (code, s.get("day"), s.get("course_code"), s.get("class_label"), s.get("start_time"))
+    # C. Rincian kelas terjadwal (satu baris per kelas, jam kuliah sebenarnya)
+    detail_rows, detail_fills, seen = [], [], set()
+    for r in rooms:
+        for s in (r.get("slots") or []):
+            if s.get("status") not in ("occupied", "overload") or not s.get("course_code"):
+                continue
+            start = s.get("class_start_time") or s.get("start_time") or ""
+            end = s.get("class_end_time") or s.get("end_time") or ""
+            key = (r.get("room_code"), s.get("day") or day, s.get("course_code"), s.get("class_label"), start)
             if key in seen:
                 continue
             seen.add(key)
             lecturers = ", ".join(s.get("lecturer_names") or []) or s.get("lecturer_name") or "-"
-            row = [code, s.get("day") or day or "-", s.get("time_label") or s.get("start_time") or "-",
-                   s.get("course_code"), (s.get("course_name") or "")[:48], s.get("class_label") or "-",
-                   f"{s.get('enrolled_count') or 0}/{s.get('capacity') or '-'}", lecturers[:38]]
-            for (title, w), v in zip(dcols, row):
-                pdf.cell(w, 6, _latin1(v), border=1, align="C" if title in ("Hari", "Kelas", "Peserta") else "L")
-            pdf.ln()
+            detail_rows.append([_room_display_name(r), f"{start} - {end}" if start and end else (s.get("time_label") or "-"),
+                                s.get("course_code"), s.get("course_name") or "-", s.get("class_label") or "-",
+                                f"{s.get('enrolled_count') or 0}/{s.get('capacity') or '-'}", lecturers])
+            detail_fills.append((255, 228, 230) if s.get("status") == "overload" else None)
+    if detail_rows:
+        if pdf.get_y() + 20 > pdf.h - pdf.b_margin:
+            pdf.add_page()
+        _section_title(pdf, f"C. Rincian Kelas Terjadwal ({len(detail_rows)} kelas)")
+        detail_cols = [("Ruang", 23, "L"), ("Jam", 22, "C"), ("Kode MK", 19, "L"), ("Mata Kuliah", 50, "L"),
+                       ("Kelas", 13, "C"), ("Peserta", 14, "C"), ("Dosen Pengampu", 39, "L")]
+        _draw_table(pdf, detail_cols, detail_rows, font_size=7.5, row_h=5.5, fills=detail_fills)
 
-    out = pdf.output()
-    return bytes(out)
+    return bytes(pdf.output())

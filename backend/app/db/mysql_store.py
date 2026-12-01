@@ -6,6 +6,7 @@ dan Alur Approval Wakil Dekan I) langsung ke tabel MySQL (siprama_db) yang dikel
 
 import os
 import csv
+import re
 import json
 import subprocess
 from datetime import datetime, timedelta
@@ -1300,10 +1301,10 @@ class MySQLDataStore:
             with conn.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT r.id_ruang, r.id_prodi_pengelola, r.kode_ruang, r.nama_ruang,
-                           r.gedung, r.lantai, r.kapasitas, r.ramah_disabilitas, ps.kode_prodi
+                    SELECT r.id_ruang, r.kode_ruang, r.nama_ruang,
+                           r.gedung, r.lantai, r.kapasitas, r.ramah_disabilitas,
+                           NULL AS kode_prodi  -- semua ruang adalah ruang bersama FTI
                     FROM ruang r
-                    LEFT JOIN program_studi ps ON r.id_prodi_pengelola = ps.id_prodi
                     ORDER BY r.gedung ASC, r.lantai ASC, r.kode_ruang ASC;
                     """
                 )
@@ -1347,8 +1348,9 @@ class MySQLDataStore:
     def _normalize_room_payload(payload: Dict[str, Any], partial: bool) -> Dict[str, Any]:
         """
         Validasi & normalisasi data ruang (batas mengikuti kolom tabel `ruang`).
-        partial=False (tambah): kode wajib; partial=True (edit): hanya field yang dikirim.
-        Melempar ValueError berpesan bahasa Indonesia bila tidak valid.
+        partial=False (tambah): nama ruang wajib; partial=True (edit): hanya field yang dikirim.
+        Kode ruang TIDAK diambil dari input: selalu dibentuk otomatis dari gedung + nama ruang
+        (lihat `_room_identity`). Melempar ValueError berpesan bahasa Indonesia bila tidak valid.
         """
         def pick(*keys: str) -> Any:
             for k in keys:
@@ -1357,15 +1359,6 @@ class MySQLDataStore:
             return None
 
         out: Dict[str, Any] = {}
-
-        kode = pick("kode_ruang", "code")
-        if kode is not None or not partial:
-            kode = str(kode or "").strip()
-            if not kode:
-                raise ValueError("Kode ruang wajib diisi.")
-            if len(kode) > 30:
-                raise ValueError("Kode ruang maksimal 30 karakter.")
-            out["kode_ruang"] = kode
 
         nama = pick("nama_ruang", "name")
         if nama is not None:
@@ -1376,7 +1369,7 @@ class MySQLDataStore:
                 raise ValueError("Nama ruang maksimal 150 karakter.")
             out["nama_ruang"] = nama
         elif not partial:
-            out["nama_ruang"] = out["kode_ruang"]
+            raise ValueError("Nama ruang wajib diisi.")
 
         gedung = pick("gedung", "building")
         if gedung is not None or not partial:
@@ -1389,13 +1382,14 @@ class MySQLDataStore:
                 raise ValueError("Nama gedung maksimal 100 karakter.")
             out["gedung"] = gedung
 
-        # Lantai & kapasitas: wajib diisi (saat tambah), angka bulat, tidak boleh 0, dalam batas
+        # Lantai & kapasitas: angka bulat, tidak boleh 0, dalam batas.
+        # Kapasitas wajib saat tambah; lantai boleh kosong (diambil dari nama ruang, mis. "2.7" -> 2).
         for key, keys, label, lo, hi in (
             ("lantai", ("lantai", "floor"), "Lantai", 1, 2),
             ("kapasitas", ("kapasitas", "capacity"), "Kapasitas", 1, 100),
         ):
             raw = pick(*keys)
-            if raw is None and partial:
+            if raw is None and (partial or key == "lantai"):
                 continue
             if raw is None or (isinstance(raw, str) and not raw.strip()):
                 raise ValueError(f"{label} wajib diisi.")
@@ -1418,6 +1412,41 @@ class MySQLDataStore:
                 raise ValueError(f"{label} harus antara {lo} dan {hi}.")
             out[key] = val
         return out
+
+    @staticmethod
+    def _room_identity(gedung: str, nama: str, lantai: Optional[int]) -> Dict[str, Any]:
+        """
+        Bentuk identitas ruang yang konsisten dari gedung + nama ruang:
+        nama "1.7" di Gedung H -> kode_ruang "H-1.7", lantai 1.
+        - Nama boleh diketik "H-1.7", "H 1.7", atau "Ruang H 1.7"; awalan gedung dibuang,
+          tetapi harus sama dengan gedung yang dipilih.
+        - Nama wajib berformat lantai.nomor (mis. 1.7, 2.10).
+        - Lantai diambil dari angka pertama nama ruang; bila lantai juga dikirim, harus sama.
+        """
+        g = (gedung or "").strip()
+        if g.lower().startswith("gedung "):
+            g = g[7:].strip()
+        g = g.upper()
+        n = re.sub(r"^ruang\s+", "", (nama or "").strip(), flags=re.IGNORECASE)
+        m = re.match(r"^([A-Za-z]+)\s*[-\s]\s*(.+)$", n)
+        if m:
+            prefix, n = m.group(1).upper(), m.group(2).strip()
+            if prefix != g:
+                raise ValueError(f"Nama ruang {nama.strip()} tidak sesuai dengan Gedung {g}.")
+        fm = re.match(r"^(\d+)\.(\d+)$", n)
+        if not fm:
+            raise ValueError("Nama ruang harus berformat lantai.nomor, mis. 1.7 atau 2.10.")
+        lantai_dari_nama = int(fm.group(1))
+        if not 1 <= lantai_dari_nama <= 2:
+            raise ValueError(f"Nama ruang {n} menunjukkan lantai {lantai_dari_nama}; lantai harus 1 atau 2.")
+        if int(fm.group(2)) == 0:
+            raise ValueError(f"Nomor ruang pada {n} tidak boleh 0.")
+        if lantai is not None and int(lantai) != lantai_dari_nama:
+            raise ValueError(f"Nama ruang {n} berada di lantai {lantai_dari_nama}, bukan lantai {lantai}.")
+        kode = f"{g}-{n}"
+        if len(kode) > 30:
+            raise ValueError("Kode ruang maksimal 30 karakter.")
+        return {"kode_ruang": kode, "nama_ruang": n, "gedung": g, "lantai": lantai_dari_nama}
 
     @staticmethod
     def _read_accessible_flag(payload: Dict[str, Any]) -> Optional[bool]:
@@ -1447,9 +1476,9 @@ class MySQLDataStore:
 
     def add_room(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         data = self._normalize_room_payload(payload, partial=False)
+        data.update(self._room_identity(data["gedung"], data["nama_ruang"], data.get("lantai")))
         kode, nama, gedung = data["kode_ruang"], data["nama_ruang"], data["gedung"]
         lantai, kapasitas = data["lantai"], data["kapasitas"]
-        kode_prodi = (payload.get("kode_prodi") or "").strip().upper()
         ramah = self._read_accessible_flag(payload)
         if ramah is None:
             ramah = lantai == 1
@@ -1460,15 +1489,12 @@ class MySQLDataStore:
                 cursor.execute("SELECT id_ruang FROM ruang WHERE kode_ruang = %s LIMIT 1;", (kode,))
                 if cursor.fetchone():
                     raise ValueError(f"Kode ruang {kode} sudah terdaftar.")
-                id_prodi = None
-                if kode_prodi in ("SI", "IF", "TK"):
-                    id_prodi = self._get_prodi_map(cursor).get(kode_prodi)
                 cursor.execute(
                     """
-                    INSERT INTO ruang (id_prodi_pengelola, kode_ruang, nama_ruang, gedung, lantai, kapasitas, ramah_disabilitas)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s);
+                    INSERT INTO ruang (kode_ruang, nama_ruang, gedung, lantai, kapasitas, ramah_disabilitas)
+                    VALUES (%s, %s, %s, %s, %s, %s);
                     """,
-                    (id_prodi, kode, nama, gedung, lantai, kapasitas, ramah),
+                    (kode, nama, gedung, lantai, kapasitas, ramah),
                 )
                 new_id = int(cursor.lastrowid)
             conn.commit()
@@ -1493,6 +1519,14 @@ class MySQLDataStore:
                 if not existing:
                     return None
                 db_id = int(existing["id_ruang"])
+
+                # Gedung / nama / lantai berubah -> bentuk ulang kode ruang dari gedung + nama
+                if any(k in data for k in ("gedung", "nama_ruang", "lantai")):
+                    data.update(self._room_identity(
+                        data.get("gedung", existing["gedung"]),
+                        data.get("nama_ruang", existing["nama_ruang"]),
+                        data.get("lantai"),
+                    ))
 
                 # Kode ruang unik: tolak bila sudah dipakai ruang lain
                 if "kode_ruang" in data and data["kode_ruang"] != existing["kode_ruang"]:
@@ -4107,10 +4141,10 @@ class MySQLDataStore:
                 # 1. Ambil data ruang fisik
                 cursor.execute(
                     """
-                    SELECT r.id_ruang, r.id_prodi_pengelola, r.kode_ruang, r.nama_ruang,
-                           r.gedung, r.lantai, r.kapasitas, ps.kode_prodi
+                    SELECT r.id_ruang, r.kode_ruang, r.nama_ruang,
+                           r.gedung, r.lantai, r.kapasitas,
+                           NULL AS kode_prodi  -- semua ruang adalah ruang bersama FTI
                     FROM ruang r
-                    LEFT JOIN program_studi ps ON r.id_prodi_pengelola = ps.id_prodi
                     ORDER BY r.gedung ASC, r.lantai ASC, r.kode_ruang ASC;
                     """
                 )
