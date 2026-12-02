@@ -13,7 +13,6 @@ import { GeneratorJadwalPage } from './pages/GeneratorJadwalPage';
 import { ValidasiKonflikPage } from './pages/ValidasiKonflikPage';
 import { ApprovalWadekPage } from './pages/ApprovalWadekPage';
 import { JadwalTerpaduPage } from './pages/JadwalTerpaduPage';
-import { PortalAkademikPage } from './pages/PortalAkademikPage';
 import { UtilisasiHeatmapPage } from './pages/UtilisasiHeatmapPage';
 import { WadekWorkspacePage } from './pages/WadekWorkspacePage';
 import { DepartemenWorkspacePage } from './pages/DepartemenWorkspacePage';
@@ -70,8 +69,6 @@ const AppContent: React.FC = () => {
         return <ApprovalWadekPage />;
       case 'jadwal_kuliah':
         return <JadwalTerpaduPage />;
-      case 'portal_akademik':
-        return <PortalAkademikPage />;
       case 'audit_log':
       case 'riwayat_versi':
         return <RiwayatVersiPage />;

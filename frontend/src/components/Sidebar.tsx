@@ -10,7 +10,6 @@ import {
   Grid3X3,
   GitBranch,
   CheckCircle2,
-  Globe,
   History,
   Settings,
   LogOut,
@@ -114,7 +113,6 @@ export const Sidebar: React.FC = () => {
       items: [
         { id: 'approval_wadek', label: 'Persetujuan Jadwal', icon: CheckCircle2, statusBadge: scheduleApprovalStatus === 'Disetujui' || scheduleApprovalStatus === 'Resmi' ? scheduleApprovalStatus : 'Review' },
         { id: 'jadwal_kuliah', label: 'Jadwal Hasil Optimasi', icon: Calendar },
-        { id: 'portal_akademik', label: 'Portal Akademik', icon: Globe },
       ],
     },
   ];
