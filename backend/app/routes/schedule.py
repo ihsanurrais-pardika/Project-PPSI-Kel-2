@@ -107,6 +107,42 @@ def get_schedule_approval_status(version_id: Optional[int] = None, store=Depends
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 
 
+@router.get("/api/schedule/versions")
+def list_schedule_versions(limit: int = 50, store=Depends(get_store)):
+    if hasattr(store, "list_schedule_versions"):
+        return store.list_schedule_versions(limit=limit)
+    latest = getattr(store, "latest_schedule_result", None)
+    if not latest:
+        return []
+    return [
+        {
+            "version_id": latest.version_id or 1,
+            "version_number": latest.version_number or 1,
+            "tahap": latest.tahap or "DRAFT_ADMIN",
+            "status_versi": latest.status_versi or "DRAFT",
+            "approval_status": latest.approval_status or "Menunggu Persetujuan",
+            "semester_label": latest.semester_label or "2026/2027 Ganjil",
+            "scheduled_classes": latest.scheduled_classes,
+            "algorithm": "CP-SAT",
+            "solver_status": latest.status,
+            "total_penalty": latest.penalty_breakdown.total_weighted_penalty,
+            "duration_seconds": latest.wall_time_seconds,
+        }
+    ]
+
+
+@router.get("/api/schedule/versions/{version_id}", response_model=SolverResultOutput)
+def get_schedule_version_detail(version_id: int, store=Depends(get_store)):
+    if hasattr(store, "get_schedule_by_version"):
+        res = store.get_schedule_by_version(version_id)
+        if res is not None:
+            return res
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Versi jadwal #{version_id} tidak ditemukan.",
+    )
+
+
 @router.post("/api/schedule/submit-wadek")
 def submit_schedule_to_wadek(req: VersionActionRequest = VersionActionRequest(), store=Depends(get_store)):
     if not hasattr(store, "submit_to_wadek"):

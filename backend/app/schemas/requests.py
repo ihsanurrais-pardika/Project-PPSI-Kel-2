@@ -2,7 +2,7 @@
 Schema Pydantic Request Payload untuk seluruh endpoint API FastAPI SIPRAMA FTI UNAND.
 """
 
-from typing import List, Optional
+from typing import List, Optional, Union
 from pydantic import BaseModel
 
 
@@ -82,11 +82,14 @@ class RoomPayload(BaseModel):
     nama_ruang: Optional[str] = None
     building: Optional[str] = None
     gedung: Optional[str] = None
-    floor: Optional[int] = None
-    lantai: Optional[int] = None
-    capacity: Optional[int] = None
-    kapasitas: Optional[int] = None
+    # Angka divalidasi di store (wajib diisi, bilangan bulat, tidak boleh 0, dalam batas)
+    floor: Optional[Union[int, float, str]] = None
+    lantai: Optional[Union[int, float, str]] = None
+    capacity: Optional[Union[int, float, str]] = None
+    kapasitas: Optional[Union[int, float, str]] = None
     kode_prodi: Optional[str] = None
+    is_accessible: Optional[bool] = None
+    ramah_disabilitas: Optional[bool] = None
 
 
 class GenerateScheduleRequest(BaseModel):

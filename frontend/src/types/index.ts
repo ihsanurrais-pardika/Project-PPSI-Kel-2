@@ -58,6 +58,8 @@ export interface CourseOffering {
 export interface Room {
   id: string;
   name: string;
+  /** Nilai asli kolom `nama_ruang` di database (mis. "1.2"); `name` adalah label tampilan. */
+  rawName?: string;
   code: string;
   building: 'Gedung FTI' | 'GKB Bersama' | string;
   floor: number;

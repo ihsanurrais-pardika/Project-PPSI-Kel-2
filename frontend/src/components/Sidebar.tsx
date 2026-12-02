@@ -79,7 +79,7 @@ export const Sidebar: React.FC = () => {
           icon: CheckCircle2,
           statusBadge: scheduleApprovalStatus === 'Disetujui' ? 'Disetujui' : 'Review',
         },
-        { id: 'audit_log', label: 'Riwayat & Audit Log', icon: History },
+        { id: 'audit_log', label: 'Riwayat Versi & Log', icon: History },
         { id: 'pengaturan', label: 'Pengaturan Sistem', icon: Settings },
       ],
     },
@@ -136,7 +136,7 @@ export const Sidebar: React.FC = () => {
     } else if (id === 'utilisasi_heatmap') {
       setActivePage('utilisasi_heatmap');
     } else if (id === 'audit_log') {
-      setActivePage('dashboard_admin');
+      setActivePage('audit_log');
     } else {
       setActivePage(id);
     }

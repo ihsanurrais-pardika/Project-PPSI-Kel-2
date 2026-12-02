@@ -170,6 +170,13 @@ class InMemoryDataStore:
                         semester=int(row.get("semester", 1)),
                     )
 
+                pref_hari_csv = [
+                    x.strip()
+                    for x in (row.get("preferensi_hari") or "").split(",")
+                    if x.strip()
+                ]
+                pref_waktu_csv = (row.get("preferensi_waktu") or "").strip() or None
+
                 item = ClassItem(
                     id=c_id,
                     course_code=row.get("course_code", "").strip(),
@@ -189,6 +196,8 @@ class InMemoryDataStore:
                     is_transition_course=row.get("is_transition_course", "").lower() == "true",
                     lecturer_ids=l_ids,
                     lecturer_names=l_names,
+                    preferensi_hari=pref_hari_csv,
+                    preferensi_waktu=pref_waktu_csv,
                     sks_teori=max(0, int(row.get("sks", 2)) - (1 if "lab" in row.get("room_type_needed", "").lower() else 0)),
                     sks_praktik=1 if "lab" in row.get("room_type_needed", "").lower() else 0,
                     below_min_quota=(
@@ -350,8 +359,9 @@ class InMemoryDataStore:
                     sks=c.sks,
                     room_type=r_type,
                     is_mandatory=c.is_mandatory,
-                    preferred_days=c.preferensi_hari,
                     requires_accessibility=c.requires_accessibility,
+                    preferred_days=list(c.preferensi_hari or []),
+                    preferred_time_slot=c.preferensi_waktu,
                 )
             )
 
@@ -587,6 +597,40 @@ class InMemoryDataStore:
             "published_at": published_at,
         }
 
+    def list_schedule_versions(self, limit: int = 50) -> List[Dict[str, Any]]:
+        res = self.latest_schedule_result
+        if not res:
+            return []
+        vid = int(res.version_id or 1)
+        vnum = int(res.version_number or 1)
+        return [
+            {
+                "version_id": vid,
+                "version_number": vnum,
+                "tahap": res.tahap or "DRAFT_ADMIN",
+                "status_versi": res.status_versi or "DRAFT",
+                "approval_status": res.approval_status or "Menunggu Persetujuan",
+                "semester_label": res.semester_label or "2026/2027 Ganjil",
+                "scheduled_classes": res.scheduled_classes,
+                "algorithm": "CP-SAT",
+                "solver_status": res.status,
+                "total_penalty": res.penalty_breakdown.total_weighted_penalty,
+                "penalty_detail": res.penalty_breakdown.model_dump(),
+                "duration_seconds": res.wall_time_seconds,
+                "seed": None,
+                "creator_name": "Admin",
+                "created_at": None,
+            }
+        ][:limit]
+
+    def get_schedule_by_version(self, version_id: int) -> Optional[SolverResultOutput]:
+        res = self.latest_schedule_result
+        if not res:
+            return None
+        current_vid = int(res.version_id or 1)
+        if int(version_id) == current_vid:
+            return res
+        return None
     def _build_schedule_snapshot(self) -> List[Dict[str, Any]]:
         if not self.latest_schedule_result or not self.latest_schedule_result.schedule:
             return []
