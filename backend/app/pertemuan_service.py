@@ -19,6 +19,10 @@ from app.db.mysql_store import mysql_store
 from app.engine.manual_schedule import normalize_day_name, parse_time_to_minutes
 
 MAX_PERTEMUAN = 16
+JAM_KULIAH_MULAI = 7 * 60 + 30   # 07:30
+JAM_KULIAH_SELESAI = 17 * 60 + 40  # 17:40
+ISHOMA_MULAI = 12 * 60 + 30  # 12:30
+ISHOMA_SELESAI = 13 * 60 + 30  # 13:30
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 STATUS_PENGGANTI = "Pengganti"
 
@@ -142,6 +146,25 @@ def _lecturers_for(cursor, kelas_ids: List[int]) -> Dict[int, List[str]]:
     for r in cursor.fetchall():
         out.setdefault(int(r["id_kelas"]), []).append(r["nama_lengkap"])
     return out
+
+
+# ── Semester aktif (rentang tanggal perkuliahan) ─────────────────────────────
+def get_semester_aktif() -> Dict[str, Any]:
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            ver = _active_version(cursor)
+    finally:
+        conn.close()
+    if not ver:
+        return {"semester": None}
+    return {
+        "semester": {
+            "label": f"{ver['tahun_ajaran']} {ver['jenis_semester']}",
+            "tgl_mulai": _to_date(ver["tgl_mulai"]).isoformat(),
+            "tgl_selesai": _to_date(ver["tgl_selesai"]).isoformat(),
+        }
+    }
 
 
 # ── Jadwal pribadi + daftar pertemuan ────────────────────────────────────────
@@ -346,6 +369,90 @@ def _busy_room_ids(
     return busy
 
 
+def _sessions_on_date(
+    cursor,
+    tanggal: date,
+    ver: Dict[str, Any],
+    exclude: Optional[Tuple[int, int]] = None,
+) -> List[Dict[str, Any]]:
+    """Semua pertemuan kelas yang berlangsung pada tanggal tertentu.
+
+    Jadwal rutin pada hari itu (kecuali pertemuannya sudah dipindahkan) ditambah
+    pertemuan pengganti yang jatuh pada tanggal itu. `exclude` = (id_jadwal, pertemuan_ke)
+    yang sedang dipindahkan sehingga tidak dihitung bentrok dengan dirinya sendiri.
+    """
+    tgl_mulai, tgl_selesai = _to_date(ver["tgl_mulai"]), _to_date(ver["tgl_selesai"])
+    cursor.execute(
+        """
+        SELECT jk.id_jadwal, jk.id_kelas, jk.hari, jk.id_ruang,
+               TIME_FORMAT(jk.jam_mulai, '%%H:%%i') AS jm, TIME_FORMAT(jk.jam_selesai, '%%H:%%i') AS js,
+               k.kode_kelas, mk.nama_mk
+        FROM jadwal_kuliah jk
+        JOIN kelas k ON k.id_kelas = jk.id_kelas
+        JOIN mata_kuliah mk ON mk.id_mk = k.id_mk
+        WHERE jk.id_versi = %s;
+        """,
+        (int(ver["id_versi"]),),
+    )
+    jadwal = {int(j["id_jadwal"]): j for j in cursor.fetchall()}
+    cursor.execute(
+        """
+        SELECT id_jadwal, pertemuan_ke, tanggal_pertemuan, id_ruang_aktual,
+               TIME_FORMAT(jam_mulai_aktual, '%H:%i') AS jm, TIME_FORMAT(jam_selesai_aktual, '%H:%i') AS js
+        FROM pertemuan_kuliah;
+        """
+    )
+    pengganti = [p for p in cursor.fetchall() if (int(p["id_jadwal"]), int(p["pertemuan_ke"])) != exclude]
+    moved = {(int(p["id_jadwal"]), int(p["pertemuan_ke"])) for p in pengganti}
+    if exclude:
+        moved.add(exclude)
+
+    out: List[Dict[str, Any]] = []
+    hari = HARI[tanggal.weekday()]
+    if tgl_mulai <= tanggal <= tgl_selesai and hari in HARI[:5]:
+        for j in jadwal.values():
+            if normalize_day_name(j["hari"]) != hari:
+                continue
+            dates = _meeting_dates(j["hari"], tgl_mulai, tgl_selesai)
+            if tanggal not in dates:
+                continue
+            k = dates.index(tanggal) + 1
+            if (int(j["id_jadwal"]), k) in moved:
+                continue
+            out.append({**j, "pertemuan_ke": k})
+    for p in pengganti:
+        if _to_date(p["tanggal_pertemuan"]) != tanggal:
+            continue
+        j = jadwal.get(int(p["id_jadwal"]))
+        if j:
+            out.append({
+                **j,
+                "pertemuan_ke": int(p["pertemuan_ke"]),
+                "id_ruang": int(p["id_ruang_aktual"]),
+                "jm": p["jm"],
+                "js": p["js"],
+            })
+    return out
+
+
+def _cek_bentrok_dosen(
+    cursor,
+    tanggal: date,
+    jam_mulai: str,
+    jam_selesai: str,
+    ver: Dict[str, Any],
+    kelas_dosen: set,
+    exclude: Tuple[int, int],
+) -> None:
+    """Tolak bila dosen mengajar kelas lain yang beririsan waktu pada tanggal tersebut."""
+    for s in _sessions_on_date(cursor, tanggal, ver, exclude=exclude):
+        if int(s["id_kelas"]) in kelas_dosen and _overlap(s["jm"], s["js"], jam_mulai, jam_selesai):
+            raise PertemuanError(
+                f"Bentrok dengan jadwal mengajar Anda: {s['nama_mk']} ({s['kode_kelas']}) "
+                f"{s['jm']}–{s['js']}. Pilih waktu lain."
+            )
+
+
 def _validate_window(tanggal: str, jam_mulai: str, jam_selesai: str) -> date:
     try:
         tgl = _to_date(tanggal)
@@ -355,7 +462,11 @@ def _validate_window(tanggal: str, jam_mulai: str, jam_selesai: str) -> date:
         raise PertemuanError("Jadwal pengganti hanya bisa pada hari Senin–Jumat.")
     if tgl < date.today():
         raise PertemuanError("Tanggal tidak boleh sebelum hari ini.")
-    if parse_time_to_minutes(jam_selesai) <= parse_time_to_minutes(jam_mulai):
+    try:
+        mulai, selesai = parse_time_to_minutes(jam_mulai), parse_time_to_minutes(jam_selesai)
+    except (TypeError, ValueError, AttributeError):
+        raise PertemuanError("Format jam tidak valid (HH:MM).")
+    if selesai <= mulai:
         raise PertemuanError("Jam selesai harus lebih akhir dari jam mulai.")
     return tgl
 
@@ -377,7 +488,10 @@ def get_ruang_tersedia(
                 raise PertemuanError("Belum ada versi jadwal aktif.")
             exclude = (int(id_jadwal), int(pertemuan_ke)) if id_jadwal and pertemuan_ke else None
             busy = _busy_room_ids(cursor, tgl, jam_mulai, jam_selesai, ver, exclude)
-            cursor.execute("SELECT id_ruang, kode_ruang, gedung, lantai, kapasitas FROM ruang ORDER BY kode_ruang;")
+            cursor.execute(
+                "SELECT id_ruang, kode_ruang, nama_ruang, gedung, lantai, kapasitas, ramah_disabilitas "
+                "FROM ruang ORDER BY kode_ruang;"
+            )
             rooms = cursor.fetchall()
     finally:
         conn.close()
@@ -390,10 +504,13 @@ def get_ruang_tersedia(
         out.append({
             "id_ruang": int(r["id_ruang"]),
             "kode_ruang": r["kode_ruang"],
+            "nama_ruang": r.get("nama_ruang") or "",
             "gedung": f"Gedung {gedung}" if len(gedung) <= 2 else gedung,
             "lantai": int(r["lantai"] or 1),
             "kapasitas": int(r["kapasitas"] or 0),
+            "ramah_disabilitas": bool(r.get("ramah_disabilitas")),
         })
+    out.sort(key=lambda x: (x["kapasitas"], x["kode_ruang"]))
     return {"tanggal": tgl.isoformat(), "hari": HARI[tgl.weekday()], "jam_mulai": jam_mulai, "jam_selesai": jam_selesai, "rooms": out}
 
 
@@ -517,6 +634,10 @@ def simpan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
     jam_selesai = str(payload["jam_selesai"])[:5]
     id_ruang = int(payload["id_ruang"])
     tgl = _validate_window(str(payload["tanggal"]), jam_mulai, jam_selesai)
+    if parse_time_to_minutes(jam_mulai) < JAM_KULIAH_MULAI or parse_time_to_minutes(jam_selesai) > JAM_KULIAH_SELESAI:
+        raise PertemuanError("Jadwal pengganti harus berada dalam jam kuliah 07:30–17:40.")
+    if parse_time_to_minutes(jam_mulai) < ISHOMA_SELESAI and parse_time_to_minutes(jam_selesai) > ISHOMA_MULAI:
+        raise PertemuanError("Jadwal pengganti tidak boleh melewati waktu ishoma (12:30–13:30).")
     catatan = (payload.get("keterangan") or "").strip()
 
     conn = get_db_connection()
@@ -534,8 +655,12 @@ def simpan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
             cursor.execute(
                 """
                 SELECT jk.id_jadwal, jk.id_kelas, jk.hari, r.kode_ruang,
-                       TIME_FORMAT(jk.jam_mulai, '%%H:%%i') AS jm, TIME_FORMAT(jk.jam_selesai, '%%H:%%i') AS js
-                FROM jadwal_kuliah jk JOIN ruang r ON r.id_ruang = jk.id_ruang
+                       TIME_FORMAT(jk.jam_mulai, '%%H:%%i') AS jm, TIME_FORMAT(jk.jam_selesai, '%%H:%%i') AS js,
+                       k.kode_kelas
+                FROM jadwal_kuliah jk
+                JOIN ruang r ON r.id_ruang = jk.id_ruang
+                JOIN kelas k ON k.id_kelas = jk.id_kelas
+                JOIN mata_kuliah mk ON mk.id_mk = k.id_mk
                 WHERE jk.id_jadwal = %s AND jk.id_versi = %s LIMIT 1;
                 """,
                 (id_jadwal, int(ver["id_versi"])),
@@ -556,6 +681,9 @@ def simpan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
             busy = _busy_room_ids(cursor, tgl, jam_mulai, jam_selesai, ver, exclude=(id_jadwal, pertemuan_ke))
             if id_ruang in busy:
                 raise PertemuanError("Ruang sudah terpakai pada tanggal dan jam tersebut. Pilih ruang atau waktu lain.")
+
+            # Dosen tidak boleh mengajar kelas lain pada tanggal/jam pengganti
+            _cek_bentrok_dosen(cursor, tgl, jam_mulai, jam_selesai, ver, set(kelas_ids), (id_jadwal, pertemuan_ke))
 
             cursor.execute("SELECT kode_ruang FROM ruang WHERE id_ruang = %s;", (id_ruang,))
             ruang_baru = cursor.fetchone()
@@ -602,6 +730,82 @@ def simpan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+# ── Batalkan jadwal pengganti (kembali ke jadwal semula) ─────────────────────
+def batalkan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
+    email = (payload.get("email") or "").strip()
+    id_jadwal = int(payload["id_jadwal"])
+    pertemuan_ke = int(payload["pertemuan_ke"])
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            user = _get_user(cursor, email)
+            peran, kelas_ids = _kelas_ids_for_user(cursor, user)
+            if peran != "dosen":
+                raise PertemuanError("Hanya dosen pengampu yang dapat membatalkan jadwal pengganti.")
+            ver = _active_version(cursor)
+            if not ver:
+                raise PertemuanError("Belum ada versi jadwal aktif.")
+
+            cursor.execute(
+                """
+                SELECT jk.id_jadwal, jk.id_kelas, jk.hari, jk.id_ruang, r.kode_ruang,
+                       TIME_FORMAT(jk.jam_mulai, '%%H:%%i') AS jm, TIME_FORMAT(jk.jam_selesai, '%%H:%%i') AS js
+                FROM jadwal_kuliah jk JOIN ruang r ON r.id_ruang = jk.id_ruang
+                WHERE jk.id_jadwal = %s AND jk.id_versi = %s LIMIT 1;
+                """,
+                (id_jadwal, int(ver["id_versi"])),
+            )
+            jad = cursor.fetchone()
+            if not jad:
+                raise PertemuanError("Jadwal kelas tidak ditemukan pada versi jadwal aktif.")
+            if int(jad["id_kelas"]) not in kelas_ids:
+                raise PertemuanError("Anda bukan dosen pengampu kelas ini.")
+
+            cursor.execute(
+                "SELECT id_pertemuan FROM pertemuan_kuliah WHERE id_jadwal = %s AND pertemuan_ke = %s;",
+                (id_jadwal, pertemuan_ke),
+            )
+            if not cursor.fetchone():
+                raise PertemuanError(f"Pertemuan ke-{pertemuan_ke} tidak memiliki jadwal pengganti.")
+
+            tgl_mulai, tgl_selesai = _to_date(ver["tgl_mulai"]), _to_date(ver["tgl_selesai"])
+            dates = _meeting_dates(jad["hari"], tgl_mulai, tgl_selesai)
+            if not (1 <= pertemuan_ke <= len(dates)):
+                raise PertemuanError(f"Pertemuan ke-{pertemuan_ke} tidak ada (total {len(dates)} pertemuan).")
+            asli = dates[pertemuan_ke - 1]
+
+            # Jadwal semula yang belum lewat harus masih kosong (ruang & dosen)
+            if asli >= date.today():
+                key = (id_jadwal, pertemuan_ke)
+                for sesi in _sessions_on_date(cursor, asli, ver, exclude=key):
+                    if not _overlap(sesi["jm"], sesi["js"], jad["jm"], jad["js"]):
+                        continue
+                    if int(sesi["id_ruang"]) == int(jad["id_ruang"]):
+                        raise PertemuanError(
+                            f"Jadwal semula tidak bisa dipulihkan: ruang {jad['kode_ruang']} pada "
+                            f"{asli.strftime('%d-%m-%Y')} {jad['jm']}–{jad['js']} sudah dipakai "
+                            f"{sesi['nama_mk']} ({sesi['kode_kelas']})."
+                        )
+                _cek_bentrok_dosen(cursor, asli, jad["jm"], jad["js"], ver, set(kelas_ids), key)
+
+            cursor.execute(
+                "DELETE FROM pertemuan_kuliah WHERE id_jadwal = %s AND pertemuan_ke = %s;",
+                (id_jadwal, pertemuan_ke),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "message": f"Jadwal pengganti pertemuan ke-{pertemuan_ke} dibatalkan. Pertemuan kembali ke jadwal semula: "
+                   f"{HARI[asli.weekday()]}, {asli.strftime('%d-%m-%Y')} {jad['jm']}-{jad['js']} di {jad['kode_ruang']}.",
+        "id_jadwal": id_jadwal,
+        "pertemuan_ke": pertemuan_ke,
+        "tanggal": asli.isoformat(),
+    }
+
+
 # ── Okupansi ruang per tanggal (jadwal rutin + pertemuan pengganti) ─────────
 def get_okupansi_tanggal(tanggal: str) -> Dict[str, Any]:
     """Daftar kelas yang menempati ruang pada tanggal tertentu.
@@ -627,7 +831,7 @@ def get_okupansi_tanggal(tanggal: str) -> Dict[str, Any]:
                 SELECT jk.id_jadwal, jk.id_kelas, jk.hari, jk.id_ruang,
                        TIME_FORMAT(jk.jam_mulai, '%%H:%%i') AS jm, TIME_FORMAT(jk.jam_selesai, '%%H:%%i') AS js,
                        k.kode_kelas, COALESCE(NULLIF(k.jumlah_peserta, 0), k.estimasi_mahasiswa) AS peserta,
-                       mk.kode_mk, mk.nama_mk, mk.semester_paket, ps.kode_prodi, r.kode_ruang, r.kapasitas
+                       mk.kode_mk, mk.nama_mk, mk.sks, mk.semester_paket, ps.kode_prodi, r.kode_ruang, r.kapasitas
                 FROM jadwal_kuliah jk
                 JOIN kelas k ON k.id_kelas = jk.id_kelas
                 JOIN mata_kuliah mk ON mk.id_mk = k.id_mk
@@ -681,6 +885,7 @@ def get_okupansi_tanggal(tanggal: str) -> Dict[str, Any]:
             "class_label": j["kode_kelas"],
             "department": (j["kode_prodi"] or "SI").upper(),
             "enrolled": int(j["peserta"] or 0),
+            "sks": int(j["sks"] or 2),
             "lecturers": lecturers_of(j),
         }
 

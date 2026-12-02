@@ -3,16 +3,13 @@ import { Download, Search, X } from 'lucide-react';
 
 /**
  * Bar di atas heatmap ruang — dipakai bersama oleh halaman Ketersediaan Ruang & Utilisasi Ruang
- * agar ukuran dan tata letaknya seragam:
- * [ toggle hari (memanjang, tanggal dd-mm-yyyy) ] [ pencarian | tombol unduh | aksi tambahan ]
+ * agar ukuran dan tata letaknya seragam, dalam satu baris:
+ * [ pemilih tanggal (minggu + hari) ] [ pencarian | tombol unduh | aksi tambahan ]
  * Filter gedung hanya tampil bila `buildingOptions` & `onBuildingChange` diberikan.
  */
 export interface RoomScheduleToolbarProps {
-  days: string[];
-  selectedDay: string;
-  onSelectDay: (day: string) => void;
-  /** Tanggal dd-mm-yyyy per hari, ditampilkan di bawah nama hari */
-  dayDates: Record<string, string>;
+  /** Pemilih tanggal di sisi kiri (mis. pemilih minggu + dropdown hari) */
+  dateSelector: React.ReactNode;
 
   buildingOptions?: string[]; // termasuk 'Semua'
   building?: string;
@@ -35,10 +32,7 @@ export interface RoomScheduleToolbarProps {
 }
 
 export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
-  days,
-  selectedDay,
-  onSelectDay,
-  dayDates,
+  dateSelector,
   buildingOptions,
   building,
   onBuildingChange,
@@ -47,39 +41,12 @@ export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
   download,
   extraActions,
 }) => (
-  <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
-    {/* Toggle hari: memanjang mengisi sisa ruang */}
-    <div
-      className="flex-1 min-w-0 grid gap-1 bg-slate-100 p-1 rounded-lg"
-      style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}
-      role="group"
-      aria-label="Pilih hari"
-    >
-      {days.map((day) => {
-        const isSelected = selectedDay === day;
-        return (
-          <button
-            key={day}
-            type="button"
-            onClick={() => onSelectDay(day)}
-            aria-pressed={isSelected}
-            className={`w-full px-2 py-1.5 rounded-md text-xs font-bold text-center transition-all ${
-              isSelected ? 'bg-[#082c78] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-            }`}
-          >
-            {day}
-            <span className={`block text-[10px] font-medium tabular-nums ${isSelected ? 'text-blue-100' : 'text-slate-400'}`}>
-              {dayDates[day]}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+  <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center gap-2">
+    {/* Pemilih tanggal di kiri (ukuran tetap), sisanya mengisi ruang */}
+    <div className="flex items-center gap-2 shrink-0">{dateSelector}</div>
 
-    {/* Filter gedung, pencarian, unduh, aksi tambahan.
-        Lebar bagian kanan dibuat tetap (34rem) di semua halaman, kolom pencarian mengisi sisanya,
-        sehingga panjang toggle hari sama di Ketersediaan Ruang & Utilisasi Ruang. */}
-    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 lg:ml-auto shrink-0 lg:w-[34rem]">
+    {/* Filter gedung, pencarian, unduh, aksi tambahan */}
+    <div className="flex items-center gap-2 flex-1 min-w-0">
       {buildingOptions && onBuildingChange && (
         <select
           value={building}
@@ -95,7 +62,7 @@ export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
         </select>
       )}
 
-      <div className="relative flex-1 min-w-[12rem]">
+      <div className="relative flex-1 min-w-[6rem]">
         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"

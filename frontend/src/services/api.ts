@@ -905,6 +905,12 @@ export const apiService = {
   },
 
   // ── Jadwal per pertemuan & jadwal pengganti (tabel pertemuan_kuliah) ──────
+  async getSemesterAktif(): Promise<{ semester: { label: string; tgl_mulai: string; tgl_selesai: string } | null }> {
+    const res = await fetch(`${API_BASE_URL}/api/pertemuan/semester-aktif`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat semester aktif'));
+    return res.json();
+  },
+
   async getJadwalSaya(email: string): Promise<JadwalSayaResponse> {
     const res = await fetch(`${API_BASE_URL}/api/pertemuan/jadwal-saya?email=${encodeURIComponent(email)}`);
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat jadwal pribadi'));
@@ -925,6 +931,20 @@ export const apiService = {
     });
     const res = await fetch(`${API_BASE_URL}/api/pertemuan/ruang-tersedia?${q.toString()}`);
     if (!res.ok) throw new Error(await parseError(res, 'Gagal mencari ruang kosong'));
+    return res.json();
+  },
+
+  async batalkanJadwalPengganti(payload: {
+    email: string;
+    id_jadwal: number;
+    pertemuan_ke: number;
+  }): Promise<{ message: string; tanggal: string; pertemuan_ke: number }> {
+    const res = await fetch(`${API_BASE_URL}/api/pertemuan/pengganti/batal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal membatalkan jadwal pengganti'));
     return res.json();
   },
 
@@ -1358,7 +1378,15 @@ export interface RuangTersediaResponse {
   hari: string;
   jam_mulai: string;
   jam_selesai: string;
-  rooms: { id_ruang: number; kode_ruang: string; gedung: string; lantai: number; kapasitas: number }[];
+  rooms: {
+    id_ruang: number;
+    kode_ruang: string;
+    nama_ruang: string;
+    gedung: string;
+    lantai: number;
+    kapasitas: number;
+    ramah_disabilitas: boolean;
+  }[];
 }
 
 export interface OkupansiItem {
@@ -1375,6 +1403,7 @@ export interface OkupansiItem {
   class_label: string;
   department: string;
   enrolled: number;
+  sks: number;
   lecturers: string[];
 }
 

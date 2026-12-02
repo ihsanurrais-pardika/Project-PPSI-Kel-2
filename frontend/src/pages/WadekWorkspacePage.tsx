@@ -588,9 +588,9 @@ const ValidationView: React.FC<{
 }> = ({ rows, validationReport, onRefresh }) => {
   const summary = validationReport?.summary;
   const issues = validationReport?.issues ?? [];
-  const roomConflicts = issues.filter((i) => !i.is_resolved && i.type === 'ROOM').length;
-  const lecturerConflicts = issues.filter((i) => !i.is_resolved && i.type === 'LECTURER').length;
-  const rombelConflicts = issues.filter((i) => !i.is_resolved && i.type === 'ROMBEL').length;
+  const roomConflicts = issues.filter((i) => !i.is_resolved && i.jenis_bentrok === 'ROOM').length;
+  const lecturerConflicts = issues.filter((i) => !i.is_resolved && i.jenis_bentrok === 'LECTURER').length;
+  const rombelConflicts = issues.filter((i) => !i.is_resolved && i.jenis_bentrok === 'ROMBEL').length;
   const softWarnings = summary?.soft_warnings_count ?? 0;
   const hardConflicts = summary?.hard_conflicts_count ?? 0;
 
