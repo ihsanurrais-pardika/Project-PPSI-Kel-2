@@ -102,12 +102,16 @@ class GenerateScheduleRequest(BaseModel):
 
 class VersionActionRequest(BaseModel):
     version_id: Optional[int] = None
+    actor_email: Optional[str] = None
+    actor_role: Optional[str] = None
 
 
 class WadekDecisionRequest(BaseModel):
     approved: bool
     note: str = ""
     version_id: Optional[int] = None
+    actor_email: Optional[str] = None
+    actor_role: Optional[str] = None
 
 
 class UpdateScheduleItemRequest(BaseModel):
