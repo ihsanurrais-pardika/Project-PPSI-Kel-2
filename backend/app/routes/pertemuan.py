@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app import pertemuan_service
-from app.schemas.requests import PenggantiPayload
+from app.schemas.requests import BatalPenggantiPayload, PenggantiPayload
 
 router = APIRouter(tags=["Pertemuan"])
 
@@ -18,6 +18,11 @@ def get_jadwal_saya(email: str = Query(..., description="Email akun dosen/mahasi
         return pertemuan_service.get_jadwal_saya(email)
     except pertemuan_service.PertemuanError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.get("/api/pertemuan/semester-aktif")
+def get_semester_aktif():
+    return pertemuan_service.get_semester_aktif()
 
 
 @router.get("/api/pertemuan/ruang-tersedia")
@@ -41,6 +46,14 @@ def get_ruang_tersedia(
 def simpan_jadwal_pengganti(req: PenggantiPayload):
     try:
         return pertemuan_service.simpan_pengganti(req.model_dump())
+    except pertemuan_service.PertemuanError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post("/api/pertemuan/pengganti/batal")
+def batalkan_jadwal_pengganti(req: BatalPenggantiPayload):
+    try:
+        return pertemuan_service.batalkan_pengganti(req.model_dump())
     except pertemuan_service.PertemuanError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 

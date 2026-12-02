@@ -74,3 +74,42 @@ export const dayNameOf = (iso: string): string => {
   const d = fromIso(iso);
   return d ? ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][d.getDay()] : '';
 };
+
+/** Senin dari minggu yang memuat tanggal ISO (Sabtu/Minggu -> Senin berikutnya). */
+export const mondayOf = (iso: string): string => {
+  const shift: Record<string, number> = { Senin: 0, Selasa: -1, Rabu: -2, Kamis: -3, Jumat: -4, Sabtu: 2, Minggu: 1 };
+  return addDaysIso(iso, shift[dayNameOf(iso)] ?? 0);
+};
+
+export interface MingguKuliah {
+  /** Senin minggu tersebut (YYYY-MM-DD) */
+  start: string;
+  /** "Minggu ke-16 · 30 Nov – 4 Des 2026" */
+  label: string;
+}
+
+/** Daftar minggu perkuliahan dalam rentang semester. */
+export function buildSemesterWeeks(tglMulai: string, tglSelesai: string): MingguKuliah[] {
+  const fmt = (iso: string, withYear: boolean) =>
+    new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      ...(withYear ? { year: 'numeric' } : {}),
+    });
+  const out: MingguKuliah[] = [];
+  let w = mondayOf(tglMulai);
+  for (let i = 1; w <= tglSelesai && i <= 30; i += 1, w = addDaysIso(w, 7)) {
+    out.push({ start: w, label: `Minggu ke-${i} · ${fmt(w, false)} – ${fmt(addDaysIso(w, 4), false)}` });
+  }
+  return out;
+}
+
+/** Tanggal Senin–Jumat untuk minggu yang dimulai pada `monday`. */
+export function weekDateMappingFrom(monday: string): Record<HariKerja, { dateStr: string; displayDate: string }> {
+  const out = {} as Record<HariKerja, { dateStr: string; displayDate: string }>;
+  HARI_KERJA.forEach((n, i) => {
+    const iso = addDaysIso(monday, i);
+    out[n] = { dateStr: iso, displayDate: formatDdMmYyyy(iso) };
+  });
+  return out;
+}

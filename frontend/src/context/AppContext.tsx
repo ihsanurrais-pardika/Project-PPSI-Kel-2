@@ -361,7 +361,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     setCurrentRole(resolvedRole);
     setCurrentUser(userToSet);
-    setActivePage(userToSet.defaultDashboard || defaultPages[resolvedRole]);
+    // Halaman portal akademik sudah dihapus: dosen & mahasiswa langsung ke halaman jadwal
+    const landing =
+      userToSet.defaultDashboard && userToSet.defaultDashboard !== 'portal_akademik'
+        ? userToSet.defaultDashboard
+        : defaultPages[resolvedRole];
+    setActivePage(landing);
     showToast(`Beralih ke peran: ${userToSet.name} (${resolvedRole.toUpperCase()})`, 'info');
   };
 

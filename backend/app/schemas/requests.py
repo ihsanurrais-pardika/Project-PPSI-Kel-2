@@ -158,3 +158,9 @@ class PenggantiPayload(BaseModel):
     jam_selesai: str
     id_ruang: int
     keterangan: Optional[str] = None
+
+
+class BatalPenggantiPayload(BaseModel):
+    email: str
+    id_jadwal: int
+    pertemuan_ke: int

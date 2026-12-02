@@ -176,8 +176,8 @@ def authenticate_from_database(identifier: str, password: str):
             "departemen_si": "kebutuhan_departemen",
             "departemen_if": "kebutuhan_departemen",
             "departemen_tk": "kebutuhan_departemen",
-            "dosen": "portal_akademik",
-            "mahasiswa": "portal_akademik",
+            "dosen": "jadwal_kuliah",
+            "mahasiswa": "jadwal_kuliah",
             "admin": "dashboard_admin",
         }
 
