@@ -87,12 +87,38 @@ def get_latest_schedule(store=Depends(get_store)):
     return store.latest_schedule_result
 
 
+@router.get("/api/schedule/published", response_model=Optional[SolverResultOutput])
+def get_published_schedule(store=Depends(get_store)):
+    if hasattr(store, "get_published_schedule"):
+        return store.get_published_schedule()
+    latest = store.latest_schedule_result
+    if latest and getattr(latest, "status_versi", None) == "RESMI":
+        return latest
+    return None
+
+
+@router.get("/api/schedule/approval-status")
+def get_schedule_approval_status(version_id: Optional[int] = None, store=Depends(get_store)):
+    if not hasattr(store, "get_approval_status"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur status persetujuan tidak tersedia.")
+    try:
+        return store.get_approval_status(version_id=version_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
 @router.post("/api/schedule/submit-wadek")
 def submit_schedule_to_wadek(req: VersionActionRequest = VersionActionRequest(), store=Depends(get_store)):
     if not hasattr(store, "submit_to_wadek"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur ini hanya tersedia di mode database.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur ini tidak tersedia.")
     try:
-        return store.submit_to_wadek(version_id=req.version_id)
+        return store.submit_to_wadek(
+            version_id=req.version_id,
+            actor_email=req.actor_email,
+            actor_role=req.actor_role,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -100,9 +126,17 @@ def submit_schedule_to_wadek(req: VersionActionRequest = VersionActionRequest(),
 @router.post("/api/schedule/wadek-decision")
 def wadek_decision(req: WadekDecisionRequest, store=Depends(get_store)):
     if not hasattr(store, "wadek_decision"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur ini hanya tersedia di mode database.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur ini tidak tersedia.")
     try:
-        return store.wadek_decision(approved=req.approved, note=req.note, version_id=req.version_id)
+        return store.wadek_decision(
+            approved=req.approved,
+            note=req.note,
+            version_id=req.version_id,
+            actor_email=req.actor_email,
+            actor_role=req.actor_role,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -110,9 +144,15 @@ def wadek_decision(req: WadekDecisionRequest, store=Depends(get_store)):
 @router.post("/api/schedule/publish")
 def publish_schedule(req: VersionActionRequest = VersionActionRequest(), store=Depends(get_store)):
     if not hasattr(store, "publish_schedule"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur ini hanya tersedia di mode database.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur ini tidak tersedia.")
     try:
-        return store.publish_schedule(version_id=req.version_id)
+        return store.publish_schedule(
+            version_id=req.version_id,
+            actor_email=req.actor_email,
+            actor_role=req.actor_role,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 

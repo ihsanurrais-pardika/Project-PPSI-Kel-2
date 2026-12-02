@@ -272,6 +272,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           name: 'Admin',
           email: 'admin@it.unand.ac.id',
           role: 'admin',
+          roleLabel: 'Administrator Sistem FTI',
           nipOrNim: '12345678',
           department: 'Konsol Operasional Akademik FTI',
         };
@@ -281,6 +282,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           name: 'Dr. Eng. Rahmadi, M.T.',
           email: 'Wadek1@it.unand.ac.id',
           role: 'wadek1',
+          roleLabel: 'Wakil Dekan I (Bidang Akademik)',
           nipOrNim: '19750312 200212 1 002',
           department: 'Wakil Dekan I (Bidang Akademik)',
         };
@@ -290,6 +292,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           name: 'Ricky Akbar, M.Kom.',
           email: 'kadepsi@it.unand.ac.id',
           role: 'departemen_si',
+          roleLabel: 'Ketua Departemen Sistem Informasi',
           nipOrNim: '19840915 200812 1 002',
           department: 'Departemen Sistem Informasi',
         };
@@ -299,6 +302,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           name: 'Dr. Ir. Wahyudi, S.T., M.T.',
           email: 'kadepif@it.unand.ac.id',
           role: 'departemen_if',
+          roleLabel: 'Ketua Departemen Informatika',
           nipOrNim: '19760724 200212 1 001',
           department: 'Departemen Informatika',
         };
@@ -308,6 +312,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           name: 'Dr. Eng. Tati Erlina, M.IT.',
           email: 'kadeptekkom@it.unand.ac.id',
           role: 'departemen_tk',
+          roleLabel: 'Ketua Departemen Teknik Komputer',
           nipOrNim: '19790412 200604 2 001',
           department: 'Departemen Teknik Komputer',
         };
@@ -317,6 +322,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           name: 'Dr. Eng. Rahmad, M.T.',
           email: 'dosen@it.unand.ac.id',
           role: 'dosen',
+          roleLabel: 'Dosen Pengampu',
           nipOrNim: '19820412 200812 1 003',
           department: 'Departemen Sistem Informasi',
         };
@@ -326,6 +332,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           name: 'Ihsan',
           email: 'ihsan@gmail.com',
           role: 'mahasiswa',
+          roleLabel: 'Mahasiswa Aktif',
           nipOrNim: '2211522001',
           department: 'Sistem Informasi (BP 22)',
         };
@@ -335,20 +342,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [currentUser, setCurrentUser] = useState<User>(getUserForRole('admin'));
 
   const handleRoleChange = (newRole: UserRole, customUser?: User) => {
-    setCurrentRole(newRole);
     const userToSet = customUser || getUserForRole(newRole);
-    setCurrentUser(userToSet);
+    const resolvedRole = userToSet.role || newRole;
+    const defaultPages: Record<UserRole, string> = {
+      admin: 'dashboard_admin',
+      wadek1: 'approval_wadek',
+      departemen_si: 'kebutuhan_departemen',
+      departemen_if: 'kebutuhan_departemen',
+      departemen_tk: 'kebutuhan_departemen',
+      dosen: 'jadwal_kuliah',
+      mahasiswa: 'jadwal_kuliah',
+    };
 
-    if (newRole === 'wadek1') {
-      setActivePage('approval_wadek');
-    } else if (newRole === 'dosen' || newRole === 'mahasiswa') {
-      setActivePage('jadwal_kuliah');
-    } else if (newRole.startsWith('departemen')) {
-      setActivePage('kebutuhan_departemen');
-    } else {
-      setActivePage('dashboard_admin');
-    }
-    showToast(`Beralih ke peran: ${userToSet.name} (${newRole.toUpperCase()})`, 'info');
+    setCurrentRole(resolvedRole);
+    setCurrentUser(userToSet);
+    setActivePage(userToSet.defaultDashboard || defaultPages[resolvedRole]);
+    showToast(`Beralih ke peran: ${userToSet.name} (${resolvedRole.toUpperCase()})`, 'info');
   };
 
   const login = (role?: UserRole, customUser?: User) => {

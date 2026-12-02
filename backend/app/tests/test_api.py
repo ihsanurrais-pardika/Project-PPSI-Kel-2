@@ -141,6 +141,98 @@ class TestSchedulingAPI:
         assert latest["status"] in ("OPTIMAL", "FEASIBLE")
         assert latest["scheduled_classes"] == 15
 
+    def test_wadek_approval_is_required_before_publication(self):
+        generated = client.post(
+            "/api/schedule/generate",
+            json={"max_classes": 8, "max_time_seconds": 10.0},
+        )
+        assert generated.status_code == 200
+        version_id = generated.json()["version_id"]
+
+        rejected_publish = client.post(
+            "/api/schedule/publish",
+            json={"version_id": version_id, "actor_role": "admin"},
+        )
+        assert rejected_publish.status_code == 400
+        assert client.get("/api/schedule/published").json() is None
+
+        submitted = client.post(
+            "/api/schedule/submit-wadek",
+            json={"version_id": version_id, "actor_role": "admin"},
+        )
+        assert submitted.status_code == 200
+        assert submitted.json()["approval_status"] == "Menunggu Persetujuan"
+        assert client.get("/api/schedule/approval-status").json()["status_versi"] == "MENUNGGU_PERSETUJUAN"
+
+        unauthorized_decision = client.post(
+            "/api/schedule/wadek-decision",
+            json={"version_id": version_id, "approved": True, "actor_role": "admin"},
+        )
+        assert unauthorized_decision.status_code == 403
+
+        approved = client.post(
+            "/api/schedule/wadek-decision",
+            json={"version_id": version_id, "approved": True, "actor_role": "wadek1"},
+        )
+        assert approved.status_code == 200
+        assert approved.json()["approval_status"] == "Disetujui"
+        approval_status = client.get("/api/schedule/approval-status").json()
+        assert approval_status["is_approved"] is True
+        assert approval_status["can_publish"] is True
+        assert approval_status["history"][0]["decision"] == "Disetujui"
+
+        published = client.post(
+            "/api/schedule/publish",
+            json={"version_id": version_id, "actor_role": "admin"},
+        )
+        assert published.status_code == 200
+        assert published.json()["approval_status"] == "Resmi"
+        assert client.get("/api/schedule/published").json()["version_id"] == version_id
+
+    def test_wadek_rejection_requires_note_and_blocks_publication(self):
+        generated = client.post(
+            "/api/schedule/generate",
+            json={"max_classes": 6, "max_time_seconds": 10.0},
+        )
+        assert generated.status_code == 200
+        version_id = generated.json()["version_id"]
+        submitted = client.post(
+            "/api/schedule/submit-wadek",
+            json={"version_id": version_id, "actor_role": "admin"},
+        )
+        assert submitted.status_code == 200
+
+        missing_note = client.post(
+            "/api/schedule/wadek-decision",
+            json={"version_id": version_id, "approved": False, "actor_role": "wadek1"},
+        )
+        assert missing_note.status_code == 400
+
+        rejected = client.post(
+            "/api/schedule/wadek-decision",
+            json={
+                "version_id": version_id,
+                "approved": False,
+                "note": "Periksa kembali bentrok ruang.",
+                "actor_role": "wadek1",
+            },
+        )
+        assert rejected.status_code == 200
+        assert rejected.json()["approval_status"] == "Revisi"
+        assert client.get("/api/schedule/approval-status").json()["revision_note"] == "Periksa kembali bentrok ruang."
+
+        publish_after_rejection = client.post(
+            "/api/schedule/publish",
+            json={"version_id": version_id, "actor_role": "admin"},
+        )
+        assert publish_after_rejection.status_code == 400
+
+        duplicate_decision = client.post(
+            "/api/schedule/wadek-decision",
+            json={"version_id": version_id, "approved": True, "actor_role": "wadek1"},
+        )
+        assert duplicate_decision.status_code == 400
+
     def test_export_classes_csv(self):
         # 1. Export all
         res_all = client.get("/api/classes/export-csv")
