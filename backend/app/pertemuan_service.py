@@ -70,7 +70,7 @@ def _active_version(cursor) -> Optional[Dict[str, Any]]:
         SELECT jv.id_versi, jv.id_semester, sa.tahun_ajaran, sa.jenis_semester, sa.tgl_mulai, sa.tgl_selesai
         FROM jadwal_versi jv
         JOIN semester_akademik sa ON sa.id_semester = jv.id_semester
-        ORDER BY jv.id_versi DESC LIMIT 1;
+        ORDER BY (jv.status_versi = 'RESMI') DESC, jv.id_versi DESC LIMIT 1;
         """
     )
     return cursor.fetchone()

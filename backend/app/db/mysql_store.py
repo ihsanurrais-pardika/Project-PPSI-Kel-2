@@ -2116,72 +2116,97 @@ class MySQLDataStore:
                 ver = cursor.fetchone()
                 if not ver:
                     return None
-
-                id_versi = int(ver["id_versi"])
-                cursor.execute(
-                    """
-                    SELECT
-                        jk.id_jadwal, jk.id_kelas, jk.id_ruang, jk.hari, jk.jam_mulai, jk.jam_selesai,
-                        k.kode_kelas, k.target_angkatan, k.estimasi_mahasiswa, k.jumlah_peserta,
-                        mk.kode_mk, mk.nama_mk, mk.sks, mk.semester_paket, mk.jenis_mk,
-                        pr_pengaju.kode_prodi AS dept_code,
-                        r.kode_ruang, r.nama_ruang, r.gedung, r.lantai, r.kapasitas
-                    FROM jadwal_kuliah jk
-                    JOIN kelas k ON jk.id_kelas = k.id_kelas
-                    JOIN mata_kuliah mk ON k.id_mk = mk.id_mk
-                    JOIN pengguna u ON k.id_pengaju = u.id_pengguna
-                    JOIN program_studi pr_pengaju ON u.id_prodi = pr_pengaju.id_prodi
-                    JOIN ruang r ON jk.id_ruang = r.id_ruang
-                    WHERE jk.id_versi = %s
-                    ORDER BY FIELD(jk.hari, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'), jk.jam_mulai ASC, r.kode_ruang ASC;
-                    """,
-                    (id_versi,),
-                )
-                jrows = cursor.fetchall()
-
-                cursor.execute(
-                    """
-                    SELECT po.status_proses, po.penalti_sesudah, po.penalti_sesudah_detail,
-                           po.durasi_detik,
-                           ka.bobot_preferensi_hari, ka.bobot_kondisi_pribadi,
-                           ka.bobot_beban_harian, ka.bobot_pemerataan
-                    FROM proses_optimasi po
-                    JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
-                    WHERE po.id_versi_hasil = %s
-                    ORDER BY po.id_proses DESC LIMIT 1;
-                    """,
-                    (id_versi,),
-                )
-                proc = cursor.fetchone()
-
-                cursor.execute(
-                    """
-                    SELECT db.deskripsi
-                    FROM deteksi_bentrok db
-                    JOIN jadwal_kuliah jk ON db.id_jadwal_1 = jk.id_jadwal
-                    WHERE jk.id_versi = %s AND db.jenis_bentrok = 'CATATAN_WADEK1'
-                    ORDER BY db.id_bentrok DESC LIMIT 1;
-                    """,
-                    (id_versi,),
-                )
-                rev_row = cursor.fetchone()
-
-                cursor.execute("SELECT COUNT(*) AS total FROM kelas WHERE status_kelas <> 'NON_RUANG';")
-                total_active = int(cursor.fetchone()["total"])
-
-                cursor.execute(
-                    """
-                    SELECT pk.id_kelas, u.nama_lengkap
-                    FROM pengampu_kelas pk
-                    JOIN dosen d ON pk.id_dosen = d.id_dosen
-                    JOIN pengguna u ON d.id_pengguna = u.id_pengguna;
-                    """
-                )
-                db_lecturers: Dict[int, List[str]] = {}
-                for lr in cursor.fetchall():
-                    db_lecturers.setdefault(int(lr["id_kelas"]), []).append(lr["nama_lengkap"])
+                return self._load_schedule_by_version_row(cursor, ver)
         finally:
             conn.close()
+
+    def get_published_schedule(self) -> Optional[SolverResultOutput]:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester
+                    FROM jadwal_versi jv
+                    JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                    WHERE jv.status_versi = 'RESMI' AND jv.tahap = 'PUBLIKASI'
+                    ORDER BY jv.id_versi DESC
+                    LIMIT 1;
+                    """
+                )
+                ver = cursor.fetchone()
+                if not ver:
+                    return None
+                return self._load_schedule_by_version_row(cursor, ver)
+        finally:
+            conn.close()
+
+    def _load_schedule_by_version_row(self, cursor, ver: Dict[str, Any]) -> SolverResultOutput:
+        id_versi = int(ver["id_versi"])
+        cursor.execute(
+            """
+            SELECT
+                jk.id_jadwal, jk.id_kelas, jk.id_ruang, jk.hari, jk.jam_mulai, jk.jam_selesai,
+                k.kode_kelas, k.target_angkatan, k.estimasi_mahasiswa, k.jumlah_peserta,
+                mk.kode_mk, mk.nama_mk, mk.sks, mk.semester_paket, mk.jenis_mk,
+                pr_pengaju.kode_prodi AS dept_code,
+                r.kode_ruang, r.nama_ruang, r.gedung, r.lantai, r.kapasitas
+            FROM jadwal_kuliah jk
+            JOIN kelas k ON jk.id_kelas = k.id_kelas
+            JOIN mata_kuliah mk ON k.id_mk = mk.id_mk
+            JOIN pengguna u ON k.id_pengaju = u.id_pengguna
+            JOIN program_studi pr_pengaju ON u.id_prodi = pr_pengaju.id_prodi
+            JOIN ruang r ON jk.id_ruang = r.id_ruang
+            WHERE jk.id_versi = %s
+            ORDER BY FIELD(jk.hari, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'), jk.jam_mulai ASC, r.kode_ruang ASC;
+            """,
+            (id_versi,),
+        )
+        jrows = cursor.fetchall()
+
+        cursor.execute(
+            """
+            SELECT po.status_proses, po.penalti_sesudah, po.penalti_sesudah_detail,
+                   po.durasi_detik,
+                   ka.bobot_preferensi_hari, ka.bobot_kondisi_pribadi,
+                   ka.bobot_beban_harian, ka.bobot_pemerataan
+            FROM proses_optimasi po
+            JOIN konfigurasi_algoritma ka ON po.id_konfigurasi = ka.id_konfigurasi
+            WHERE po.id_versi_hasil = %s
+            ORDER BY po.id_proses DESC LIMIT 1;
+            """,
+            (id_versi,),
+        )
+        proc = cursor.fetchone()
+
+        cursor.execute(
+            """
+            SELECT db.deskripsi
+            FROM deteksi_bentrok db
+            JOIN jadwal_kuliah jk ON db.id_jadwal_1 = jk.id_jadwal
+            WHERE jk.id_versi = %s
+              AND db.jenis_bentrok = 'CATATAN_WADEK1'
+              AND db.status_bentrok = 'REVISI'
+            ORDER BY db.id_bentrok DESC LIMIT 1;
+            """,
+            (id_versi,),
+        )
+        rev_row = cursor.fetchone()
+
+        cursor.execute("SELECT COUNT(*) AS total FROM kelas WHERE status_kelas <> 'NON_RUANG';")
+        total_active = int(cursor.fetchone()["total"])
+
+        cursor.execute(
+            """
+            SELECT pk.id_kelas, u.nama_lengkap
+            FROM pengampu_kelas pk
+            JOIN dosen d ON pk.id_dosen = d.id_dosen
+            JOIN pengguna u ON d.id_pengguna = u.id_pengguna;
+            """
+        )
+        db_lecturers: Dict[int, List[str]] = {}
+        for lr in cursor.fetchall():
+            db_lecturers.setdefault(int(lr["id_kelas"]), []).append(lr["nama_lengkap"])
 
         scheduled_list: List[ScheduledClassOutput] = []
         for jr in jrows:
@@ -2282,18 +2307,94 @@ class MySQLDataStore:
     # -----------------------------------------------------------------
     def _get_target_versi_id(self, cursor, version_id: Optional[int] = None) -> int:
         if version_id is not None:
-            return int(version_id)
+            cursor.execute("SELECT id_versi FROM jadwal_versi WHERE id_versi = %s LIMIT 1;", (int(version_id),))
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
+            return int(row["id_versi"])
         cursor.execute("SELECT id_versi FROM jadwal_versi ORDER BY id_versi DESC LIMIT 1;")
         row = cursor.fetchone()
         if not row:
             raise ValueError("Belum ada versi jadwal yang digenerate. Jalankan CP-SAT terlebih dahulu.")
         return int(row["id_versi"])
 
-    def submit_to_wadek(self, version_id: Optional[int] = None) -> Dict[str, Any]:
+    @staticmethod
+    def _validate_actor_role(actor_role: Optional[str], allowed: Tuple[str, ...], error_msg: str) -> None:
+        if actor_role is not None and actor_role.strip():
+            norm = actor_role.strip().upper().replace(" ", "_")
+            if norm not in allowed:
+                raise PermissionError(error_msg)
+
+    def _resolve_wadek_actor(
+        self, cursor, actor_email: Optional[str] = None
+    ) -> Tuple[Optional[int], int, str, str]:
+        if actor_email and actor_email.strip():
+            cursor.execute(
+                """
+                SELECT p.id_pengguna, p.nama_lengkap, p.email, p.peran, d.id_dosen
+                FROM pengguna p
+                LEFT JOIN dosen d ON d.id_pengguna = p.id_pengguna
+                WHERE LOWER(p.email) = LOWER(%s)
+                LIMIT 1;
+                """,
+                (actor_email.strip(),),
+            )
+            row = cursor.fetchone()
+            if row:
+                if (row.get("peran") or "").upper() not in ("WADEK1", "WADEK_1", "SUPERADMIN"):
+                    raise PermissionError("Hanya Wakil Dekan I yang berwenang memberikan keputusan persetujuan jadwal.")
+                return (
+                    int(row["id_dosen"]) if row.get("id_dosen") is not None else None,
+                    int(row["id_pengguna"]),
+                    row.get("nama_lengkap") or "Wakil Dekan I",
+                    row.get("email") or actor_email.strip(),
+                )
+
+        cursor.execute(
+            """
+            SELECT p.id_pengguna, p.nama_lengkap, p.email, d.id_dosen
+            FROM pengguna p
+            LEFT JOIN dosen d ON d.id_pengguna = p.id_pengguna
+            WHERE UPPER(p.peran) = 'WADEK1'
+            ORDER BY p.id_pengguna ASC LIMIT 1;
+            """
+        )
+        wd1 = cursor.fetchone()
+        if wd1:
+            return (
+                int(wd1["id_dosen"]) if wd1.get("id_dosen") is not None else None,
+                int(wd1["id_pengguna"]),
+                wd1.get("nama_lengkap") or "Wakil Dekan I",
+                wd1.get("email") or "",
+            )
+        fallback_uid = self._resolve_actor_user(cursor, ("WADEK1", "SUPERADMIN"))
+        return None, fallback_uid, "Wakil Dekan I", ""
+
+    def submit_to_wadek(
+        self,
+        version_id: Optional[int] = None,
+        actor_email: Optional[str] = None,
+        actor_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self._validate_actor_role(
+            actor_role,
+            ("ADMIN", "SUPERADMIN"),
+            "Hanya Admin Fakultas yang berwenang mengajukan draf jadwal ke Wakil Dekan I.",
+        )
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
                 vid = self._get_target_versi_id(cursor, version_id)
+                cursor.execute("SELECT * FROM jadwal_versi WHERE id_versi = %s FOR UPDATE;", (vid,))
+                ver = cursor.fetchone()
+                if (ver.get("status_versi") or "").upper() == "RESMI" or (ver.get("tahap") or "").upper() == "PUBLIKASI":
+                    raise ValueError("Jadwal versi ini sudah dipublikasikan sebagai jadwal resmi.")
+                if (ver.get("status_versi") or "").upper() not in ("DRAFT", "REVISI"):
+                    raise ValueError("Jadwal hanya dapat diajukan saat berstatus draf atau revisi.")
+                cursor.execute("SELECT COUNT(*) AS total FROM jadwal_kuliah WHERE id_versi = %s;", (vid,))
+                if int(cursor.fetchone()["total"]) == 0:
+                    raise ValueError("Draf jadwal kosong dan tidak dapat diajukan untuk persetujuan.")
+                admin_id = self._resolve_admin_actor_id(cursor, actor_email)
                 cursor.execute(
                     """
                     UPDATE jadwal_versi
@@ -2315,25 +2416,62 @@ class MySQLDataStore:
             "tahap": ver["tahap"],
             "status_versi": ver["status_versi"],
             "approval_status": map_status_versi_to_ui(ver["status_versi"], ver["tahap"]),
+            "submitted_by_id": admin_id,
+            "submitted_at": datetime.now().isoformat(),
         }
 
-    def wadek_decision(self, approved: bool, note: str = "", version_id: Optional[int] = None) -> Dict[str, Any]:
+    def wadek_decision(
+        self,
+        approved: bool,
+        note: str = "",
+        version_id: Optional[int] = None,
+        actor_email: Optional[str] = None,
+        actor_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self._validate_actor_role(
+            actor_role,
+            ("WADEK1", "WADEK_1", "SUPERADMIN"),
+            "Hanya Wakil Dekan I yang berwenang memberikan keputusan persetujuan jadwal.",
+        )
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
                 vid = self._get_target_versi_id(cursor, version_id)
+                cursor.execute("SELECT * FROM jadwal_versi WHERE id_versi = %s FOR UPDATE;", (vid,))
+                ver = cursor.fetchone()
+                if (ver.get("status_versi") or "").upper() == "RESMI" or (ver.get("tahap") or "").upper() == "PUBLIKASI":
+                    raise ValueError("Jadwal yang sudah dipublikasikan tidak dapat diubah status persetujuannya.")
+                if (
+                    (ver.get("status_versi") or "").upper() != "MENUNGGU_PERSETUJUAN"
+                    or (ver.get("tahap") or "").upper() != "REVIEW_WADEK1"
+                ):
+                    raise ValueError("Keputusan hanya dapat diberikan pada jadwal yang sedang menunggu persetujuan WD1.")
+
+                wd1_dosen_id, wd1_user_id, wd1_name, wd1_email = self._resolve_wadek_actor(cursor, actor_email)
+
+                if not approved and not note.strip():
+                    raise ValueError("Catatan revisi wajib diisi saat mengembalikan draf ke Admin.")
+
+                # Tandai catatan revisi aktif sebelumnya sebagai SELESAI (audit history tetap terjaga)
                 cursor.execute(
                     """
-                    SELECT d.id_dosen, d.id_pengguna
-                    FROM dosen d
-                    JOIN pengguna p ON d.id_pengguna = p.id_pengguna
-                    WHERE UPPER(p.peran) = 'WADEK1'
-                    ORDER BY d.id_dosen ASC LIMIT 1;
-                    """
+                    UPDATE deteksi_bentrok db
+                    JOIN jadwal_kuliah jk ON db.id_jadwal_1 = jk.id_jadwal
+                    SET db.status_bentrok = 'SELESAI', db.selesai_pada = NOW()
+                    WHERE jk.id_versi = %s
+                      AND db.jenis_bentrok = 'CATATAN_WADEK1'
+                      AND db.status_bentrok = 'REVISI';
+                    """,
+                    (vid,),
                 )
-                wd1 = cursor.fetchone()
-                wd1_dosen_id = int(wd1["id_dosen"]) if wd1 else None
-                wd1_user_id = int(wd1["id_pengguna"]) if wd1 else self._resolve_actor_user(cursor, ("WADEK1", "SUPERADMIN"))
+
+                cursor.execute(
+                    "SELECT id_jadwal FROM jadwal_kuliah WHERE id_versi = %s ORDER BY id_jadwal ASC LIMIT 1;",
+                    (vid,),
+                )
+                first_j = cursor.fetchone()
+                if not first_j:
+                    raise ValueError("Draf jadwal kosong; keputusan WD1 tidak dapat dicatat.")
 
                 if approved:
                     cursor.execute(
@@ -2347,32 +2485,27 @@ class MySQLDataStore:
                         """,
                         (wd1_dosen_id, vid),
                     )
+                    if first_j:
+                        jid = int(first_j["id_jadwal"])
+                        cursor.execute(
+                            """
+                            INSERT INTO deteksi_bentrok (id_jadwal_1, id_jadwal_2, id_penindak, jenis_bentrok, deskripsi, status_bentrok, selesai_pada)
+                            VALUES (%s, %s, %s, 'KEPUTUSAN_WADEK1', %s, 'DISETUJUI', NOW());
+                            """,
+                            (jid, jid, wd1_user_id, note.strip() or "Jadwal disetujui oleh Wakil Dekan I."),
+                        )
                 else:
-                    if not note.strip():
-                        raise ValueError("Catatan revisi wajib diisi saat mengembalikan draf ke Admin.")
                     cursor.execute(
                         """
                         UPDATE jadwal_versi
                         SET tahap = 'REVISI_ADMIN',
-                            status_versi = 'REVISI'
+                            status_versi = 'REVISI',
+                            id_wd1_penyetuju = %s,
+                            tgl_persetujuan = NOW()
                         WHERE id_versi = %s;
                         """,
-                        (vid,),
+                        (wd1_dosen_id, vid),
                     )
-                    # Bersihkan catatan revisi lama pada versi ini lalu simpan yang terbaru ke deteksi_bentrok
-                    cursor.execute(
-                        """
-                        DELETE db FROM deteksi_bentrok db
-                        JOIN jadwal_kuliah jk ON db.id_jadwal_1 = jk.id_jadwal
-                        WHERE jk.id_versi = %s AND db.jenis_bentrok = 'CATATAN_WADEK1';
-                        """,
-                        (vid,),
-                    )
-                    cursor.execute(
-                        "SELECT id_jadwal FROM jadwal_kuliah WHERE id_versi = %s ORDER BY id_jadwal ASC LIMIT 1;",
-                        (vid,),
-                    )
-                    first_j = cursor.fetchone()
                     if first_j:
                         jid = int(first_j["id_jadwal"])
                         cursor.execute(
@@ -2389,6 +2522,7 @@ class MySQLDataStore:
         finally:
             conn.close()
 
+        decided_at = ver["tgl_persetujuan"].isoformat() if ver.get("tgl_persetujuan") else datetime.now().isoformat()
         return {
             "message": "Jadwal disetujui oleh Wakil Dekan I." if approved else "Catatan revisi Wadek I disimpan.",
             "version_id": int(ver["id_versi"]),
@@ -2397,18 +2531,46 @@ class MySQLDataStore:
             "status_versi": ver["status_versi"],
             "approval_status": map_status_versi_to_ui(ver["status_versi"], ver["tahap"]),
             "revision_note": "" if approved else note.strip(),
+            "decided_by": wd1_name,
+            "decided_by_email": wd1_email,
+            "decided_at": decided_at,
         }
 
-    def publish_schedule(self, version_id: Optional[int] = None) -> Dict[str, Any]:
+    def publish_schedule(
+        self,
+        version_id: Optional[int] = None,
+        actor_email: Optional[str] = None,
+        actor_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self._validate_actor_role(
+            actor_role,
+            ("ADMIN", "SUPERADMIN"),
+            "Hanya Admin Fakultas yang berwenang mempublikasikan jadwal resmi.",
+        )
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
                 vid = self._get_target_versi_id(cursor, version_id)
-                cursor.execute("SELECT * FROM jadwal_versi WHERE id_versi = %s;", (vid,))
+                cursor.execute("SELECT * FROM jadwal_versi WHERE id_versi = %s FOR UPDATE;", (vid,))
                 ver = cursor.fetchone()
-                if ver["status_versi"] not in ("DISETUJUI", "RESMI"):
+                if ver["status_versi"] != "DISETUJUI" or ver["tahap"] != "DISETUJUI_WD1":
                     raise ValueError("Jadwal hanya dapat diterbitkan setelah disetujui Wakil Dekan I.")
-                admin_id = self._resolve_actor_user(cursor, ("SUPERADMIN", "ADMIN"))
+                if ver.get("tgl_persetujuan") is None:
+                    raise ValueError("Keputusan persetujuan Wakil Dekan I belum tercatat di sistem.")
+                cursor.execute(
+                    """
+                    SELECT COUNT(*) AS total
+                    FROM deteksi_bentrok db
+                    JOIN jadwal_kuliah jk ON db.id_jadwal_1 = jk.id_jadwal
+                    WHERE jk.id_versi = %s
+                      AND db.jenis_bentrok = 'KEPUTUSAN_WADEK1'
+                      AND db.status_bentrok = 'DISETUJUI';
+                    """,
+                    (vid,),
+                )
+                if int(cursor.fetchone()["total"]) == 0:
+                    raise ValueError("Keputusan persetujuan Wakil Dekan I belum tercatat di sistem.")
+                admin_id = self._resolve_admin_actor_id(cursor, actor_email)
                 cursor.execute(
                     """
                     UPDATE jadwal_versi
@@ -2420,12 +2582,21 @@ class MySQLDataStore:
                     """,
                     (admin_id, vid),
                 )
-                cursor.execute("SELECT * FROM jadwal_versi WHERE id_versi = %s;", (vid,))
+                cursor.execute(
+                    """
+                    SELECT jv.*, u_pub.nama_lengkap AS publisher_name
+                    FROM jadwal_versi jv
+                    LEFT JOIN pengguna u_pub ON jv.id_penerbit = u_pub.id_pengguna
+                    WHERE jv.id_versi = %s;
+                    """,
+                    (vid,),
+                )
                 ver = cursor.fetchone()
             conn.commit()
         finally:
             conn.close()
 
+        published_at = ver["tgl_publikasi"].isoformat() if ver.get("tgl_publikasi") else datetime.now().isoformat()
         return {
             "message": "Jadwal perkuliahan resmi berhasil dipublikasikan.",
             "version_id": int(ver["id_versi"]),
@@ -2433,6 +2604,123 @@ class MySQLDataStore:
             "tahap": ver["tahap"],
             "status_versi": ver["status_versi"],
             "approval_status": map_status_versi_to_ui(ver["status_versi"], ver["tahap"]),
+            "published_by": ver.get("publisher_name") or "Admin Fakultas",
+            "published_at": published_at,
+        }
+
+    def get_approval_status(self, version_id: Optional[int] = None) -> Dict[str, Any]:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                if version_id is not None:
+                    cursor.execute(
+                        """
+                        SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester,
+                               u_wd.nama_lengkap AS wd1_name, u_wd.email AS wd1_email,
+                               u_pub.nama_lengkap AS publisher_name, u_pub.email AS publisher_email
+                        FROM jadwal_versi jv
+                        JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                        LEFT JOIN dosen d_wd ON jv.id_wd1_penyetuju = d_wd.id_dosen
+                        LEFT JOIN pengguna u_wd ON d_wd.id_pengguna = u_wd.id_pengguna
+                        LEFT JOIN pengguna u_pub ON jv.id_penerbit = u_pub.id_pengguna
+                        WHERE jv.id_versi = %s
+                        LIMIT 1;
+                        """,
+                        (int(version_id),),
+                    )
+                    ver = cursor.fetchone()
+                    if not ver:
+                        raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
+                else:
+                    cursor.execute(
+                        """
+                        SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester,
+                               u_wd.nama_lengkap AS wd1_name, u_wd.email AS wd1_email,
+                               u_pub.nama_lengkap AS publisher_name, u_pub.email AS publisher_email
+                        FROM jadwal_versi jv
+                        JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                        LEFT JOIN dosen d_wd ON jv.id_wd1_penyetuju = d_wd.id_dosen
+                        LEFT JOIN pengguna u_wd ON d_wd.id_pengguna = u_wd.id_pengguna
+                        LEFT JOIN pengguna u_pub ON jv.id_penerbit = u_pub.id_pengguna
+                        ORDER BY jv.id_versi DESC
+                        LIMIT 1;
+                        """
+                    )
+                    ver = cursor.fetchone()
+                    if not ver:
+                        return {
+                            "has_schedule": False,
+                            "version_id": None,
+                            "version_number": None,
+                            "tahap": None,
+                            "status_versi": None,
+                            "approval_status": "Belum Ada Jadwal",
+                            "is_approved": False,
+                            "is_published": False,
+                            "can_publish": False,
+                            "decided_by": None,
+                            "decided_at": None,
+                            "published_by": None,
+                            "published_at": None,
+                            "revision_note": "",
+                            "history": [],
+                        }
+
+                vid = int(ver["id_versi"])
+                cursor.execute(
+                    """
+                    SELECT db.id_bentrok, db.jenis_bentrok, db.deskripsi, db.status_bentrok,
+                           db.terdeteksi_pada, u.nama_lengkap AS actor_name, u.email AS actor_email
+                    FROM deteksi_bentrok db
+                    JOIN jadwal_kuliah jk ON db.id_jadwal_1 = jk.id_jadwal
+                    LEFT JOIN pengguna u ON db.id_penindak = u.id_pengguna
+                    WHERE jk.id_versi = %s
+                      AND db.jenis_bentrok IN ('CATATAN_WADEK1', 'KEPUTUSAN_WADEK1')
+                    ORDER BY db.id_bentrok DESC;
+                    """,
+                    (vid,),
+                )
+                hist_rows = cursor.fetchall()
+        finally:
+            conn.close()
+
+        active_rev = next(
+            (r["deskripsi"] for r in hist_rows if r["jenis_bentrok"] == "CATATAN_WADEK1" and r["status_bentrok"] == "REVISI"),
+            "",
+        )
+        sv = (ver.get("status_versi") or "").upper()
+        is_approved = sv in ("DISETUJUI", "RESMI")
+        is_published = sv == "RESMI"
+        history = [
+            {
+                "id": int(r["id_bentrok"]),
+                "decision": "Disetujui" if r["status_bentrok"] == "DISETUJUI" or r["jenis_bentrok"] == "KEPUTUSAN_WADEK1" else "Revisi",
+                "status": r["status_bentrok"],
+                "note": r.get("deskripsi") or "",
+                "actor_name": r.get("actor_name") or "Wakil Dekan I",
+                "actor_email": r.get("actor_email") or "",
+                "timestamp": r["terdeteksi_pada"].isoformat() if r.get("terdeteksi_pada") else None,
+            }
+            for r in hist_rows
+        ]
+        return {
+            "has_schedule": True,
+            "version_id": vid,
+            "version_number": int(ver["nomor_versi"]),
+            "semester_label": f"{ver['tahun_ajaran']} {ver['jenis_semester']}",
+            "tahap": ver["tahap"],
+            "status_versi": ver["status_versi"],
+            "approval_status": map_status_versi_to_ui(ver["status_versi"], ver["tahap"]),
+            "is_approved": is_approved,
+            "is_published": is_published,
+            "can_publish": sv == "DISETUJUI",
+            "decided_by": ver.get("wd1_name"),
+            "decided_by_email": ver.get("wd1_email"),
+            "decided_at": ver["tgl_persetujuan"].isoformat() if ver.get("tgl_persetujuan") else None,
+            "published_by": ver.get("publisher_name"),
+            "published_at": ver["tgl_publikasi"].isoformat() if ver.get("tgl_publikasi") else None,
+            "revision_note": active_rev or "",
+            "history": history,
         }
 
     def _resolve_admin_actor_id(self, cursor, actor_email: Optional[str] = None) -> Optional[int]:

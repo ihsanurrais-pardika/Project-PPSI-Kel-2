@@ -82,6 +82,7 @@ export const Navbar: React.FC = () => {
   };
 
   const badge = getRoleBadge(currentUser.role);
+  const profileRoleLabel = currentUser.roleLabel?.trim() || badge.label;
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs">
@@ -135,14 +136,12 @@ export const Navbar: React.FC = () => {
                 {currentUser.name}
               </div>
               <div className="text-[10px] text-slate-500 leading-tight truncate">
-                {currentUser.role === 'admin'
-                  ? 'Konsol Akademik FTI'
-                  : currentUser.department || 'Konsol Akademik FTI'}
+                {currentUser.department || 'Konsol Akademik FTI'}
               </div>
             </div>
 
             <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${badge.color}`}>
-              {badge.label}
+              {profileRoleLabel}
             </span>
 
             <div className="w-8 h-8 rounded-lg bg-[#082c78] text-white flex items-center justify-center font-bold text-xs shadow-xs">
@@ -156,7 +155,9 @@ export const Navbar: React.FC = () => {
               <div className="px-3 py-2 border-b border-slate-100">
                 <div className="text-xs font-bold text-slate-900">{currentUser.name}</div>
                 <div className="text-[11px] text-slate-500 font-mono mt-0.5">{currentUser.email}</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">NIP: {currentUser.nipOrNim}</div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {currentUser.role === 'mahasiswa' ? 'NIM' : currentUser.role === 'admin' ? 'ID' : 'NIP'}: {currentUser.nipOrNim}
+                </div>
               </div>
 
               <div className="py-1 text-xs">

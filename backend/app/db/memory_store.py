@@ -44,6 +44,10 @@ class InMemoryDataStore:
         self.lecturers: Dict[str, Lecturer] = {}
         self.groups: Dict[str, StudentGroup] = {}
         self.latest_schedule_result: Optional[SolverResultOutput] = None
+        self._version_counter = 0
+        self._approval_history: List[Dict[str, Any]] = []
+        self._published_by: Optional[str] = None
+        self._published_at: Optional[str] = None
         self.accepted_soft_keys: set[str] = set()
         self.kuota_minimum_kelas: int = 15
         self.need_logs: List[Dict[str, Any]] = []
@@ -280,6 +284,10 @@ class InMemoryDataStore:
         return False
 
     def reset_to_csv(self) -> int:
+        self.latest_schedule_result = None
+        self._approval_history = []
+        self._published_by = None
+        self._published_at = None
         return self.load_from_csv()
 
     def get_rooms(self) -> List[Room]:
@@ -391,8 +399,203 @@ class InMemoryDataStore:
             groups=list(needed_groups.values()),
         )
 
+        self._version_counter += 1
+        result.version_id = self._version_counter
+        result.version_number = self._version_counter
+        result.tahap = "DRAFT_ADMIN"
+        result.status_versi = "DRAFT"
+        result.approval_status = "Menunggu Persetujuan"
+        result.revision_note = ""
+        self._approval_history = []
+        self._published_by = None
+        self._published_at = None
         self.latest_schedule_result = result
         return result
+
+    @staticmethod
+    def _validate_workflow_role(actor_role: Optional[str], allowed: set[str], error_message: str) -> None:
+        if actor_role and actor_role.strip().upper().replace(" ", "_") not in allowed:
+            raise PermissionError(error_message)
+
+    def get_published_schedule(self) -> Optional[SolverResultOutput]:
+        result = self.latest_schedule_result
+        if result and result.status_versi == "RESMI" and result.tahap == "PUBLIKASI":
+            return result
+        return None
+
+    def get_approval_status(self, version_id: Optional[int] = None) -> Dict[str, Any]:
+        result = self.latest_schedule_result
+        if not result:
+            if version_id is not None:
+                raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
+            return {
+                "has_schedule": False,
+                "version_id": None,
+                "version_number": None,
+                "tahap": None,
+                "status_versi": None,
+                "approval_status": "Belum Ada Jadwal",
+                "is_approved": False,
+                "is_published": False,
+                "can_publish": False,
+                "decided_by": None,
+                "decided_at": None,
+                "published_by": None,
+                "published_at": None,
+                "revision_note": "",
+                "history": [],
+            }
+        if version_id is not None and version_id != result.version_id:
+            raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
+
+        status_value = result.status_versi or "DRAFT"
+        return {
+            "has_schedule": True,
+            "version_id": result.version_id,
+            "version_number": result.version_number,
+            "semester_label": result.semester_label,
+            "tahap": result.tahap,
+            "status_versi": status_value,
+            "approval_status": result.approval_status or "Menunggu Persetujuan",
+            "is_approved": status_value in ("DISETUJUI", "RESMI"),
+            "is_published": status_value == "RESMI",
+            "can_publish": status_value == "DISETUJUI",
+            "decided_by": self._approval_history[-1]["actor_name"] if self._approval_history else None,
+            "decided_by_email": self._approval_history[-1]["actor_email"] if self._approval_history else None,
+            "decided_at": self._approval_history[-1]["timestamp"] if self._approval_history else None,
+            "published_by": self._published_by,
+            "published_at": self._published_at,
+            "revision_note": result.revision_note or "",
+            "history": list(reversed(self._approval_history)),
+        }
+
+    def submit_to_wadek(
+        self,
+        version_id: Optional[int] = None,
+        actor_email: Optional[str] = None,
+        actor_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self._validate_workflow_role(
+            actor_role,
+            {"ADMIN", "SUPERADMIN"},
+            "Hanya Admin Fakultas yang berwenang mengajukan draf jadwal ke Wakil Dekan I.",
+        )
+        result = self.latest_schedule_result
+        if not result:
+            raise ValueError("Belum ada versi jadwal yang digenerate. Jalankan CP-SAT terlebih dahulu.")
+        if version_id is not None and version_id != result.version_id:
+            raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
+        if not result.schedule:
+            raise ValueError("Draf jadwal kosong dan tidak dapat diajukan untuk persetujuan.")
+        if result.status_versi not in ("DRAFT", "REVISI"):
+            raise ValueError("Jadwal hanya dapat diajukan saat berstatus draf atau revisi.")
+
+        result.tahap = "REVIEW_WADEK1"
+        result.status_versi = "MENUNGGU_PERSETUJUAN"
+        result.approval_status = "Menunggu Persetujuan"
+        result.revision_note = ""
+        return {
+            "message": "Draf jadwal berhasil dikirim ke Wakil Dekan I untuk review.",
+            "version_id": result.version_id,
+            "version_number": result.version_number,
+            "tahap": result.tahap,
+            "status_versi": result.status_versi,
+            "approval_status": result.approval_status,
+            "submitted_by_id": None,
+            "submitted_at": datetime.now().isoformat(),
+        }
+
+    def wadek_decision(
+        self,
+        approved: bool,
+        note: str = "",
+        version_id: Optional[int] = None,
+        actor_email: Optional[str] = None,
+        actor_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self._validate_workflow_role(
+            actor_role,
+            {"WADEK1", "WADEK_1", "SUPERADMIN"},
+            "Hanya Wakil Dekan I yang berwenang memberikan keputusan persetujuan jadwal.",
+        )
+        result = self.latest_schedule_result
+        if not result:
+            raise ValueError("Belum ada versi jadwal yang diajukan untuk persetujuan.")
+        if version_id is not None and version_id != result.version_id:
+            raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
+        if result.status_versi != "MENUNGGU_PERSETUJUAN" or result.tahap != "REVIEW_WADEK1":
+            raise ValueError("Keputusan hanya dapat diberikan pada jadwal yang sedang menunggu persetujuan WD1.")
+        if not approved and not note.strip():
+            raise ValueError("Catatan revisi wajib diisi saat mengembalikan draf ke Admin.")
+
+        decided_at = datetime.now().isoformat()
+        decision = "Disetujui" if approved else "Revisi"
+        actor_name = "Wakil Dekan I"
+        self._approval_history.append(
+            {
+                "id": len(self._approval_history) + 1,
+                "decision": decision,
+                "status": "DISETUJUI" if approved else "REVISI",
+                "note": note.strip() or "Jadwal disetujui oleh Wakil Dekan I.",
+                "actor_name": actor_name,
+                "actor_email": actor_email or "",
+                "timestamp": decided_at,
+            }
+        )
+        result.tahap = "DISETUJUI_WD1" if approved else "REVISI_ADMIN"
+        result.status_versi = "DISETUJUI" if approved else "REVISI"
+        result.approval_status = decision
+        result.revision_note = "" if approved else note.strip()
+        return {
+            "message": "Jadwal disetujui oleh Wakil Dekan I." if approved else "Catatan revisi Wadek I disimpan.",
+            "version_id": result.version_id,
+            "version_number": result.version_number,
+            "tahap": result.tahap,
+            "status_versi": result.status_versi,
+            "approval_status": result.approval_status,
+            "revision_note": result.revision_note,
+            "decided_by": actor_name,
+            "decided_by_email": actor_email or "",
+            "decided_at": decided_at,
+        }
+
+    def publish_schedule(
+        self,
+        version_id: Optional[int] = None,
+        actor_email: Optional[str] = None,
+        actor_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self._validate_workflow_role(
+            actor_role,
+            {"ADMIN", "SUPERADMIN"},
+            "Hanya Admin Fakultas yang berwenang mempublikasikan jadwal resmi.",
+        )
+        result = self.latest_schedule_result
+        if not result:
+            raise ValueError("Belum ada versi jadwal yang dapat dipublikasikan.")
+        if version_id is not None and version_id != result.version_id:
+            raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
+        if result.status_versi != "DISETUJUI" or result.tahap != "DISETUJUI_WD1":
+            raise ValueError("Jadwal hanya dapat diterbitkan setelah disetujui Wakil Dekan I.")
+        if not self._approval_history or self._approval_history[-1]["decision"] != "Disetujui":
+            raise ValueError("Keputusan persetujuan Wakil Dekan I belum tercatat di sistem.")
+
+        published_at = datetime.now().isoformat()
+        result.tahap = "PUBLIKASI"
+        result.status_versi = "RESMI"
+        result.approval_status = "Resmi"
+        self._published_by = "Admin Fakultas"
+        self._published_at = published_at
+        return {
+            "message": "Jadwal perkuliahan resmi berhasil dipublikasikan.",
+            "version_id": result.version_id,
+            "version_number": result.version_number,
+            "tahap": result.tahap,
+            "status_versi": result.status_versi,
+            "approval_status": result.approval_status,
+            "published_by": self._published_by,
+            "published_at": published_at,
+        }
 
     def list_schedule_versions(self, limit: int = 50) -> List[Dict[str, Any]]:
         res = self.latest_schedule_result
@@ -428,7 +631,6 @@ class InMemoryDataStore:
         if int(version_id) == current_vid:
             return res
         return None
-
     def _build_schedule_snapshot(self) -> List[Dict[str, Any]]:
         if not self.latest_schedule_result or not self.latest_schedule_result.schedule:
             return []
