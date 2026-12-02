@@ -3,7 +3,19 @@ import { useApp } from '../context/AppContext';
 import { apiService, RoomUtilizationResponse, type AvailableRoomByDay } from '../services/api';
 import { matchesRoomSearch } from '../utils/roomSearch';
 import { RoomScheduleToolbar } from '../components/RoomScheduleToolbar';
-import { buildWeekDateMapping, dayNameOf, formatDdMmYyyy, HARI_KERJA, todayIso, type HariKerja } from '../utils/weekDates';
+import {
+  buildSemesterWeeks,
+  dayNameOf,
+  formatDdMmYyyy,
+  HARI_KERJA,
+  isBeforeToday,
+  mondayOf,
+  todayIso,
+  weekDateMappingFrom,
+  type HariKerja,
+  type MingguKuliah,
+} from '../utils/weekDates';
+import { WeekPicker } from '../components/WeekPicker';
 import {
   Grid3X3,
   CheckCircle2,
@@ -120,10 +132,31 @@ export const UtilisasiHeatmapPage: React.FC = () => {
   const [overloadAltError, setOverloadAltError] = useState<string | null>(null);
 
   const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
-  // Tanggal Senin–Jumat minggu berjalan, ditampilkan dd-mm-yyyy di bawah nama hari
-  const weekDates = React.useMemo(() => buildWeekDateMapping(), []);
+  // Minggu perkuliahan terpilih (default: minggu ini) & tanggal Senin–Jumat-nya
+  const [weekStart, setWeekStart] = useState<string>(() => mondayOf(todayIso()));
+  const weekDates = React.useMemo(() => weekDateMappingFrom(weekStart), [weekStart]);
   // Data utilisasi memakai jadwal nyata pada tanggal hari terpilih (rutin + pertemuan pengganti)
   const selectedDate = weekDates[selectedDay as HariKerja]?.dateStr;
+  const isPastDate = isBeforeToday(selectedDate);
+
+  // Daftar minggu perkuliahan dari semester aktif di database
+  const [semesterWeeks, setSemesterWeeks] = useState<MingguKuliah[]>([]);
+  useEffect(() => {
+    apiService
+      .getSemesterAktif()
+      .then((res) =>
+        setSemesterWeeks(res.semester ? buildSemesterWeeks(res.semester.tgl_mulai, res.semester.tgl_selesai) : [])
+      )
+      .catch(() => setSemesterWeeks([]));
+  }, []);
+  // Minggu terpilih dijaga tetap di dalam masa semester
+  useEffect(() => {
+    if (!semesterWeeks.length) return;
+    const first = semesterWeeks[0].start;
+    const last = semesterWeeks[semesterWeeks.length - 1].start;
+    if (weekStart < first) setWeekStart(first);
+    else if (weekStart > last) setWeekStart(last);
+  }, [semesterWeeks, weekStart]);
 
   // ── API Integration (UC-16: Real-time + Auto-refresh + Error Fallback) ──
   const [apiData, setApiData] = useState<RoomUtilizationResponse | null>(null);
@@ -307,7 +340,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     setOverloadInfo({ room, slot, startTime, endTime });
     setOverloadAlternatives(null);
     setOverloadAltError(null);
-    if (!startTime || !endTime) return;
+    if (!startTime || !endTime || isBeforeToday(selectedDate)) return;
     try {
       const res = await apiService.findAvailableRoomsByDay({
         tanggal: selectedDate,
@@ -396,10 +429,23 @@ export const UtilisasiHeatmapPage: React.FC = () => {
 
       {/* ── Bar: hari (memanjang) + pencarian, unduh laporan ── */}
       <RoomScheduleToolbar
-        days={days}
-        selectedDay={selectedDay}
-        onSelectDay={setSelectedDay}
-        dayDates={Object.fromEntries(days.map((d) => [d, weekDates[d as HariKerja].displayDate]))}
+        dateSelector={
+          <>
+            <WeekPicker weekStart={weekStart} weeks={semesterWeeks} onChange={setWeekStart} size="md" />
+            <select
+              value={selectedDay}
+              onChange={(e) => setSelectedDay(e.target.value)}
+              aria-label="Pilih hari"
+              className="h-9 pl-3 pr-8 whitespace-nowrap text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:border-blue-500 cursor-pointer tabular-nums"
+            >
+              {days.map((d) => (
+                <option key={d} value={d}>
+                  {d}, {weekDates[d as HariKerja].displayDate}
+                </option>
+              ))}
+            </select>
+          </>
+        }
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         download={{
@@ -895,7 +941,11 @@ export const UtilisasiHeatmapPage: React.FC = () => {
               <div className="text-xs font-bold text-slate-800">
                 Ruang kosong yang cukup besar pada waktu yang sama
               </div>
-              {overloadAltError ? (
+              {isPastDate ? (
+                <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  Tanggal {formatDdMmYyyy(selectedDate)} sudah lewat. Pencarian ruang alternatif hanya tersedia mulai hari ini.
+                </div>
+              ) : overloadAltError ? (
                 <div className="text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">{overloadAltError}</div>
               ) : overloadAlternatives === null ? (
                 <div className="text-xs text-slate-500 flex items-center gap-2">

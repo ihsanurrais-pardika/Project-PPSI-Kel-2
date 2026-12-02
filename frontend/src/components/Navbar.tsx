@@ -49,8 +49,6 @@ export const Navbar: React.FC = () => {
         return { title: 'Tawaran Mata Kuliah', category: 'Kebutuhan Departemen' };
       case 'approval_wadek':
         return { title: 'Approval Wakil Dekan I', category: 'Tata Kelola' };
-      case 'portal_akademik':
-        return { title: 'Portal Dosen & Mahasiswa', category: 'Portal Publik' };
       case 'pengaturan':
         return { title: 'Pengaturan Sistem', category: 'Tata Kelola' };
       default:
