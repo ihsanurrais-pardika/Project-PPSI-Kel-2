@@ -5,8 +5,10 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
+  roleLabel?: string;
   nipOrNim: string;
   department?: string;
+  defaultDashboard?: string;
   avatar?: string;
 }
 

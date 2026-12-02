@@ -13,7 +13,6 @@ import {
   Eye,
   EyeOff,
   Cloud,
-  SlidersHorizontal,
   HelpCircle,
   Building2,
   Sparkles,
@@ -104,9 +103,9 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
   },
   {
     id: 'usr-admin',
-    email: 'admin@gmail.com',
+    email: 'admin@it.unand.ac.id',
     nipOrNim: '12345678',
-    password: 'password_admin_anda',
+    password: 'adminftiunand',
     name: 'Admin',
     role: 'admin',
     roleLabel: 'Administrator Sistem FTI',
@@ -118,14 +117,13 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
 export const LoginPage: React.FC = () => {
   const { login, showToast } = useApp();
 
-  const [username, setUsername] = useState('admin@gmail.com');
-  const [password, setPassword] = useState('password_admin_anda');
+  const [username, setUsername] = useState('admin@it.unand.ac.id');
+  const [password, setPassword] = useState('adminftiunand');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [showErrorPopup, setShowErrorPopup] = useState(false);
-  const [activeQA, setActiveQA] = useState<'normal' | 'wrong' | 'empty' | 'loading' | 'success'>('normal');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,7 +164,7 @@ export const LoginPage: React.FC = () => {
       if (response) {
         if (response.ok) {
           const data = await response.json();
-          login(data.role, data.user);
+          login(data.user.role, data.user);
           showToast(data.message || `Login berhasil sebagai ${data.role}`, 'success');
           return;
         } else {
@@ -203,44 +201,6 @@ export const LoginPage: React.FC = () => {
     showToast(`Akun dipilih: ${acc.roleLabel}`, 'info');
   };
 
-  // Interactive QA Tester matching the PRD test bench
-  const triggerQAState = (type: 'normal' | 'wrong' | 'empty' | 'loading' | 'success') => {
-    setActiveQA(type);
-    setErrorMsg('');
-    setShowErrorPopup(false);
-
-    if (type === 'normal') {
-      setUsername('Wadek1@it.unand.ac.id');
-      setPassword('wadek1ftiunand');
-      setIsLoading(false);
-      showToast('State Formulir: Normal input (Wadek 1)', 'info');
-    } else if (type === 'wrong') {
-      setUsername('Wadek1@it.unand.ac.id');
-      setPassword('salah_password');
-      setErrorMsg('Sandi atau NIP/NIM/Email Anda salah.');
-      setShowErrorPopup(true);
-      showToast('State Formulir: Password salah (Error 401 Popup)', 'error');
-    } else if (type === 'empty') {
-      setUsername('');
-      setPassword('');
-      setErrorMsg('Sandi atau NIP/NIM/Email Anda salah.');
-      setShowErrorPopup(true);
-      showToast('State Formulir: Validasi input kosong', 'warning');
-    } else if (type === 'loading') {
-      setIsLoading(true);
-      showToast('State Formulir: Simulasi loading autentikasi...', 'info');
-      setTimeout(() => setIsLoading(false), 2000);
-    } else if (type === 'success') {
-      setUsername('Wadek1@it.unand.ac.id');
-      setPassword('wadek1ftiunand');
-      setIsLoading(true);
-      setTimeout(() => {
-        setIsLoading(false);
-        login('wadek1');
-        showToast('Login SSO berhasil diverifikasi!', 'success');
-      }, 500);
-    }
-  };
 
   return (
     <div className="min-h-screen bg-slate-100/80 flex items-center justify-center p-4 md:p-8 font-sans selection:bg-blue-600 selection:text-white">
@@ -290,7 +250,7 @@ export const LoginPage: React.FC = () => {
             <div className="flex items-center justify-between gap-3 mb-6">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg shadow-sm">
-                <img src="LOGO_FTI_SOSMED-03.png" alt="logo" />
+                  <img src="LOGO_FTI_SOSMED-03.png" alt="logo" />
                 </div>
                 <div>
                   <div className="font-bold text-xs tracking-wider uppercase leading-tight text-white">
@@ -405,11 +365,10 @@ export const LoginPage: React.FC = () => {
                       key={acc.id}
                       type="button"
                       onClick={() => setPresetAccount(acc)}
-                      className={`p-1.5 rounded-lg border text-left font-bold transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#082c78] text-white border-blue-900 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
+                      className={`p-1.5 rounded-lg border text-left font-bold transition-all cursor-pointer ${isSelected
+                        ? 'bg-[#082c78] text-white border-blue-900 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
                     >
                       <div className="truncate">{acc.icon} {acc.role === 'wadek1' ? 'Wadek 1' : acc.role === 'departemen_si' ? 'Kadep SI' : acc.role === 'departemen_if' ? 'Kadep IF' : acc.role === 'departemen_tk' ? 'Kadep TK' : acc.role === 'dosen' ? 'Dosen' : acc.role === 'mahasiswa' ? 'Mahasiswa' : 'Admin'}</div>
                       <div className="text-[9px] opacity-80 font-normal truncate">{acc.email.split('@')[0]}</div>
@@ -517,77 +476,6 @@ export const LoginPage: React.FC = () => {
                 )}
               </button>
             </form>
-          </div>
-
-          {/* Interactive QA State Tester (Sesuai Mockup) */}
-          <div className="mt-4 pt-3 border-t border-slate-100">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                <SlidersHorizontal className="w-3 h-3 text-slate-500" />
-                Uji Coba State Formulir (Interaktif):
-              </span>
-              <span className="text-[9px] font-mono text-blue-600 font-semibold bg-blue-50 px-1.5 py-0.2 rounded">
-                Interactive QA
-              </span>
-            </div>
-
-            <div className="grid grid-cols-5 gap-1 text-[10px]">
-              <button
-                type="button"
-                onClick={() => triggerQAState('normal')}
-                className={`py-1 px-1 rounded text-center font-medium border transition-colors cursor-pointer ${
-                  activeQA === 'normal'
-                    ? 'bg-blue-50 text-blue-700 border-blue-200 font-bold'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                1. Normal
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerQAState('wrong')}
-                className={`py-1 px-1 rounded text-center font-medium border transition-colors cursor-pointer ${
-                  activeQA === 'wrong'
-                    ? 'bg-rose-50 text-rose-700 border-rose-200 font-bold'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                2. Salah Sandi
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerQAState('empty')}
-                className={`py-1 px-1 rounded text-center font-medium border transition-colors cursor-pointer ${
-                  activeQA === 'empty'
-                    ? 'bg-amber-50 text-amber-700 border-amber-200 font-bold'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                3. Validasi Kosong
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerQAState('loading')}
-                className={`py-1 px-1 rounded text-center font-medium border transition-colors cursor-pointer ${
-                  activeQA === 'loading'
-                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200 font-bold'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                4. Loading
-              </button>
-              <button
-                type="button"
-                onClick={() => triggerQAState('success')}
-                className={`py-1 px-1 rounded text-center font-medium border transition-colors cursor-pointer ${
-                  activeQA === 'success'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                5. Berhasil
-              </button>
-            </div>
           </div>
 
           {/* Bottom Help */}

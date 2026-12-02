@@ -242,30 +242,17 @@ export const Sidebar: React.FC = () => {
         <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-slate-200 shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center font-bold text-xs shrink-0">
-              {currentUser.role === 'admin'
-                ? 'AD'
-                : currentUser.role === 'wadek1'
-                ? 'WD'
-                : currentUser.role === 'dosen'
-                ? 'DS'
-                : currentUser.role === 'mahasiswa'
-                ? 'MH'
-                : 'FT'}
+              {currentUser.name.trim().slice(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
               <div className="font-bold text-slate-800 text-xs truncate leading-tight">
                 {currentUser.name}
               </div>
               <div className="text-[10px] text-slate-400 truncate leading-tight mt-0.5">
-                {currentUser.role === 'admin'
-                  ? 'Admin Penjadwal FTI'
-                  : currentUser.role === 'wadek1'
-                  ? 'Wakil Dekan I'
-                  : currentUser.role === 'dosen'
-                  ? 'Dosen Pengampu'
-                  : currentUser.role === 'mahasiswa'
-                  ? 'Mahasiswa Aktif'
-                  : 'Staf FTI'}
+                {currentUser.roleLabel || currentUser.department || 'Pengguna SIPRAMA'}
+              </div>
+              <div className="text-[9px] text-slate-400 truncate leading-tight mt-0.5">
+                {currentUser.department || currentUser.email}
               </div>
             </div>
           </div>
