@@ -18,6 +18,7 @@ import { UtilisasiHeatmapPage } from './pages/UtilisasiHeatmapPage';
 import { WadekWorkspacePage } from './pages/WadekWorkspacePage';
 import { DepartemenWorkspacePage } from './pages/DepartemenWorkspacePage';
 import { PengaturanSistemPage } from './pages/PengaturanSistemPage';
+import { RiwayatVersiPage } from './pages/RiwayatVersiPage';
 
 const AppContent: React.FC = () => {
   const { isLoggedIn, activePage, currentRole } = useApp();
@@ -71,6 +72,9 @@ const AppContent: React.FC = () => {
         return <JadwalTerpaduPage />;
       case 'portal_akademik':
         return <PortalAkademikPage />;
+      case 'audit_log':
+      case 'riwayat_versi':
+        return <RiwayatVersiPage />;
       case 'pengaturan':
         return <PengaturanSistemPage />;
       default:

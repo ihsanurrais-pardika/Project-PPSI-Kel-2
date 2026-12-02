@@ -42,12 +42,13 @@ function mapBackendRoomToRoom(r: BackendRoom): Room {
     id: r.id,
     code: r.code || r.name,
     name: r.name,
+    rawName: r.raw_name ?? r.name,
     building: bName,
     floor: r.floor,
     capacity: r.capacity,
     wing: `Lantai ${r.floor}`,
     type: r.room_type === 'Lab' ? 'Laboratorium' : 'Teori',
-    isAccessible: r.floor === 1,
+    isAccessible: r.is_accessible ?? r.floor === 1,
     status: 'Siap Digunakan',
     priorityDepartment: r.department === 'SI' ? 'Sistem Informasi' : r.department === 'IF' ? 'Informatika' : r.department === 'TK' ? 'Teknik Komputer' : 'Fakultas / Bersama',
     facilities: r.features?.length ? r.features : [bName, `Lantai ${r.floor}`, `${r.capacity} Kursi`],
@@ -81,7 +82,10 @@ function mapSolverScheduleToItems(res: SolverResultResponse): ScheduleItem[] {
     lecturerNames: sc.lecturer_names,
     tandemLecturers: sc.lecturer_names.slice(1),
     isTandem: sc.lecturer_names.length > 1,
-    department: resolveDepartment(sc.department, sc.course_code),
+    // Departemen dari database (prodi pengaju kelas); awalan kode MK hanya sebagai cadangan
+    department: ['SI', 'IF', 'TK'].includes(String(sc.department || '').toUpperCase())
+      ? (String(sc.department).toUpperCase() as 'SI' | 'IF' | 'TK')
+      : resolveDepartment(sc.department, sc.course_code),
     status: 'OK',
     wd1Status: res.approval_status === 'Disetujui' || res.approval_status === 'Resmi' ? 'Disetujui' : res.approval_status === 'Revisi' ? 'Revisi' : 'Menunggu Review',
   }));
@@ -177,6 +181,7 @@ interface AppContextType {
   updateBackendRoom: (roomId: string, payload: RoomPayload) => Promise<boolean>;
   deleteBackendRoom: (roomId: string) => Promise<boolean>;
   submitScheduleToWadek: () => Promise<boolean>;
+  loadScheduleVersion: (versionId: number) => Promise<boolean>;
   updateCPSATParams: (params: CPSATParameters) => void;
   runCPSATSolver: (params?: GenerateScheduleParams) => Promise<SolverResultResponse | null>;
 
@@ -1214,6 +1219,36 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
+  const loadScheduleVersion = async (versionId: number): Promise<boolean> => {
+    setIsBackendLoading(true);
+    try {
+      const [verRes, valRep] = await Promise.all([
+        apiService.getScheduleVersionDetail(versionId),
+        apiService.getValidationReport(false, versionId).catch(() => null),
+      ]);
+      setLatestCPSATResult(verRes);
+      if (verRes.schedule) {
+        setSchedule(mapSolverScheduleToItems(verRes));
+      }
+      setScheduleApprovalStatus(verRes.approval_status || 'Menunggu Persetujuan');
+      setWadekRevisionNote(verRes.revision_note || '');
+      if (valRep) {
+        setValidationReport(valRep);
+        setConflicts(mapValidationToConflictItems(valRep));
+      }
+      showToast(
+        `Versi #${verRes.version_number || versionId} (${verRes.scheduled_classes} kelas) dimuat ke workspace.`,
+        'success'
+      );
+      return true;
+    } catch (err: any) {
+      showToast(`Gagal memuat versi jadwal: ${err.message}`, 'error');
+      return false;
+    } finally {
+      setIsBackendLoading(false);
+    }
+  };
+
   const updateCPSATParams = (params: CPSATParameters) => {
     setCpsatParams(params);
     showToast('Parameter solver CP-SAT berhasil disimpan.', 'success');
@@ -1302,6 +1337,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         updateBackendRoom,
         deleteBackendRoom,
         submitScheduleToWadek,
+        loadScheduleVersion,
         updateCPSATParams,
         runCPSATSolver,
         scheduleApprovalStatus,

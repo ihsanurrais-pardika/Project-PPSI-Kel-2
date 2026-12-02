@@ -6,6 +6,7 @@ dan Alur Approval Wakil Dekan I) langsung ke tabel MySQL (siprama_db) yang dikel
 
 import os
 import csv
+import re
 import json
 import subprocess
 from datetime import datetime, timedelta
@@ -27,6 +28,7 @@ from app.models.domain import (
 from app.engine.scheduler import CPSATSchedulerService
 from app.engine.params import GAParams
 from app.engine.diagnostics import ScheduleDiagnostics
+from app.engine.evaluator import intervals_overlap, parse_clock_range
 from app.schemas.schedule_dto import (
     SolverResultOutput,
     ScheduledClassOutput,
@@ -1299,10 +1301,10 @@ class MySQLDataStore:
             with conn.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT r.id_ruang, r.id_prodi_pengelola, r.kode_ruang, r.nama_ruang,
-                           r.gedung, r.lantai, r.kapasitas, ps.kode_prodi
+                    SELECT r.id_ruang, r.kode_ruang, r.nama_ruang,
+                           r.gedung, r.lantai, r.kapasitas, r.ramah_disabilitas,
+                           NULL AS kode_prodi  -- semua ruang adalah ruang bersama FTI
                     FROM ruang r
-                    LEFT JOIN program_studi ps ON r.id_prodi_pengelola = ps.id_prodi
                     ORDER BY r.gedung ASC, r.lantai ASC, r.kode_ruang ASC;
                     """
                 )
@@ -1323,10 +1325,136 @@ class MySQLDataStore:
                 "capacity": int(r["kapasitas"]),
                 "room_type": "Umum",
                 "department": r["kode_prodi"] or "FTI",
-                "features": [f"Gedung {r['gedung']}", f"Lantai {r['lantai']}", f"Kapasitas {r['kapasitas']} Kursi"],
+                "is_accessible": bool(r["ramah_disabilitas"]),
+                "features": [f"Gedung {r['gedung']}", f"Lantai {r['lantai']}", f"Kapasitas {r['kapasitas']} Kursi"]
+                + (["Ramah Disabilitas"] if r["ramah_disabilitas"] else []),
             }
             for r in rows
         ]
+
+    def get_utilization_fingerprint(self) -> str:
+        """Penanda perubahan data utilisasi: berubah hanya jika isi tabel terkait berubah."""
+        tables = ("ruang", "jadwal_versi", "jadwal_kuliah", "kelas", "mata_kuliah", "pengampu_kelas", "pertemuan_kuliah")
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(f"CHECKSUM TABLE {', '.join(tables)};")
+                rows = cursor.fetchall()
+        finally:
+            conn.close()
+        return "-".join(str(r.get("Checksum")) for r in rows)
+
+    @staticmethod
+    def _normalize_room_payload(payload: Dict[str, Any], partial: bool) -> Dict[str, Any]:
+        """
+        Validasi & normalisasi data ruang (batas mengikuti kolom tabel `ruang`).
+        partial=False (tambah): nama ruang wajib; partial=True (edit): hanya field yang dikirim.
+        Kode ruang TIDAK diambil dari input: selalu dibentuk otomatis dari gedung + nama ruang
+        (lihat `_room_identity`). Melempar ValueError berpesan bahasa Indonesia bila tidak valid.
+        """
+        def pick(*keys: str) -> Any:
+            for k in keys:
+                if payload.get(k) is not None:
+                    return payload[k]
+            return None
+
+        out: Dict[str, Any] = {}
+
+        nama = pick("nama_ruang", "name")
+        if nama is not None:
+            nama = str(nama).strip()
+            if not nama:
+                raise ValueError("Nama ruang tidak boleh kosong.")
+            if len(nama) > 150:
+                raise ValueError("Nama ruang maksimal 150 karakter.")
+            out["nama_ruang"] = nama
+        elif not partial:
+            raise ValueError("Nama ruang wajib diisi.")
+
+        gedung = pick("gedung", "building")
+        if gedung is not None or not partial:
+            gedung = str(gedung if gedung is not None else "H").strip()
+            if gedung.lower().startswith("gedung "):
+                gedung = gedung[7:].strip()
+            if not gedung:
+                raise ValueError("Gedung tidak boleh kosong.")
+            if len(gedung) > 100:
+                raise ValueError("Nama gedung maksimal 100 karakter.")
+            out["gedung"] = gedung
+
+        # Lantai & kapasitas: angka bulat, tidak boleh 0, dalam batas.
+        # Kapasitas wajib saat tambah; lantai boleh kosong (diambil dari nama ruang, mis. "2.7" -> 2).
+        for key, keys, label, lo, hi in (
+            ("lantai", ("lantai", "floor"), "Lantai", 1, 2),
+            ("kapasitas", ("kapasitas", "capacity"), "Kapasitas", 1, 100),
+        ):
+            raw = pick(*keys)
+            if raw is None and (partial or key == "lantai"):
+                continue
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                raise ValueError(f"{label} wajib diisi.")
+            if isinstance(raw, bool):
+                raise ValueError(f"{label} harus berupa angka bulat.")
+            if isinstance(raw, float):
+                if not raw.is_integer():
+                    raise ValueError(f"{label} harus berupa angka bulat.")
+                val = int(raw)
+            elif isinstance(raw, int):
+                val = raw
+            else:
+                text = str(raw).strip()
+                if not text.lstrip("-").isdigit():
+                    raise ValueError(f"{label} harus berupa angka bulat.")
+                val = int(text)
+            if val == 0:
+                raise ValueError(f"{label} tidak boleh 0.")
+            if not lo <= val <= hi:
+                raise ValueError(f"{label} harus antara {lo} dan {hi}.")
+            out[key] = val
+        return out
+
+    @staticmethod
+    def _room_identity(gedung: str, nama: str, lantai: Optional[int]) -> Dict[str, Any]:
+        """
+        Bentuk identitas ruang yang konsisten dari gedung + nama ruang:
+        nama "1.7" di Gedung H -> kode_ruang "H-1.7", lantai 1.
+        - Nama boleh diketik "H-1.7", "H 1.7", atau "Ruang H 1.7"; awalan gedung dibuang,
+          tetapi harus sama dengan gedung yang dipilih.
+        - Nama wajib berformat lantai.nomor (mis. 1.7, 2.10).
+        - Lantai diambil dari angka pertama nama ruang; bila lantai juga dikirim, harus sama.
+        """
+        g = (gedung or "").strip()
+        if g.lower().startswith("gedung "):
+            g = g[7:].strip()
+        g = g.upper()
+        n = re.sub(r"^ruang\s+", "", (nama or "").strip(), flags=re.IGNORECASE)
+        m = re.match(r"^([A-Za-z]+)\s*[-\s]\s*(.+)$", n)
+        if m:
+            prefix, n = m.group(1).upper(), m.group(2).strip()
+            if prefix != g:
+                raise ValueError(f"Nama ruang {nama.strip()} tidak sesuai dengan Gedung {g}.")
+        fm = re.match(r"^(\d+)\.(\d+)$", n)
+        if not fm:
+            raise ValueError("Nama ruang harus berformat lantai.nomor, mis. 1.7 atau 2.10.")
+        lantai_dari_nama = int(fm.group(1))
+        if not 1 <= lantai_dari_nama <= 2:
+            raise ValueError(f"Nama ruang {n} menunjukkan lantai {lantai_dari_nama}; lantai harus 1 atau 2.")
+        if int(fm.group(2)) == 0:
+            raise ValueError(f"Nomor ruang pada {n} tidak boleh 0.")
+        if lantai is not None and int(lantai) != lantai_dari_nama:
+            raise ValueError(f"Nama ruang {n} berada di lantai {lantai_dari_nama}, bukan lantai {lantai}.")
+        kode = f"{g}-{n}"
+        if len(kode) > 30:
+            raise ValueError("Kode ruang maksimal 30 karakter.")
+        return {"kode_ruang": kode, "nama_ruang": n, "gedung": g, "lantai": lantai_dari_nama}
+
+    @staticmethod
+    def _read_accessible_flag(payload: Dict[str, Any]) -> Optional[bool]:
+        """Ambil status ramah disabilitas dari payload (`is_accessible` atau `ramah_disabilitas`)."""
+        for key in ("ramah_disabilitas", "is_accessible"):
+            if payload.get(key) is not None:
+                return bool(payload[key])
+        return None
 
     def get_rooms(self) -> List[Room]:
         return [
@@ -1336,21 +1464,24 @@ class MySQLDataStore:
                 capacity=r["capacity"],
                 floor=r["floor"],
                 building=r["building"],
-                room_type="Umum",
+                room_type=(
+                    RoomType.LAB.value
+                    if "lab" in f"{r['code']} {r['raw_name']}".lower()
+                    else "Umum"
+                ),
                 features=r["features"],
             )
             for r in self.get_rooms_raw()
         ]
 
     def add_room(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        kode = (payload.get("kode_ruang") or payload.get("code") or "").strip()
-        nama = (payload.get("nama_ruang") or payload.get("name") or kode).strip()
-        gedung = (payload.get("gedung") or payload.get("building") or "H").strip()
-        if gedung.lower().startswith("gedung "):
-            gedung = gedung[7:].strip()
-        lantai = int(payload.get("lantai") or payload.get("floor") or 1)
-        kapasitas = int(payload.get("kapasitas") or payload.get("capacity") or 45)
-        kode_prodi = (payload.get("kode_prodi") or "").strip().upper()
+        data = self._normalize_room_payload(payload, partial=False)
+        data.update(self._room_identity(data["gedung"], data["nama_ruang"], data.get("lantai")))
+        kode, nama, gedung = data["kode_ruang"], data["nama_ruang"], data["gedung"]
+        lantai, kapasitas = data["lantai"], data["kapasitas"]
+        ramah = self._read_accessible_flag(payload)
+        if ramah is None:
+            ramah = lantai == 1
 
         conn = get_db_connection()
         try:
@@ -1358,15 +1489,12 @@ class MySQLDataStore:
                 cursor.execute("SELECT id_ruang FROM ruang WHERE kode_ruang = %s LIMIT 1;", (kode,))
                 if cursor.fetchone():
                     raise ValueError(f"Kode ruang {kode} sudah terdaftar.")
-                id_prodi = None
-                if kode_prodi in ("SI", "IF", "TK"):
-                    id_prodi = self._get_prodi_map(cursor).get(kode_prodi)
                 cursor.execute(
                     """
-                    INSERT INTO ruang (id_prodi_pengelola, kode_ruang, nama_ruang, gedung, lantai, kapasitas)
+                    INSERT INTO ruang (kode_ruang, nama_ruang, gedung, lantai, kapasitas, ramah_disabilitas)
                     VALUES (%s, %s, %s, %s, %s, %s);
                     """,
-                    (id_prodi, kode, nama, gedung, lantai, kapasitas),
+                    (kode, nama, gedung, lantai, kapasitas, ramah),
                 )
                 new_id = int(cursor.lastrowid)
             conn.commit()
@@ -1379,6 +1507,7 @@ class MySQLDataStore:
         raise RuntimeError("Ruang baru gagal dimuat ulang.")
 
     def update_room(self, room_id: str, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        data = self._normalize_room_payload(payload, partial=True)
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
@@ -1391,26 +1520,33 @@ class MySQLDataStore:
                     return None
                 db_id = int(existing["id_ruang"])
 
+                # Gedung / nama / lantai berubah -> bentuk ulang kode ruang dari gedung + nama
+                if any(k in data for k in ("gedung", "nama_ruang", "lantai")):
+                    data.update(self._room_identity(
+                        data.get("gedung", existing["gedung"]),
+                        data.get("nama_ruang", existing["nama_ruang"]),
+                        data.get("lantai"),
+                    ))
+
+                # Kode ruang unik: tolak bila sudah dipakai ruang lain
+                if "kode_ruang" in data and data["kode_ruang"] != existing["kode_ruang"]:
+                    cursor.execute(
+                        "SELECT id_ruang FROM ruang WHERE kode_ruang = %s AND id_ruang <> %s LIMIT 1;",
+                        (data["kode_ruang"], db_id),
+                    )
+                    if cursor.fetchone():
+                        raise ValueError(f"Kode ruang {data['kode_ruang']} sudah terdaftar.")
+
                 sets: List[str] = []
                 vals: List[Any] = []
-                if payload.get("kode_ruang") or payload.get("code"):
-                    sets.append("kode_ruang = %s")
-                    vals.append((payload.get("kode_ruang") or payload.get("code")).strip())
-                if payload.get("nama_ruang") or payload.get("name"):
-                    sets.append("nama_ruang = %s")
-                    vals.append((payload.get("nama_ruang") or payload.get("name")).strip())
-                if payload.get("gedung") or payload.get("building"):
-                    g = (payload.get("gedung") or payload.get("building")).strip()
-                    if g.lower().startswith("gedung "):
-                        g = g[7:].strip()
-                    sets.append("gedung = %s")
-                    vals.append(g)
-                if payload.get("lantai") is not None or payload.get("floor") is not None:
-                    sets.append("lantai = %s")
-                    vals.append(int(payload.get("lantai") if payload.get("lantai") is not None else payload.get("floor")))
-                if payload.get("kapasitas") is not None or payload.get("capacity") is not None:
-                    sets.append("kapasitas = %s")
-                    vals.append(int(payload.get("kapasitas") if payload.get("kapasitas") is not None else payload.get("capacity")))
+                for col in ("kode_ruang", "nama_ruang", "gedung", "lantai", "kapasitas"):
+                    if col in data:
+                        sets.append(f"{col} = %s")
+                        vals.append(data[col])
+                ramah = self._read_accessible_flag(payload)
+                if ramah is not None:
+                    sets.append("ramah_disabilitas = %s")
+                    vals.append(ramah)
 
                 if sets:
                     vals.append(db_id)
@@ -1486,21 +1622,44 @@ class MySQLDataStore:
         if max_classes and len(req_classes) > max_classes:
             req_classes = req_classes[:max_classes]
 
-        if db_class_ids is None:
-            conn = get_db_connection()
-            try:
-                with conn.cursor() as cursor:
+        id_map: Dict[str, int] = {}
+        pref_rows: List[Dict[str, Any]] = []
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                if db_class_ids is None:
                     cursor.execute(
                         "SELECT k.id_kelas, CONCAT(mk.kode_mk, '-', k.kode_kelas) AS cid FROM kelas k JOIN mata_kuliah mk ON k.id_mk = mk.id_mk;"
                     )
                     id_map = {r["cid"]: int(r["id_kelas"]) for r in cursor.fetchall()}
-            finally:
-                conn.close()
-        else:
-            id_map = {
-                f"{row['kode_mk']}-{row['kode_kelas']}": int(row["id_kelas"])
-                for row in rows
-            }
+                else:
+                    id_map = {
+                        f"{row['kode_mk']}-{row['kode_kelas']}": int(row["id_kelas"])
+                        for row in rows
+                    }
+
+                try:
+                    sem = self._get_active_semester(cursor)
+                    active_sem_id = int(sem["id_semester"]) if sem else None
+                    if active_sem_id is not None:
+                        cursor.execute(
+                            """
+                            SELECT pd.hari,
+                                   TIME_FORMAT(pd.jam_mulai_hindari, '%%H:%%i') AS jam_mulai,
+                                   TIME_FORMAT(pd.jam_selesai_hindari, '%%H:%%i') AS jam_selesai,
+                                   pd.tingkat, d.nidn, u.nama_lengkap
+                            FROM preferensi_dosen pd
+                            JOIN dosen d ON pd.id_dosen = d.id_dosen
+                            JOIN pengguna u ON d.id_pengguna = u.id_pengguna
+                            WHERE pd.id_semester = %s;
+                            """,
+                            (active_sem_id,),
+                        )
+                        pref_rows = cursor.fetchall()
+                except Exception:
+                    pref_rows = []
+        finally:
+            conn.close()
 
         course_classes: List[CourseClass] = []
         lecturers_map: Dict[str, Lecturer] = {}
@@ -1525,8 +1684,9 @@ class MySQLDataStore:
                 sks=c.sks,
                 room_type=r_type,
                 is_mandatory=c.is_mandatory,
-                preferred_days=c.preferensi_hari,
                 requires_accessibility=c.requires_accessibility,
+                preferred_days=list(c.preferensi_hari or []),
+                preferred_time_slot=c.preferensi_waktu,
             )
             course_classes.append(cc)
 
@@ -1541,6 +1701,43 @@ class MySQLDataStore:
             for gid in group_ids:
                 if gid not in groups_map:
                     groups_map[gid] = StudentGroup(id=gid, name=gid, department=c.department, semester=c.semester)
+
+        # Terapkan preferensi_dosen (WAJIB -> unavailable_slot_ids, HINDARI -> time_preferences)
+        if pref_rows and lecturers_map:
+            lects_by_name = {lect.name.strip().lower(): lect for lect in lecturers_map.values()}
+            for pr in pref_rows:
+                nidn = str(pr.get("nidn") or "").strip()
+                lname = str(pr.get("nama_lengkap") or "").strip().lower()
+                lect = lecturers_map.get(nidn) or lects_by_name.get(lname)
+                if not lect:
+                    continue
+
+                pref_day = str(pr.get("hari") or "").strip().lower()
+                jm = str(pr.get("jam_mulai") or "").strip()
+                js = str(pr.get("jam_selesai") or "").strip()
+                pref_rng = parse_clock_range(f"{jm}-{js}") if jm and js else None
+                tingkat = str(pr.get("tingkat") or "HINDARI").strip().upper()
+                is_hard = tingkat in ("WAJIB", "HARD", "STRICT", "TIDAK_BISA", "BLOK")
+
+                for slot in self.slots:
+                    if pref_day and slot.day.lower() != pref_day:
+                        continue
+                    slot_rng = parse_clock_range(slot.time_label)
+                    matches_time = True
+                    if pref_rng is not None and slot_rng is not None:
+                        matches_time = intervals_overlap(
+                            slot_rng[0], slot_rng[1], pref_rng[0], pref_rng[1]
+                        )
+                    if not matches_time:
+                        continue
+
+                    if is_hard:
+                        if slot.id not in lect.unavailable_slot_ids:
+                            lect.unavailable_slot_ids.append(slot.id)
+                    else:
+                        lect.time_preferences[slot.id] = max(
+                            lect.time_preferences.get(slot.id, 0), 10
+                        )
 
         return course_classes, id_map, list(lecturers_map.values()), list(groups_map.values())
 
@@ -1748,7 +1945,38 @@ class MySQLDataStore:
 
         return result
 
-    def _slot_index_for(self, day: str, start_time: str, duration: int) -> Tuple[int, int, List[str]]:
+    def _slot_index_for(
+        self,
+        day: str,
+        start_time: str,
+        duration: int,
+        end_time: Optional[str] = None,
+    ) -> Tuple[int, int, List[str]]:
+        if end_time:
+            span_rng = parse_clock_range(f"{start_time}-{end_time}")
+            if span_rng is not None:
+                day_slots = [s for s in self.slots if s.day == day]
+                overlapping = []
+                for slot in day_slots:
+                    slot_rng = parse_clock_range(slot.time_label)
+                    if slot_rng is not None and intervals_overlap(
+                        span_rng[0], span_rng[1], slot_rng[0], slot_rng[1]
+                    ):
+                        overlapping.append(slot)
+                if overlapping and day_slots:
+                    start_slot = min(
+                        day_slots,
+                        key=lambda s: abs((parse_clock_range(s.time_label) or (0, 0))[0] - span_rng[0]),
+                    )
+                    ordered_ids = [start_slot.id] + [
+                        s.id for s in overlapping if s.id != start_slot.id
+                    ]
+                    return (
+                        start_slot.index,
+                        max(s.index for s in overlapping),
+                        ordered_ids,
+                    )
+
         day_base = DAYS.index(day) * len(SLOT_TIMES) if day in DAYS else 0
         start_daily = 0
         for idx, (st, _) in enumerate(SLOT_TIMES):
@@ -1780,19 +2008,111 @@ class MySQLDataStore:
         ]
         return start_idx, end_idx, slot_ids
 
-    def get_latest_schedule(self) -> Optional[SolverResultOutput]:
+    def list_schedule_versions(self, limit: int = 50) -> List[Dict[str, Any]]:
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester
+                    SELECT
+                        jv.id_versi, jv.nomor_versi, jv.tahap, jv.status_versi,
+                        jv.tgl_persetujuan, jv.tgl_publikasi,
+                        sa.tahun_ajaran, sa.jenis_semester,
+                        u.nama_lengkap AS creator_name,
+                        (SELECT COUNT(*) FROM jadwal_kuliah jk WHERE jk.id_versi = jv.id_versi) AS scheduled_classes
                     FROM jadwal_versi jv
                     JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                    LEFT JOIN pengguna u ON jv.dibuat_oleh = u.id_pengguna
                     ORDER BY jv.id_versi DESC
-                    LIMIT 1;
-                    """
+                    LIMIT %s;
+                    """,
+                    (limit,),
                 )
+                versions = cursor.fetchall()
+                if not versions:
+                    return []
+
+                ver_ids = [int(v["id_versi"]) for v in versions]
+                placeholders = ",".join(["%s"] * len(ver_ids))
+                cursor.execute(
+                    f"""
+                    SELECT po.id_versi_hasil, po.algoritma, po.status_proses,
+                           po.penalti_sesudah, po.penalti_sesudah_detail,
+                           po.durasi_detik, po.seed_random, po.waktu_mulai, po.waktu_selesai
+                    FROM proses_optimasi po
+                    WHERE po.id_versi_hasil IN ({placeholders})
+                    ORDER BY po.id_proses DESC;
+                    """,
+                    ver_ids,
+                )
+                proc_by_ver: Dict[int, Dict[str, Any]] = {}
+                for pr in cursor.fetchall():
+                    vid = int(pr["id_versi_hasil"])
+                    if vid not in proc_by_ver:
+                        proc_by_ver[vid] = pr
+        finally:
+            conn.close()
+
+        items: List[Dict[str, Any]] = []
+        for v in versions:
+            vid = int(v["id_versi"])
+            pr = proc_by_ver.get(vid) or {}
+            detail = self._decode_json(pr.get("penalti_sesudah_detail"))
+            created_dt = pr.get("waktu_selesai") or pr.get("waktu_mulai") or v.get("tgl_persetujuan") or v.get("tgl_publikasi")
+            items.append(
+                {
+                    "version_id": vid,
+                    "version_number": int(v["nomor_versi"]),
+                    "tahap": v["tahap"],
+                    "status_versi": v["status_versi"],
+                    "approval_status": map_status_versi_to_ui(v["status_versi"], v["tahap"]),
+                    "semester_label": f"{v['tahun_ajaran']} {v['jenis_semester']}",
+                    "scheduled_classes": int(v.get("scheduled_classes") or 0),
+                    "algorithm": pr.get("algoritma") or "CP-SAT",
+                    "solver_status": pr.get("status_proses") or "FEASIBLE",
+                    "total_penalty": (
+                        int(float(pr["penalti_sesudah"]))
+                        if pr.get("penalti_sesudah") is not None
+                        else None
+                    ),
+                    "penalty_detail": detail if isinstance(detail, dict) else None,
+                    "duration_seconds": (
+                        round(float(pr["durasi_detik"]), 3)
+                        if pr.get("durasi_detik") is not None
+                        else None
+                    ),
+                    "seed": pr.get("seed_random"),
+                    "creator_name": v.get("creator_name") or "Admin",
+                    "created_at": created_dt.isoformat() if hasattr(created_dt, "isoformat") else None,
+                }
+            )
+        return items
+
+    def get_schedule_by_version(self, version_id: Optional[int] = None) -> Optional[SolverResultOutput]:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                if version_id is None:
+                    cursor.execute(
+                        """
+                        SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester
+                        FROM jadwal_versi jv
+                        JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                        ORDER BY jv.id_versi DESC
+                        LIMIT 1;
+                        """
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        SELECT jv.*, sa.tahun_ajaran, sa.jenis_semester
+                        FROM jadwal_versi jv
+                        JOIN semester_akademik sa ON jv.id_semester = sa.id_semester
+                        WHERE jv.id_versi = %s
+                        LIMIT 1;
+                        """,
+                        (int(version_id),),
+                    )
                 ver = cursor.fetchone()
                 if not ver:
                     return None
@@ -1846,7 +2166,8 @@ class MySQLDataStore:
 
         cursor.execute(
             """
-            SELECT po.status_proses, po.penalti_sesudah,
+            SELECT po.status_proses, po.penalti_sesudah, po.penalti_sesudah_detail,
+                   po.durasi_detik,
                    ka.bobot_preferensi_hari, ka.bobot_kondisi_pribadi,
                    ka.bobot_beban_harian, ka.bobot_pemerataan
             FROM proses_optimasi po
@@ -1898,7 +2219,7 @@ class MySQLDataStore:
             duration = 2 if sks_val >= 3 else 1
             start_t = format_db_time(jr["jam_mulai"])
             end_t = format_db_time(jr["jam_selesai"])
-            s_idx, e_idx, s_ids = self._slot_index_for(jr["hari"], start_t, duration)
+            s_idx, e_idx, s_ids = self._slot_index_for(jr["hari"], start_t, duration, end_time=end_t)
             size = int(jr["jumlah_peserta"] or 0) or int(jr["estimasi_mahasiswa"] or 40)
 
             csv_meta = (
@@ -1945,12 +2266,29 @@ class MySQLDataStore:
             )
 
         total_pen = int(float(proc["penalti_sesudah"])) if proc and proc.get("penalti_sesudah") is not None else 0
+        detail = self._decode_json(proc.get("penalti_sesudah_detail")) if proc else None
+        if isinstance(detail, dict):
+            breakdown = PenaltyBreakdown(
+                gap_penalty=int(detail.get("gap_penalty") or 0),
+                pref_penalty=int(detail.get("pref_penalty") or 0),
+                spread_penalty=int(detail.get("spread_penalty") or 0),
+                waste_penalty=int(detail.get("waste_penalty") or 0),
+                total_weighted_penalty=int(detail.get("weighted") if detail.get("weighted") is not None else total_pen),
+            )
+        else:
+            breakdown = PenaltyBreakdown(total_weighted_penalty=total_pen)
+
+        wall_sec = (
+            round(float(proc["durasi_detik"]), 3)
+            if proc and proc.get("durasi_detik") is not None
+            else 0.5
+        )
         return SolverResultOutput(
             status=(proc.get("status_proses") if proc else None) or "OPTIMAL",
-            wall_time_seconds=0.5,
+            wall_time_seconds=wall_sec,
             total_classes=total_active or len(scheduled_list),
             scheduled_classes=len(scheduled_list),
-            penalty_breakdown=PenaltyBreakdown(total_weighted_penalty=total_pen),
+            penalty_breakdown=breakdown,
             schedule=scheduled_list,
             version_id=id_versi,
             version_number=int(ver["nomor_versi"]),
@@ -1960,6 +2298,9 @@ class MySQLDataStore:
             revision_note=rev_row["deskripsi"] if rev_row else "",
             semester_label=f"{ver['tahun_ajaran']} {ver['jenis_semester']}",
         )
+
+    def get_latest_schedule(self) -> Optional[SolverResultOutput]:
+        return self.get_schedule_by_version(version_id=None)
 
     # -----------------------------------------------------------------
     # Workflow Persetujuan Wakil Dekan I & Publikasi Resmi
@@ -3937,6 +4278,9 @@ class MySQLDataStore:
                             "lecturer_names": list(slot_cls.get("lecturer_names") or []),
                             "enrolled_count": enrolled,
                             "capacity": cap,
+                            # Jam kuliah sebenarnya (bukan jam slot)
+                            "class_start_time": slot_cls.get("start_time"),
+                            "class_end_time": slot_cls.get("end_time"),
                         })
                     else:
                         room_slots.append({
@@ -4071,10 +4415,13 @@ class MySQLDataStore:
         day: Optional[str] = None,
         building: Optional[str] = None,
         department: Optional[str] = None,
+        tanggal: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Menghitung statistik dan utilisasi ruangan fisik dari jadwal terkini di MySQL (jadwal_kuliah & ruang).
         Mendukung filter berdasarkan versi jadwal, hari, gedung, dan departemen pengelola.
+        Bila `tanggal` (YYYY-MM-DD) diisi, dipakai jadwal nyata tanggal itu
+        (jadwal rutin dalam rentang semester + pertemuan pengganti, tanpa pertemuan yang dipindahkan).
         """
         conn = get_db_connection()
         try:
@@ -4082,10 +4429,10 @@ class MySQLDataStore:
                 # 1. Ambil data ruang fisik
                 cursor.execute(
                     """
-                    SELECT r.id_ruang, r.id_prodi_pengelola, r.kode_ruang, r.nama_ruang,
-                           r.gedung, r.lantai, r.kapasitas, ps.kode_prodi
+                    SELECT r.id_ruang, r.kode_ruang, r.nama_ruang,
+                           r.gedung, r.lantai, r.kapasitas,
+                           NULL AS kode_prodi  -- semua ruang adalah ruang bersama FTI
                     FROM ruang r
-                    LEFT JOIN program_studi ps ON r.id_prodi_pengelola = ps.id_prodi
                     ORDER BY r.gedung ASC, r.lantai ASC, r.kode_ruang ASC;
                     """
                 )
@@ -4205,6 +4552,34 @@ class MySQLDataStore:
                         })
         finally:
             conn.close()
+
+        if tanggal:
+            # Jadwal nyata per tanggal (impor lokal untuk menghindari impor melingkar)
+            from app import pertemuan_service
+
+            occ = pertemuan_service.get_okupansi_tanggal(tanggal)
+            room_cap = {int(r["id_ruang"]): int(r["kapasitas"] or 45) for r in raw_rooms}
+            scheduled_classes = [
+                {
+                    "id_jadwal": int(it["id_jadwal"]),
+                    "class_id": f"j-{it['id_jadwal']}-p{it['pertemuan_ke']}",
+                    "room_id": str(it["id_ruang"]),
+                    "room_code": it["kode_ruang"],
+                    "day": occ["hari"],
+                    "start_time": it["jam_mulai"],
+                    "end_time": it["jam_selesai"],
+                    "course_code": it["course_code"],
+                    "course_name": it["course_name"],
+                    "class_label": it["class_label"],
+                    "department": it["department"] or "FTI",
+                    "lecturer_name": ", ".join(it["lecturers"]) if it["lecturers"] else "Dosen Pengampu",
+                    "lecturer_names": list(it["lecturers"]),
+                    "enrolled": int(it["enrolled"] or 40),
+                    "capacity": room_cap.get(int(it["id_ruang"]), 45),
+                }
+                for it in occ["items"]
+            ]
+            day = occ["hari"]
 
         return self._compute_utilization(
             rooms=filtered_raw_rooms,

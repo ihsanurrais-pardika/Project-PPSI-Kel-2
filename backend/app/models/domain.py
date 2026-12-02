@@ -4,7 +4,7 @@ Sesuai Dokumen task.md Bagian 2 (Sets & Indices) dan Bagian 3 (Decision Variable
 """
 
 from dataclasses import dataclass, field
-from typing import List, Dict
+from typing import List, Dict, Optional
 from enum import Enum
 
 
@@ -98,8 +98,9 @@ class CourseClass:
     sks: int = 2
     room_type: str = RoomType.TEORI.value
     is_mandatory: bool = True
-    preferred_days: List[str] = field(default_factory=list)
     requires_accessibility: bool = False
+    preferred_days: List[str] = field(default_factory=list)
+    preferred_time_slot: Optional[str] = None
 
 
 @dataclass

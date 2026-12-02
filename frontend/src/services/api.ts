@@ -12,7 +12,67 @@ async function parseError(res: Response, fallback: string): Promise<string> {
   } catch {
     // ignore
   }
-  return `${fallback}: ${res.statusText}`;
+  return `${fallback}: ${res.statusText || `HTTP ${res.status}`}`;
+}
+
+/** Unduh file dari endpoint backend dan simpan di browser; mengembalikan nama file. */
+async function downloadFromApi(path: string, fallbackName: string, errorMessage: string): Promise<string> {
+  const res = await fetch(`${API_BASE_URL}${path}`);
+  if (!res.ok) throw new Error(await parseError(res, errorMessage));
+  const blob = await res.blob();
+  const match = (res.headers.get('content-disposition') || '').match(/filename="?([^"]+)"?/i);
+  const filename = match ? match[1] : fallbackName;
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objUrl);
+  return filename;
+}
+
+export interface AvailableRoomByDay {
+  id_ruang: number;
+  kode_ruang: string;
+  nama_ruang: string;
+  gedung: string;
+  lantai: number;
+  kapasitas: number;
+  ramah_disabilitas: boolean;
+}
+
+export interface AvailableRoomsByDayResponse {
+  /** Terisi bila pencarian memakai tanggal (jadwal nyata) */
+  tanggal: string | null;
+  hari: string;
+  jam_mulai: string;
+  jam_selesai: string;
+  id_versi: number | null;
+  total_ruang_sesuai_kriteria: number;
+  rooms: AvailableRoomByDay[];
+}
+
+async function fetchWithFallback(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, init);
+  } catch (err) {
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (!API_BASE_URL && isLocalHost) {
+      try {
+        return await fetch(`http://127.0.0.1:8000${path}`, init);
+      } catch {
+        // lanjutkan ke pesan error yang jelas
+      }
+    }
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Tidak dapat terhubung ke server backend di port 8000 (${reason}). Pastikan uvicorn backend & MySQL sedang berjalan.`
+    );
+  }
 }
 
 export interface BackendCourseItem {
@@ -157,6 +217,7 @@ export interface BackendRoom {
   room_type: string;
   floor: number;
   department?: string;
+  is_accessible?: boolean;
   features: string[];
 }
 
@@ -167,6 +228,7 @@ export interface RoomPayload {
   floor?: number;
   capacity?: number;
   kode_prodi?: string;
+  is_accessible?: boolean;
 }
 
 export interface BackendSlot {
@@ -600,6 +662,75 @@ export const apiService = {
     return res.json();
   },
 
+  /** Unduh inventaris ruang (tabel `ruang`) sebagai file Excel. */
+  async exportRoomsExcel(): Promise<string> {
+    return downloadFromApi('/api/rooms/export-excel', 'inventaris_ruang_fti.xlsx', 'Gagal mengekspor data ruang');
+  },
+
+  /** Unduh matriks pemakaian ruang (Excel, satu sheet per hari); `hari` dibuka sebagai sheet pertama. */
+  async exportRoomMatrixExcel(params: { hari?: string; building?: string; tanggal?: string }): Promise<string> {
+    const qs = new URLSearchParams();
+    // tanggal: Senin–Jumat pada minggu tanggal ini memakai jadwal nyata per tanggal
+    if (params.tanggal) qs.set('tanggal', params.tanggal);
+    if (params.hari) qs.set('hari', params.hari);
+    if (params.building && params.building !== 'Semua') qs.set('building', params.building);
+    const query = qs.toString();
+    return downloadFromApi(
+      `/api/rooms/matrix/export-excel${query ? `?${query}` : ''}`,
+      'matriks_pemakaian_ruang.xlsx',
+      'Gagal mengunduh matriks pemakaian ruang'
+    );
+  },
+
+  /** Unduh laporan utilisasi ruang (PDF) untuk hari & gedung terpilih. */
+  async exportUtilizationPdf(params: { day?: string; building?: string; tanggal?: string }): Promise<string> {
+    const qs = new URLSearchParams();
+    if (params.tanggal) qs.set('tanggal', params.tanggal);
+    if (params.day) qs.set('day', params.day);
+    if (params.building && params.building !== 'Semua') qs.set('building', params.building);
+    const query = qs.toString();
+    return downloadFromApi(
+      `/api/rooms/utilization/export-pdf${query ? `?${query}` : ''}`,
+      `laporan_utilisasi_ruang${params.tanggal ? `_${params.tanggal}` : params.day ? `_${params.day.toLowerCase()}` : ''}.pdf`,
+      'Gagal mengunduh laporan utilisasi'
+    );
+  },
+
+  /** Penanda perubahan data utilisasi; hanya berubah bila data ruang/jadwal di database berubah. */
+  async getUtilizationFingerprint(): Promise<string> {
+    const res = await fetch(`${API_BASE_URL}/api/rooms/utilization/fingerprint`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memeriksa perubahan data utilisasi'));
+    const data = (await res.json()) as { fingerprint: string };
+    return data.fingerprint;
+  },
+
+  /**
+   * Cari ruang kosong pada rentang jam tertentu.
+   * `tanggal` (YYYY-MM-DD): jadwal nyata tanggal itu (rutin + pengganti); `hari`: jadwal rutin mingguan.
+   */
+  async findAvailableRoomsByDay(params: {
+    tanggal?: string;
+    hari?: string;
+    jam_mulai: string;
+    jam_selesai: string;
+    min_kapasitas?: number;
+    gedung?: string;
+    ramah_disabilitas?: boolean;
+  }): Promise<AvailableRoomsByDayResponse> {
+    const qs = new URLSearchParams({
+      jam_mulai: params.jam_mulai,
+      jam_selesai: params.jam_selesai,
+    });
+    if (params.tanggal) qs.set('tanggal', params.tanggal);
+    else if (params.hari) qs.set('hari', params.hari);
+    if (params.min_kapasitas) qs.set('min_kapasitas', String(params.min_kapasitas));
+    if (params.gedung && params.gedung !== 'Semua') qs.set('gedung', params.gedung);
+    if (params.ramah_disabilitas) qs.set('ramah_disabilitas', 'true');
+    const res = await fetch(`${API_BASE_URL}/api/rooms/available?${qs.toString()}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal mencari ruang kosong'));
+    return res.json();
+  },
+
   async getSlots(): Promise<BackendSlot[]> {
     const res = await fetch(`${API_BASE_URL}/api/slots`);
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat slot waktu'));
@@ -607,7 +738,7 @@ export const apiService = {
   },
 
   async generateScheduleCPSAT(params: GenerateScheduleParams = {}): Promise<SolverResultResponse> {
-    const res = await fetch(`${API_BASE_URL}/api/schedule/generate`, {
+    const res = await fetchWithFallback('/api/schedule/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -617,8 +748,20 @@ export const apiService = {
   },
 
   async getLatestSchedule(): Promise<SolverResultResponse | null> {
-    const res = await fetch(`${API_BASE_URL}/api/schedule/latest`);
+    const res = await fetchWithFallback('/api/schedule/latest');
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat jadwal terbaru'));
+    return res.json();
+  },
+
+  async getScheduleVersions(limit = 50): Promise<ScheduleVersionSummary[]> {
+    const res = await fetchWithFallback(`/api/schedule/versions?limit=${limit}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat daftar versi jadwal'));
+    return res.json();
+  },
+
+  async getScheduleVersionDetail(versionId: number): Promise<SolverResultResponse> {
+    const res = await fetchWithFallback(`/api/schedule/versions/${versionId}`);
+    if (!res.ok) throw new Error(await parseError(res, `Gagal memuat jadwal Versi #${versionId}`));
     return res.json();
   },
 
@@ -746,8 +889,11 @@ export const apiService = {
     day?: string;
     building?: string;
     department?: string;
+    /** YYYY-MM-DD: jadwal nyata tanggal itu (rutin + pengganti) */
+    tanggal?: string;
   }): Promise<RoomUtilizationResponse> {
     const query = new URLSearchParams();
+    if (params?.tanggal) query.set('tanggal', params.tanggal);
     if (params?.version_id) query.set('version_id', String(params.version_id));
     if (params?.day) query.set('day', params.day);
     if (params?.building) query.set('building', params.building);
@@ -1039,6 +1185,24 @@ export interface GARunStatusDTO {
   report?: Omit<GARunReportDTO, 'run_id' | 'seed' | 'params'> | null;
 }
 
+export interface ScheduleVersionSummary {
+  version_id: number;
+  version_number: number;
+  tahap: string;
+  status_versi: string;
+  approval_status: 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
+  semester_label: string;
+  scheduled_classes: number;
+  algorithm: string;
+  solver_status: string;
+  total_penalty: number | null;
+  penalty_detail?: GAPenaltyDetailDTO | null;
+  duration_seconds: number | null;
+  seed?: number | null;
+  creator_name?: string | null;
+  created_at?: string | null;
+}
+
 export interface GARunSummaryDTO {
   run_id: number;
   status: string;
@@ -1069,6 +1233,9 @@ export interface RoomSlotDetail {
   lecturer_names?: string[];
   enrolled_count?: number;
   capacity?: number;
+  /** Jam kuliah sebenarnya (start_time/end_time adalah jam slot) */
+  class_start_time?: string;
+  class_end_time?: string;
 }
 
 export interface RoomUtilizationItem {

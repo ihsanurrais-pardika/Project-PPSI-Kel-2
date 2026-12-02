@@ -759,19 +759,19 @@ export const DepartemenWorkspacePage: React.FC = () => {
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+          <div className="flex items-center gap-3">
             <img
               src="/LOGO_FTI_SOSMED-03.png"
               alt="Logo FTI UNAND"
-              className="w-9 h-9 object-contain rounded-xl shrink-0"
+              className="w-10 h-10 object-contain rounded-xl shrink-0"
             />
             <div>
-              <div className="font-extrabold text-xs text-slate-900 leading-tight">
+              <div className="font-extrabold text-xs tracking-tight text-slate-900 leading-tight">
                 UNIVERSITAS ANDALAS
               </div>
-              <div className="text-[10px] text-slate-500 font-semibold leading-tight">
-                Konsol Departemen Akademik
+              <div className="text-[11px] font-semibold text-slate-500 leading-tight">
+                Fakultas Teknologi Informasi
               </div>
             </div>
           </div>

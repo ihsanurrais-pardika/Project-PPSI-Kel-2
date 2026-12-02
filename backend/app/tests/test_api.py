@@ -413,3 +413,22 @@ class TestSchedulingAPI:
         fixed_report = res_fix.json()
         assert fixed_report["fixed_count"] >= 1
         assert fixed_report["summary"]["hard_conflicts_count"] == 0
+
+    def test_schedule_versions_list_and_detail(self):
+        """Memastikan endpoint GET /api/schedule/versions & detail versi mengembalikan riwayat dengan benar."""
+        res_gen = client.post("/api/schedule/generate", json={"max_classes": 8, "max_time_seconds": 10.0})
+        assert res_gen.status_code == 200
+
+        res_list = client.get("/api/schedule/versions")
+        assert res_list.status_code == 200
+        versions = res_list.json()
+        assert len(versions) >= 1
+        first_vid = versions[0]["version_id"]
+
+        res_detail = client.get(f"/api/schedule/versions/{first_vid}")
+        assert res_detail.status_code == 200
+        detail = res_detail.json()
+        assert detail["scheduled_classes"] == 8
+
+        res_missing = client.get("/api/schedule/versions/999999")
+        assert res_missing.status_code == 404
