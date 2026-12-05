@@ -203,16 +203,32 @@ def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
             ver = _published_version(cursor)
             if not ver:
                 peran = "mahasiswa" if (user.get("peran") or "").upper() == "MAHASISWA" else ("dosen" if (user.get("peran") or "").upper() == "DOSEN" else "lainnya")
+                # Jadwal belum dipublikasikan: kelas tetap kosong, tetapi rentang semester
+                # aktif tetap dikirim agar pemilih minggu di frontend tetap berupa dropdown.
+                aktif = _active_version(cursor)
+                if not aktif:
+                    cursor.execute(
+                        "SELECT tahun_ajaran, jenis_semester, tgl_mulai, tgl_selesai "
+                        "FROM semester_akademik ORDER BY tgl_mulai DESC LIMIT 1;"
+                    )
+                    aktif = cursor.fetchone()
+                semester_aktif = None
+                if aktif:
+                    semester_aktif = {
+                        "label": f"{aktif['tahun_ajaran']} {aktif['jenis_semester']}",
+                        "tgl_mulai": _to_date(aktif["tgl_mulai"]).isoformat(),
+                        "tgl_selesai": _to_date(aktif["tgl_selesai"]).isoformat(),
+                    }
                 return {
                     "published": False,
                     "role": peran,
                     "user_name": user["nama_lengkap"],
-                    "semester": None,
+                    "semester": semester_aktif,
                     "today": today.isoformat(),
                     "classes": [],
                 }
 
-            peran, kelas_ids = _kelas_ids_for_user(cursor, user, id_versi=int(ver["id_versi"]))
+            peran, kelas_ids = _kelas_ids_for_user(cursor, user)
             tgl_mulai, tgl_selesai = _to_date(ver["tgl_mulai"]), _to_date(ver["tgl_selesai"])
             semester = {
                 "label": f"{ver['tahun_ajaran']} {ver['jenis_semester']}",
