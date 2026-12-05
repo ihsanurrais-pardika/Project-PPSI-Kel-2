@@ -952,7 +952,15 @@ export const apiService = {
   },
 
   // ── Jadwal per pertemuan & jadwal pengganti (tabel pertemuan_kuliah) ──────
-  async getSemesterAktif(): Promise<{ semester: { label: string; tgl_mulai: string; tgl_selesai: string } | null }> {
+  async getSemesterAktif(): Promise<{
+    semester: {
+      label: string;
+      tgl_mulai: string;
+      tgl_selesai: string;
+      /** Tanggal pertemuan terakhir seluruh jadwal (termasuk pengganti); null bila belum ada jadwal */
+      tgl_pertemuan_terakhir?: string | null;
+    } | null;
+  }> {
     const res = await fetch(`${API_BASE_URL}/api/pertemuan/semester-aktif`);
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat semester aktif'));
     return res.json();

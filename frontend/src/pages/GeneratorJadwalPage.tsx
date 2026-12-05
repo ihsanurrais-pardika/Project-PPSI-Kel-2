@@ -478,16 +478,7 @@ export const GeneratorJadwalPage: React.FC = () => {
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-8">
       {/* Header & Kontrol Versi */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-            Buat Jadwal Otomatis
-          </h2>
-          <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-            Susun jadwal bebas bentrok secara bertahap, tinjau hasilnya, lalu lanjutkan ke optimasi otomatis bila diperlukan.
-          </p>
-        </div>
-
+      <div className="flex flex-col md:flex-row md:items-center md:justify-end gap-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs">
             <span className="text-slate-500">Aktif:</span>

@@ -274,7 +274,8 @@ def authenticate_from_database(identifier: str, password: str):
             "departemen_if": "kebutuhan_departemen",
             "departemen_tk": "kebutuhan_departemen",
             "dosen": "jadwal_kuliah",
-            "mahasiswa": "jadwal_kuliah",
+            # Jadwal pribadi mahasiswa di luar scope (tanpa KRS): satu-satunya menu mahasiswa
+            "mahasiswa": "ketersediaan_ruang",
             "admin": "dashboard_admin",
         }
 

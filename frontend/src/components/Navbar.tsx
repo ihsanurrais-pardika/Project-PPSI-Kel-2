@@ -15,12 +15,8 @@ export const Navbar: React.FC = () => {
         return { title: 'Dashboard Utama', category: 'Ringkasan Operasional' };
       case 'jadwal_kuliah':
         return {
-          title: currentUser.role === 'dosen'
-            ? 'Jadwal Mengajar'
-            : currentUser.role === 'mahasiswa'
-            ? 'Jadwal Kuliah'
-            : 'Jadwal Perkuliahan Terpadu',
-          category: currentUser.role === 'dosen' || currentUser.role === 'mahasiswa' ? 'Portal Akademik Pribadi' : 'Penjadwalan Terpadu'
+          title: currentUser.role === 'dosen' ? 'Jadwal Mengajar' : 'Jadwal Perkuliahan Terpadu',
+          category: currentUser.role === 'dosen' ? 'Portal Akademik Pribadi' : 'Penjadwalan Terpadu'
         };
       case 'generator_jadwal':
       case 'optimasi_ga':
@@ -51,6 +47,9 @@ export const Navbar: React.FC = () => {
         return { title: 'Approval Wakil Dekan I', category: 'Tata Kelola' };
       case 'pengaturan':
         return { title: 'Pengaturan Sistem', category: 'Tata Kelola' };
+      case 'audit_log':
+      case 'riwayat_versi':
+        return { title: 'Riwayat Versi Jadwal & Log Sistem', category: 'Tata Kelola' };
       default:
         return { title: 'Dashboard Utama', category: 'Konsol Operasional' };
     }

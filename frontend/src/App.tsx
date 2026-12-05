@@ -68,7 +68,8 @@ const AppContent: React.FC = () => {
       case 'approval_wadek':
         return <ApprovalWadekPage />;
       case 'jadwal_kuliah':
-        return <JadwalTerpaduPage />;
+        // Jadwal kuliah pribadi mahasiswa di luar scope (tanpa KRS)
+        return currentRole === 'mahasiswa' ? <HeatmapRuangPage /> : <JadwalTerpaduPage />;
       case 'audit_log':
       case 'riwayat_versi':
         return <RiwayatVersiPage />;
