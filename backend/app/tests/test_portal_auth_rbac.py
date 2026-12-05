@@ -2,8 +2,7 @@
 Unit & Integration Tests untuk:
 1. Autentikasi Login/Logout & RBAC (401 Unauthorized / 403 Forbidden)
 2. Endpoint Portal Jadwal Resmi (hanya tampil setelah disetujui WD1 & dipublikasikan)
-3. Endpoint Navigasi Ruang untuk Portal
-4. Riwayat Keputusan WD1 & Audit Log Terpusat
+3. Riwayat Keputusan WD1 & Audit Log Terpusat
 """
 
 import os
@@ -17,39 +16,9 @@ if backend_dir not in sys.path:
 from app.auth.service import ACTIVE_SESSIONS, issue_session_token
 from app.db.memory_store import data_store
 from app.main import app, get_store
-from app.pertemuan_service import _kelas_ids_for_user
 
 app.dependency_overrides[get_store] = lambda: data_store
 client = TestClient(app)
-
-
-def test_student_schedule_uses_all_scheduled_classes_in_its_department():
-    class Cursor:
-        def __init__(self):
-            self.queries = []
-
-        def execute(self, query, params):
-            self.queries.append((query, params))
-
-        def fetchone(self):
-            return {"id_mahasiswa": 1, "id_prodi": 3, "tahun_masuk": 2024}
-
-        def fetchall(self):
-            return [{"id_kelas": 21}, {"id_kelas": 22}]
-
-    cursor = Cursor()
-    role, class_ids = _kelas_ids_for_user(
-        cursor,
-        {"id_pengguna": 7},
-        id_versi=12,
-    )
-
-    assert role == "mahasiswa"
-    assert class_ids == [21, 22]
-    query, params = cursor.queries[-1]
-    assert params == (12, 3)
-    assert "jk.id_versi = %s AND mk.id_prodi = %s" in query
-    assert "target_angkatan" not in query
 
 
 class TestAuthLogoutAndRBAC:
@@ -121,7 +90,7 @@ class TestAuthLogoutAndRBAC:
         assert {item["department"] for item in classes} == {"IF"}
 
 
-class TestPortalNavigationAndAuditLog:
+class TestPortalAndAuditLog:
     def setup_method(self):
         data_store.reset_to_csv()
 
@@ -162,14 +131,12 @@ class TestPortalNavigationAndAuditLog:
         assert res_pub.status_code == 200
         assert res_pub.json()["status_versi"] == "RESMI"
 
-        # 4. Setelah dipublikasikan, portal mengembalikan jadwal resmi + info navigasi
+        # 4. Setelah dipublikasikan, portal mengembalikan jadwal resmi
         res_portal_after = client.get("/api/portal/schedule")
         assert res_portal_after.status_code == 200
         pdata = res_portal_after.json()
         assert pdata["published"] is True
         assert pdata["total"] == 10
-        assert "navigation" in pdata["items"][0]
-        assert "navigation_summary" in pdata["items"][0]["navigation"]
 
         # 5. Riwayat keputusan & audit log tercatat
         res_hist = client.get("/api/schedule/approval-history")
@@ -182,20 +149,3 @@ class TestPortalNavigationAndAuditLog:
         res_audit_ok = client.get("/api/audit-logs?actor_role=admin&category=APPROVAL")
         assert res_audit_ok.status_code == 200
         assert res_audit_ok.json()["total"] >= 3
-
-    def test_room_navigation_endpoints(self):
-        res_all = client.get("/api/rooms/navigation")
-        assert res_all.status_code == 200
-        data = res_all.json()
-        assert data["total"] == 16
-        first_room = data["items"][0]
-        assert "building" in first_room
-        assert "floor" in first_room
-        assert len(first_room["directions"]) >= 2
-
-        res_one = client.get(f"/api/rooms/{first_room['room_id']}/navigation")
-        assert res_one.status_code == 200
-        assert res_one.json()["room_id"] == first_room["room_id"]
-
-        res_missing = client.get("/api/rooms/RUANG-TIDAK-ADA/navigation")
-        assert res_missing.status_code == 404

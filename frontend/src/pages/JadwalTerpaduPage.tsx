@@ -24,7 +24,6 @@ import {
   BookOpen,
   ShieldCheck,
   Building,
-  Compass,
   AlertCircle,
   ArrowLeftRight,
   FileSpreadsheet,
@@ -52,19 +51,13 @@ interface PersonalCourseItem {
   capacity: number;
   lecturerName: string;
   allLecturers?: string;
-  lecturerNip?: string;
   studentCount?: number;
-  department: 'SI' | 'IF' | 'TK' | 'GKB';
+  department: 'SI' | 'IF' | 'TK';
   attendanceStatus?: string;
-  type: 'Teori' | 'Praktikum' | 'Seminar';
   // Data dari database (jadwal_kuliah + pertemuan_kuliah)
   idJadwal?: number;
-  meetings?: PertemuanItem[];
-  currentMeeting?: number;
-  totalMeetings?: number;
   pertemuanKe?: number;
   tanggal?: string;
-  tanggalAsli?: string;
   isPengganti?: boolean;
 }
 
@@ -112,14 +105,9 @@ function mapMeetingToItem(c: JadwalSayaKelas, m: PertemuanItem): PersonalCourseI
     studentCount: c.enrolled,
     department: dept,
     attendanceStatus: `Pertemuan ke-${m.pertemuan_ke}`,
-    type: 'Teori',
     idJadwal: c.id_jadwal,
-    meetings: c.meetings,
-    currentMeeting: c.current_meeting,
-    totalMeetings: c.total_meetings,
     pertemuanKe: m.pertemuan_ke,
     tanggal: m.tanggal,
-    tanggalAsli: m.tanggal_asli,
     isPengganti: m.is_pengganti,
   };
 }
@@ -130,8 +118,6 @@ export const JadwalTerpaduPage: React.FC = () => {
     currentRole,
     currentUser,
     schedule: masterSchedule,
-    setSelectedRoomForNav,
-    setIsRoomNavModalOpen,
     showToast,
     rooms,
     conflicts,
@@ -150,16 +136,11 @@ export const JadwalTerpaduPage: React.FC = () => {
   );
 
   useEffect(() => {
-    if (currentRole === 'dosen') {
-      setRosterView('dosen');
-    } else if (currentRole !== 'admin') {
-      setRosterView('master');
-    }
+    setRosterView(currentRole === 'dosen' ? 'dosen' : 'master');
   }, [currentRole]);
 
   const isAdmin = currentRole === 'admin';
   const canAdminEditMaster = isAdmin && rosterView === 'master';
-  const isDosen = currentRole === 'dosen' || (currentRole === 'admin' && rosterView === 'dosen');
   // Jadwal pengganti per pertemuan hanya dapat diubah oleh dosen pengampu
   const canRequestReplacement = rosterView === 'dosen';
 
@@ -273,25 +254,14 @@ export const JadwalTerpaduPage: React.FC = () => {
     return out;
   }, [weekStart]);
 
-  // Daftar minggu perkuliahan (untuk pemilih minggu): dari awal semester sampai
-  // pertemuan terakhir milik pengguna (termasuk jadwal pengganti), bukan sampai
-  // tgl_selesai semester — minggu setelah pertemuan ke-16 selalu kosong.
-  const weekOptions = useMemo(() => {
-    if (!semesterRange) return [];
-    let akhir = semesterRange.selesai;
-    if (dbClasses && dbClasses.length > 0) {
-      let terakhir = '';
-      dbClasses.forEach((c) =>
-        c.meetings.forEach((m) => {
-          if (m.tanggal > terakhir) terakhir = m.tanggal;
-        })
-      );
-      if (terakhir) akhir = terakhir;
-    }
-    return buildSemesterWeeks(semesterRange.mulai, akhir);
-  }, [semesterRange, dbClasses]);
+  // Daftar minggu perkuliahan (untuk pemilih minggu): seluruh minggu semester.
+  // Tampilan awal tetap minggu berjalan.
+  const weekOptions = useMemo(
+    () => (semesterRange ? buildSemesterWeeks(semesterRange.mulai, semesterRange.selesai) : []),
+    [semesterRange]
+  );
 
-  // Minggu terpilih dijaga tetap di dalam rentang minggu yang ada pertemuannya
+  // Minggu terpilih dijaga tetap di dalam masa semester
   useEffect(() => {
     if (!weekOptions.length) return;
     const first = weekOptions[0].start;
@@ -370,7 +340,6 @@ export const JadwalTerpaduPage: React.FC = () => {
           'Dosen Pengampu',
         studentCount: s.studentCount,
         department: resolveDepartment(s.department, s.courseCode),
-        type: 'Teori' as const,
       };
     });
   }, [dbPersonal, isPersonalRole, rosterView, masterSchedule]);
@@ -663,19 +632,6 @@ export const JadwalTerpaduPage: React.FC = () => {
     return swapScheduleItems(scheduleIdA, scheduleIdB, params);
   };
 
-  const handleOpenNavForRoom = (roomName: string) => {
-    // Akun dosen tidak memakai fitur navigasi ruang
-    if (currentRole === 'dosen') return;
-    const foundRoom =
-      rooms.find(
-        (r) =>
-          r.name.toLowerCase().includes(roomName.toLowerCase()) ||
-          r.code.toLowerCase().includes(roomName.toLowerCase())
-      ) || rooms[0];
-    setSelectedRoomForNav(foundRoom);
-    setIsRoomNavModalOpen(true);
-  };
-
   const handlePrint = () => {
     // Jadwal pribadi dosen: dokumen resmi dengan kop surat
     if (rosterView === 'dosen' && isPersonalRole) {
@@ -725,18 +681,6 @@ export const JadwalTerpaduPage: React.FC = () => {
   const renderCourseActions = (item: PersonalCourseItem) => {
     return (
       <div className="flex items-center gap-1.5 flex-wrap">
-        {/* Navigate to room (tidak untuk dosen) */}
-        {currentRole !== 'dosen' && (
-        <button
-          onClick={() => handleOpenNavForRoom(item.roomName)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-          title="Panduan arah & denah ruang"
-        >
-          <Compass className="w-3.5 h-3.5" />
-          <span>Rute</span>
-        </button>
-        )}
-
         {/* Edit / Tukar Jadwal Manual – HANYA ADMIN */}
         {canAdminEditMaster && (
           <button
@@ -1124,7 +1068,7 @@ export const JadwalTerpaduPage: React.FC = () => {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder={isDosen ? 'Cari mata kuliah...' : 'Cari mata kuliah, ruang, atau dosen...'}
+                placeholder={isPersonalView ? 'Cari mata kuliah...' : 'Cari mata kuliah, ruang, atau dosen...'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 bg-slate-50 focus:bg-white"
@@ -1324,16 +1268,9 @@ export const JadwalTerpaduPage: React.FC = () => {
                                     <div className="flex items-center justify-between gap-1 text-[11px]">
                                       <div className="flex items-center gap-1">
                                         <Building className="w-3 h-3 text-slate-400 shrink-0" />
-                                        <button
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleOpenNavForRoom(classInSlot.roomName);
-                                          }}
-                                          className="font-semibold text-blue-700 hover:underline truncate max-w-[105px]"
-                                          title="Klik untuk navigasi ruang"
-                                        >
+                                        <span className="font-semibold text-blue-700 truncate max-w-[105px]">
                                           {classInSlot.roomCode || classInSlot.roomName.split('(')[0].trim()}
-                                        </button>
+                                        </span>
                                       </div>
                                       {canAdminEditMaster && (
                                         <button
@@ -1591,14 +1528,9 @@ export const JadwalTerpaduPage: React.FC = () => {
                           {item.timeLabel}
                         </td>
                         <td className="border border-slate-300 px-2.5 py-2 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenNavForRoom(item.roomName)}
-                            className="font-mono font-semibold text-blue-700 hover:underline"
-                            title="Lihat denah & detail ruang"
-                          >
+                          <span className="font-mono font-semibold text-blue-700">
                             {item.roomCode || item.roomName.split('(')[0].trim()}
-                          </button>
+                          </span>
                         </td>
                         <td className="border border-slate-300 px-2.5 py-2 text-center text-slate-700 tabular-nums whitespace-nowrap">
                           {item.studentCount ?? '-'}
@@ -1671,7 +1603,7 @@ export const JadwalTerpaduPage: React.FC = () => {
                   <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Mata Kuliah</th>
                   <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Kelas & SKS</th>
                   <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Ruang Kuliah</th>
-                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">{rosterView === 'dosen' ? 'Peserta' : 'Dosen Pengampu'}</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Peserta</th>
                   <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Status</th>
                   <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Aksi</th>
                 </tr>
@@ -1713,33 +1645,12 @@ export const JadwalTerpaduPage: React.FC = () => {
                         <div className="text-[10px] text-slate-500 font-semibold tabular-nums">{formatDdMmYyyy(item.tanggal)}</div>
                       )}
                       <div className="text-[10px] text-slate-400 font-normal whitespace-nowrap">{item.timeLabel}</div>
-                      {!isPersonalView && (
-                        <div className="text-[10px] text-blue-600 font-semibold mt-0.5">Sesi {item.sessionIndex}</div>
-                      )}
                     </td>
                     <td className="p-3.5">
                       <div className="font-mono font-bold text-blue-700">{item.courseCode}</div>
-                      {!isPersonalView && (
-                      <span
-                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded border inline-block mt-0.5 ${item.department === 'SI'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : item.department === 'IF'
-                            ? 'bg-sky-50 text-sky-700 border-sky-200'
-                            : 'bg-purple-50 text-purple-700 border-purple-200'
-                          }`}
-                      >
-                        {item.department === 'SI' ? 'SI' : item.department === 'IF' ? 'IF' : 'TK'}
-                      </span>
-                      )}
                     </td>
                     <td className="p-3.5 font-semibold text-slate-900">
                       <div>{item.courseName}</div>
-                      {!isPersonalView && (
-                      <span className={`text-[10px] font-normal px-1.5 py-0.5 rounded mt-0.5 inline-block ${item.type === 'Praktikum' ? 'bg-purple-50 text-purple-700' :
-                        item.type === 'Seminar' ? 'bg-orange-50 text-orange-700' :
-                          'bg-sky-50 text-sky-700'
-                        }`}>{item.type}</span>
-                      )}
                     </td>
                     <td className="p-3.5 text-slate-700">
                       <div className="font-semibold">
@@ -1750,39 +1661,16 @@ export const JadwalTerpaduPage: React.FC = () => {
                         <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                           {item.sks} SKS
                         </span>
-                        {!isPersonalView && (
-                          <span className="text-[10px] text-slate-500 font-medium">
-                            ({item.sks * 50} Menit)
-                          </span>
-                        )}
                       </div>
                     </td>
                     <td className="p-3.5">
-                      <button
-                        onClick={() => handleOpenNavForRoom(item.roomName)}
-                        className="text-blue-700 hover:underline font-semibold flex items-center gap-1"
-                      >
+                      <span className="text-blue-700 font-semibold flex items-center gap-1">
                         <Building className="w-3.5 h-3.5 shrink-0" />
                         <span className="font-mono">{item.roomCode || item.roomName.split('(')[0].trim()}</span>
-                      </button>
-                      {!isPersonalView && (
-                        <>
-                          <div className="text-[10px] text-slate-400 mt-0.5">Lt. {item.floor} • {item.building}</div>
-                          <div className="text-[10px] text-slate-400">Kapasitas: {item.capacity}</div>
-                        </>
-                      )}
+                      </span>
                     </td>
                     <td className="p-3.5 text-slate-700">
-                      {rosterView === 'dosen' ? (
-                        <div>
-                          <div className="font-semibold">{item.studentCount} Mahasiswa</div>
-                        </div>
-                      ) : (
-                        <div>
-                          <div className="font-semibold text-slate-900 text-xs">{item.lecturerName}</div>
-                          {item.lecturerNip && <div className="text-[10px] text-slate-400">NIP: {item.lecturerNip}</div>}
-                        </div>
-                      )}
+                      <div className="font-semibold">{item.studentCount} Mahasiswa</div>
                     </td>
                     <td className="p-3.5">
                       {item.attendanceStatus && (
