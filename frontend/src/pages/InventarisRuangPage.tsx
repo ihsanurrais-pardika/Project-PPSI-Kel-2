@@ -460,7 +460,7 @@ export const InventarisRuangPage: React.FC = () => {
               <div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Kapasitas Kursi (Mhs) *
+                    Kapasitas Kursi (Mahasiswa) *
                   </label>
                   <input
                     type="number"

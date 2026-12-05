@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Bell, LogOut, ChevronDown, User, ShieldCheck } from 'lucide-react';
+import { Bell, LogOut, ChevronDown, ShieldCheck } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
   const { activePage, currentUser, conflicts, setActivePage, logout, latestCPSATResult } = useApp();
@@ -27,16 +27,8 @@ export const Navbar: React.FC = () => {
         return { title: 'Inventaris & Spek Ruang', category: 'Manajemen Ruangan' };
       case 'ketersediaan_ruang':
         return { title: 'Ketersediaan Ruang', category: 'Manajemen Ruangan' };
-      case 'cari_ruang':
       case 'utilisasi_heatmap':
-        return {
-          title: currentUser.role === 'dosen'
-            ? 'Cari Ruang Kosong & Pengganti'
-            : currentUser.role === 'mahasiswa'
-            ? 'Cari Ruang Kosong & Belajar'
-            : 'Utilisasi Ruang',
-          category: 'Manajemen & Layanan Ruang'
-        };
+        return { title: 'Utilisasi Ruang', category: 'Manajemen Ruangan' };
       case 'kebutuhan_departemen':
       case 'form_usulan_mk':
       case 'kebutuhan_si':

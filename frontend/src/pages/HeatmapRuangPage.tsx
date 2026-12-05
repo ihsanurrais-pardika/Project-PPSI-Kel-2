@@ -1,10 +1,11 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import type { Room, ScheduleItem } from '../types';
 import { resolveDepartment } from '../utils/departmentHelper';
 import { apiService, type OkupansiItem, type JadwalSayaKelas, type AvailableRoomsByDayResponse } from '../services/api';
 import { matchesRoomSearch, rawRoomName } from '../utils/roomSearch';
 import { RoomScheduleToolbar } from '../components/RoomScheduleToolbar';
+import { InputJam, PesanKolom, cekJamMulai, cekJamSelesai, formatJamSah, type InputJamHandle } from '../components/PilihJam';
 import { WeekPicker } from '../components/WeekPicker';
 import {
   JadwalPenggantiModal,
@@ -268,7 +269,8 @@ const AdminCariRuangKosongModal: React.FC<{
   const [date, setDate] = useState<string>(clampSearchDate(defaultDate));
   const [timeStart, setTimeStart] = useState('07:30');
   const [timeEnd, setTimeEnd] = useState('09:10');
-  const [minCapacity, setMinCapacity] = useState(0);
+  // Disimpan sebagai teks agar kolom bisa dikosongkan saat mengetik (kosong = tanpa batas)
+  const [minCapacityText, setMinCapacityText] = useState('');
   const [building, setBuilding] = useState<'Semua' | 'G' | 'H'>('Semua');
   const [accessibleOnly, setAccessibleOnly] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
@@ -278,24 +280,44 @@ const AdminCariRuangKosongModal: React.FC<{
   const dayName = hariDariTanggal(date);
   const isWeekend = dayName === 'Sabtu' || dayName === 'Minggu';
 
+  // Peringatan per kolom (tampil di bawah kolomnya masing-masing, langsung saat nilai dipilih)
+  const [fieldErrors, setFieldErrors] = useState<{ date?: string; start?: string; end?: string }>({});
+  const startRef = useRef<InputJamHandle>(null);
+  const endRef = useRef<InputJamHandle>(null);
+  const cekTanggal = (v: string, namaHari: string): string | undefined => {
+    if (!v) return 'Tanggal wajib diisi.';
+    if (isBeforeToday(v)) return `Tanggal paling cepat hari ini (${formatDdMmYyyy(todayIso())}). Pilih tanggal lain.`;
+    if (namaHari === 'Sabtu' || namaHari === 'Minggu') return `Hari ${namaHari}. Pilih tanggal Senin sampai Jumat.`;
+    return undefined;
+  };
+  // Jam mulai berubah: cek jam mulai, lalu cek ulang jam selesai terhadap jam mulai yang baru
+  const commitStart = (v: string) => {
+    setTimeStart(v);
+    const errStart = cekJamMulai(v);
+    const errEnd = timeEnd && formatJamSah(timeEnd) ? cekJamSelesai(timeEnd, v) : fieldErrors.end;
+    setFieldErrors((f) => ({ ...f, start: errStart, end: errEnd }));
+    // Arahkan pengguna langsung ke kolom yang perlu diperbaiki
+    if (errStart) startRef.current?.focus();
+    else if (errEnd && formatJamSah(timeEnd)) endRef.current?.focus();
+  };
+  const commitEnd = (v: string) => {
+    setTimeEnd(v);
+    const errEnd = cekJamSelesai(v, timeStart);
+    setFieldErrors((f) => ({ ...f, end: errEnd }));
+    if (errEnd && v) endRef.current?.focus();
+  };
+  const validateFields = () => ({
+    date: cekTanggal(date, dayName),
+    start: cekJamMulai(timeStart),
+    end: cekJamSelesai(timeEnd, timeStart),
+  });
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!date) {
-      setError('Tanggal wajib diisi.');
-      return;
-    }
-    if (isBeforeToday(date)) {
-      setError(`Pencarian hanya bisa mulai hari ini (${formatDdMmYyyy(todayIso())}).`);
-      return;
-    }
-    if (isWeekend) {
-      setError(`Tanggal yang dipilih jatuh pada hari ${dayName}. Pilih tanggal Senin sampai Jumat.`);
-      return;
-    }
-    if (!timeStart || !timeEnd || toMinutes(timeEnd) <= toMinutes(timeStart)) {
-      setError('Jam selesai harus lebih akhir dari jam mulai.');
-      return;
-    }
+    const errs = validateFields();
+    setFieldErrors(errs);
+    if (errs.date || errs.start || errs.end) return;
+    const minCapacity = minCapacityText.trim() === '' ? 0 : Number(minCapacityText);
     setError(null);
     setIsSearching(true);
     try {
@@ -303,7 +325,7 @@ const AdminCariRuangKosongModal: React.FC<{
         tanggal: date,
         jam_mulai: timeStart,
         jam_selesai: timeEnd,
-        min_kapasitas: minCapacity || 0,
+        min_kapasitas: minCapacity,
         gedung: building,
         ramah_disabilitas: accessibleOnly,
       });
@@ -351,7 +373,7 @@ const AdminCariRuangKosongModal: React.FC<{
         </div>
 
         <div className="overflow-y-auto">
-          <form onSubmit={handleSearch} className="p-5 space-y-3.5">
+          <form onSubmit={handleSearch} noValidate className="p-5 space-y-3.5">
             <div>
               <label htmlFor="acr-tanggal" className={labelClass}>
                 Tanggal{dayName && <span className={isWeekend ? 'text-rose-600' : 'text-slate-400'}> ({dayName})</span>}
@@ -361,47 +383,58 @@ const AdminCariRuangKosongModal: React.FC<{
                 type="date"
                 min={todayIso()}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className={fieldClass}
-                required
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setFieldErrors((f) => ({ ...f, date: cekTanggal(e.target.value, hariDariTanggal(e.target.value)) }));
+                }}
+                className={`${fieldClass} ${fieldErrors.date ? 'border-rose-400' : ''}`}
               />
+              <PesanKolom pesan={fieldErrors.date} />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="acr-mulai" className={labelClass}>Jam Mulai</label>
-                <input
+                <InputJam
+                  ref={startRef}
                   id="acr-mulai"
-                  type="time"
-                  min="07:30"
-                  max="17:40"
                   value={timeStart}
-                  onChange={(e) => setTimeStart(e.target.value)}
-                  className={fieldClass}
-                  required
+                  hasError={!!fieldErrors.start}
+                  onChange={(t) => {
+                    setTimeStart(t);
+                    setFieldErrors((f) => ({ ...f, start: undefined }));
+                  }}
+                  onCommit={commitStart}
                 />
+                <PesanKolom pesan={fieldErrors.start} />
               </div>
               <div>
                 <label htmlFor="acr-selesai" className={labelClass}>Jam Selesai</label>
-                <input
+                <InputJam
+                  ref={endRef}
                   id="acr-selesai"
-                  type="time"
-                  min="07:30"
-                  max="17:40"
                   value={timeEnd}
-                  onChange={(e) => setTimeEnd(e.target.value)}
-                  className={fieldClass}
-                  required
+                  hasError={!!fieldErrors.end}
+                  onChange={(t) => {
+                    setTimeEnd(t);
+                    setFieldErrors((f) => ({ ...f, end: undefined }));
+                  }}
+                  onCommit={commitEnd}
                 />
+                <PesanKolom pesan={fieldErrors.end} />
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="acr-kapasitas" className={labelClass}>Kapasitas Minimum</label>
                 <input
                   id="acr-kapasitas"
-                  type="number"
-                  min={0}
-                  value={minCapacity}
-                  onChange={(e) => setMinCapacity(Math.max(0, Number(e.target.value) || 0))}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  value={minCapacityText}
+                  onChange={(e) => setMinCapacityText(e.target.value.replace(/\D/g, ''))}
                   className={fieldClass}
                 />
               </div>
@@ -540,15 +573,8 @@ export const HeatmapRuangPage: React.FC = () => {
           setSemesterWeeks([]);
           return;
         }
-        const lastMeetingWeek = res.semester.tgl_pertemuan_terakhir
-          ? mondayOf(res.semester.tgl_pertemuan_terakhir)
-          : null;
+        // Seluruh minggu semester; tampilan awal tetap minggu berjalan
         setSemesterWeeks(buildSemesterWeeks(res.semester.tgl_mulai, res.semester.tgl_selesai));
-        // Tampilan awal: bila minggu ini sudah melewati pertemuan terakhir,
-        // buka minggu terakhir yang masih ada perkuliahannya (hanya saat dimuat)
-        if (lastMeetingWeek) {
-          setWeekStart((prev) => (prev > lastMeetingWeek ? lastMeetingWeek : prev));
-        }
       })
       .catch(() => setSemesterWeeks([]));
   }, [isDbConnected]);

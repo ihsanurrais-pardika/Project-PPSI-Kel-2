@@ -147,7 +147,7 @@ export const Sidebar: React.FC = () => {
     if (activePage === 'kebutuhan_departemen' && (id === 'kebutuhan_si' || id === 'kebutuhan_if' || id === 'kebutuhan_tk')) {
       return true;
     }
-    if (id === 'ketersediaan_ruang' && (activePage === 'ketersediaan_ruang' || activePage === 'cari_ruang')) {
+    if (id === 'ketersediaan_ruang' && activePage === 'ketersediaan_ruang') {
       return true;
     }
     if (id === 'utilisasi_heatmap' && activePage === 'utilisasi_heatmap') {

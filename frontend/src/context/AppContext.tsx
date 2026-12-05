@@ -145,12 +145,6 @@ interface AppContextType {
   setIsPublishModalOpen: (open: boolean) => void;
   isGAConfigModalOpen: boolean;
   setIsGAConfigModalOpen: (open: boolean) => void;
-  isRoomReplacementModalOpen: boolean;
-  setIsRoomReplacementModalOpen: (open: boolean) => void;
-  isRoomNavModalOpen: boolean;
-  setIsRoomNavModalOpen: (open: boolean) => void;
-  selectedRoomForNav: Room | null;
-  setSelectedRoomForNav: (room: Room | null) => void;
 
   // Backend API Integration State
   backendStatus: 'connected' | 'offline' | 'checking';
@@ -254,9 +248,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [isPublishModalOpen, setIsPublishModalOpen] = useState<boolean>(false);
   const [isGAConfigModalOpen, setIsGAConfigModalOpen] = useState<boolean>(false);
-  const [isRoomReplacementModalOpen, setIsRoomReplacementModalOpen] = useState<boolean>(false);
-  const [isRoomNavModalOpen, setIsRoomNavModalOpen] = useState<boolean>(false);
-  const [selectedRoomForNav, setSelectedRoomForNav] = useState<Room | null>(null);
 
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' | 'error' | 'warning' } | null>(null);
 
@@ -1360,12 +1351,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setIsPublishModalOpen,
         isGAConfigModalOpen,
         setIsGAConfigModalOpen,
-        isRoomReplacementModalOpen,
-        setIsRoomReplacementModalOpen,
-        isRoomNavModalOpen,
-        setIsRoomNavModalOpen,
-        selectedRoomForNav,
-        setSelectedRoomForNav,
         addCourse,
         updateCourse,
         deleteCourse,

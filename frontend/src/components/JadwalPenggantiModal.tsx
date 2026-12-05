@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, CheckCircle2, Search, Undo2, X } from 'lucide-react';
 import { apiService, type RuangTersediaResponse } from '../services/api';
 import { clampSearchDate, dayNameOf, formatDdMmYyyy, isBeforeToday, todayIso } from '../utils/weekDates';
+import { InputJam, PesanKolom, cekJamMulaiDurasi, formatJamSah, type InputJamHandle } from './PilihJam';
 
 /** Pertemuan yang akan dipindahkan ke jadwal pengganti. */
 export interface PertemuanTarget {
@@ -41,17 +42,8 @@ export const jamSelesaiDariSks = (jamMulai: string, sks: number) =>
   toJam(toMenit(jamMulai) + Math.max(1, sks || 1) * MENIT_PER_SKS);
 
 /** Pesan galat bila rentang waktu pengganti tidak valid; null bila valid. */
-export const validasiRentangPengganti = (jamMulai: string, jamSelesai: string): string | null => {
-  const s = toMenit(jamMulai);
-  const e = toMenit(jamSelesai);
-  if (s < JAM_KULIAH_MULAI || e > JAM_KULIAH_SELESAI) {
-    return `Waktu ${jamMulai} – ${jamSelesai} melewati jam kuliah (07:30 – 17:40).`;
-  }
-  if (s < ISHOMA_SELESAI && e > ISHOMA_MULAI) {
-    return `Waktu ${jamMulai} – ${jamSelesai} melewati waktu ishoma (12:30 – 13:30).`;
-  }
-  return null;
-};
+export const validasiRentangPengganti = (jamMulai: string, jamSelesai: string): string | null =>
+  cekJamMulaiDurasi(jamMulai, toMenit(jamSelesai) - toMenit(jamMulai)) ?? null;
 
 export const formatTanggalPanjang = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', {
@@ -88,8 +80,41 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
   const [rooms, setRooms] = useState<Ruang[]>([]);
   const [selected, setSelected] = useState<Ruang | null>(null);
 
-  const minCapacity = Math.max(0, course.enrolled || 0);
-  const timeEnd = useMemo(() => jamSelesaiDariSks(timeStart, course.sks), [timeStart, course.sks]);
+  // Kapasitas minimum: awalnya = jumlah mahasiswa kelas, boleh dinaikkan tapi tidak boleh kurang
+  const pesertaKelas = Math.max(0, course.enrolled || 0);
+  const [capacityText, setCapacityText] = useState(String(pesertaKelas));
+  const minCapacity = Number(capacityText) || 0;
+  const cekKapasitas = (v: string): string | undefined => {
+    if (!v) return 'Kapasitas minimum wajib diisi.';
+    if (Number(v) < pesertaKelas)
+      return `Kapasitas minimum paling sedikit ${pesertaKelas}, karena kelas ini diikuti ${pesertaKelas} mahasiswa.`;
+    return undefined;
+  };
+  const durasi = Math.max(1, course.sks || 1) * MENIT_PER_SKS;
+  const timeEnd = useMemo(
+    // Jam selesai hanya diisi bila jam mulai sudah benar (dalam jam kuliah, tidak lewat 17:40 / ishoma),
+    // agar tidak muncul jam yang tidak masuk akal seperti 25:10
+    () => (cekJamMulaiDurasi(timeStart, durasi) ? '' : jamSelesaiDariSks(timeStart, course.sks)),
+    [timeStart, course.sks, durasi]
+  );
+  // Peringatan per kolom, langsung saat nilai dipilih
+  const [fieldErrors, setFieldErrors] = useState<{ date?: string; start?: string; capacity?: string }>({});
+  const startRef = useRef<InputJamHandle>(null);
+  const cekTanggal = (v: string): string | undefined => {
+    if (!v) return 'Tanggal wajib diisi.';
+    if (isBeforeToday(v)) return `Tanggal paling cepat hari ini (${formatDdMmYyyy(todayIso())}). Pilih tanggal lain.`;
+    const hari = dayNameOf(v);
+    if (hari === 'Sabtu' || hari === 'Minggu') return `Hari ${hari}. Pilih tanggal Senin sampai Jumat.`;
+    return undefined;
+  };
+  const commitStart = (v: string) => {
+    setTimeStart(v);
+    setError(null);
+    const err = cekJamMulaiDurasi(v, durasi);
+    setFieldErrors((f) => ({ ...f, start: err }));
+    // Jam tidak valid: langsung arahkan kursor ke kotak jam agar pengguna mengisi jam baru
+    if (err && v) startRef.current?.focus();
+  };
   const dayName = dayNameOf(date);
   const isWeekend = dayName === 'Sabtu' || dayName === 'Minggu';
 
@@ -103,11 +128,16 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!date) return setError('Tanggal wajib diisi.');
-    if (isBeforeToday(date)) return setError(`Tanggal paling cepat hari ini (${formatDdMmYyyy(todayIso())}).`);
-    if (isWeekend) return setError(`Tanggal yang dipilih jatuh pada hari ${dayName}. Pilih Senin sampai Jumat.`);
-    const rentang = validasiRentangPengganti(timeStart, timeEnd);
-    if (rentang) return setError(rentang);
+    const errs = {
+      date: cekTanggal(date),
+      start: cekJamMulaiDurasi(timeStart, durasi),
+      capacity: cekKapasitas(capacityText),
+    };
+    setFieldErrors(errs);
+    if (errs.date || errs.start || errs.capacity) {
+      if (errs.start) startRef.current?.focus();
+      return;
+    }
     setError(null);
     setIsBusy(true);
     try {
@@ -173,7 +203,6 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
 
   const fieldClass =
     'w-full h-9 text-xs px-2.5 border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500';
-  const readOnlyClass = 'w-full h-9 text-xs px-2.5 border border-slate-200 rounded-lg bg-slate-50 text-slate-600';
   const labelClass = 'block text-[11px] font-semibold text-slate-600 mb-1';
 
   return (
@@ -211,7 +240,7 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
 
         <div className="overflow-y-auto">
           {step === 'form' && (
-            <form onSubmit={handleSearch} className="p-5 space-y-3.5">
+            <form onSubmit={handleSearch} noValidate className="p-5 space-y-3.5">
               <div>
                 <label htmlFor="jp-tanggal" className={labelClass}>
                   Tanggal{dayName && <span className={isWeekend ? 'text-rose-600' : 'text-slate-400'}> ({dayName})</span>}
@@ -224,36 +253,58 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
                   onChange={(e) => {
                     setDate(e.target.value);
                     setError(null);
+                    setFieldErrors((f) => ({ ...f, date: cekTanggal(e.target.value) }));
                   }}
-                  className={fieldClass}
-                  required
+                  className={`${fieldClass} ${fieldErrors.date ? 'border-rose-400' : ''}`}
                 />
+                <PesanKolom pesan={fieldErrors.date} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="jp-mulai" className={labelClass}>Jam Mulai</label>
-                  <input
+                  <InputJam
+                    ref={startRef}
                     id="jp-mulai"
-                    type="time"
-                    min="07:30"
-                    max="17:40"
                     value={timeStart}
-                    onChange={(e) => {
-                      setTimeStart(e.target.value);
-                      setError(null);
+                    hasError={!!fieldErrors.start}
+                    onChange={(t) => {
+                      setTimeStart(t);
+                      setFieldErrors((f) => ({ ...f, start: undefined }));
                     }}
-                    className={fieldClass}
-                    required
+                    onCommit={commitStart}
                   />
                 </div>
                 <div>
                   <label htmlFor="jp-selesai" className={labelClass}>Jam Selesai ({course.sks} SKS)</label>
-                  <input id="jp-selesai" type="time" value={timeEnd} readOnly className={readOnlyClass} />
+                  <InputJam id="jp-selesai" value={timeEnd} readOnly />
                 </div>
+                {fieldErrors.start && (
+                  <div className="col-span-2 -mt-2">
+                    <PesanKolom pesan={fieldErrors.start} />
+                  </div>
+                )}
                 <div>
                   <label htmlFor="jp-kapasitas" className={labelClass}>Kapasitas Minimum</label>
-                  <input id="jp-kapasitas" type="number" value={minCapacity} readOnly className={readOnlyClass} />
+                  <input
+                    id="jp-kapasitas"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder={String(pesertaKelas)}
+                    value={capacityText}
+                    onChange={(e) => {
+                      const v = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+                      setCapacityText(v);
+                      setError(null);
+                      setFieldErrors((f) => ({ ...f, capacity: undefined }));
+                    }}
+                    onBlur={(e) => setFieldErrors((f) => ({ ...f, capacity: cekKapasitas(e.target.value) }))}
+                    className={`${fieldClass} ${fieldErrors.capacity ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500' : ''}`}
+                  />
+                  <PesanKolom pesan={fieldErrors.capacity} />
+                  {!fieldErrors.capacity && (
+                    <p className="mt-1 text-[11px] leading-snug text-slate-400">Peserta kelas: {pesertaKelas} mahasiswa</p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="jp-gedung" className={labelClass}>Gedung</label>
