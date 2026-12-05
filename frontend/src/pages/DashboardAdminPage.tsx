@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { apiService, RoomUtilizationResponse } from '../services/api';
 import {
   BookOpen,
   Users,
@@ -18,12 +19,48 @@ import {
   Laptop,
   Check,
   Clock,
-  Layers,
-  Activity,
-  SlidersHorizontal,
   FileCheck,
-  TrendingUp,
 } from 'lucide-react';
+
+interface LiveApprovalStatus {
+  has_schedule: boolean;
+  version_id: number | null;
+  version_number: number | null;
+  semester_label?: string | null;
+  tahap: string | null;
+  status_versi: string | null;
+  approval_status: string;
+  is_approved: boolean;
+  is_published: boolean;
+  can_publish: boolean;
+  decided_by?: string | null;
+  decided_at?: string | null;
+  published_by?: string | null;
+  published_at?: string | null;
+  revision_note: string;
+}
+
+interface LiveAuditItem {
+  id: string;
+  category: string;
+  action: string;
+  description: string;
+  actor_name: string;
+  actor_email?: string;
+  timestamp?: string | null;
+}
+
+const formatLogTime = (ts?: string | null): string => {
+  if (!ts) return 'Baru saja';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  return d.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
 
 export const DashboardAdminPage: React.FC = () => {
   const {
@@ -31,6 +68,7 @@ export const DashboardAdminPage: React.FC = () => {
     conflicts,
     auditLogs,
     scheduleApprovalStatus,
+    wadekRevisionNote,
     setIsGAConfigModalOpen,
     showToast,
     backendClasses,
@@ -39,24 +77,304 @@ export const DashboardAdminPage: React.FC = () => {
     rooms,
     schedule,
     fetchBackendClasses,
+    fetchValidationReport,
+    validationReport,
     latestCPSATResult,
   } = useApp();
 
-  const unresolvedCount = conflicts.filter((c) => !c.isResolved).length;
-  const hardConflictCount = conflicts.filter((c) => !c.isResolved && c.severity === 'hard').length;
-  const totalCoursesCount = backendCourses.length || 99;
-  const totalClassesCount = backendClasses.length || schedule.length || 196;
-  const activeRoomClassesCount = backendClasses.filter((c) => c.requires_room).length || totalClassesCount;
-  const labClassesCount = backendClasses.filter((c) => c.room_type_needed.toLowerCase() === 'lab').length;
-  const theoryClassesCount = totalClassesCount - labClassesCount;
-  const scheduledCount = latestCPSATResult?.scheduled_classes ?? schedule.length;
-  const pctScheduled = activeRoomClassesCount > 0 ? Math.min(100, Math.round((scheduledCount / activeRoomClassesCount) * 1000) / 10) : 100;
+  const [lecturerCount, setLecturerCount] = useState<number | null>(null);
+  const [roomUtil, setRoomUtil] = useState<RoomUtilizationResponse | null>(null);
+  const [liveApproval, setLiveApproval] = useState<LiveApprovalStatus | null>(null);
+  const [liveAuditItems, setLiveAuditItems] = useState<LiveAuditItem[]>([]);
+  const [submittedDeptCount, setSubmittedDeptCount] = useState<number>(3);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
+
+  const loadRealtimeDashboard = useCallback(async (showFeedback = false) => {
+    setIsRefreshing(true);
+    try {
+      const results = await Promise.allSettled([
+        fetchBackendClasses(),
+        fetchValidationReport(false),
+        apiService.getLecturers(),
+        apiService.getRoomUtilization(),
+        apiService.getApprovalStatus(),
+        apiService.getAuditLogs(10),
+        Promise.all(['SI', 'IF', 'TK'].map((d) => apiService.getDepartemenStatus(d))),
+      ]);
+
+      if (results[2].status === 'fulfilled') {
+        setLecturerCount(results[2].value.length);
+      }
+      if (results[3].status === 'fulfilled') {
+        setRoomUtil(results[3].value);
+      }
+      if (results[4].status === 'fulfilled') {
+        setLiveApproval(results[4].value);
+      }
+      if (results[5].status === 'fulfilled') {
+        setLiveAuditItems(results[5].value.items || []);
+      }
+      if (results[6].status === 'fulfilled') {
+        const statuses = results[6].value;
+        const doneCount = statuses.filter(
+          (s) => s.status_pengajuan === 'TERKIRIM' || s.total_classes > 0
+        ).length;
+        setSubmittedDeptCount(doneCount);
+      }
+
+      setLastUpdatedAt(
+        new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      );
+      if (showFeedback) {
+        showToast('Data dashboard diperbarui secara real-time dari backend.', 'success');
+      }
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [fetchBackendClasses, fetchValidationReport, showToast]);
+
+  useEffect(() => {
+    void loadRealtimeDashboard(false);
+    const timer = window.setInterval(() => {
+      void loadRealtimeDashboard(false);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [loadRealtimeDashboard]);
+
+  // Core counts from live data
+  const hardConflictCount = validationReport?.summary?.hard_conflicts_count ?? conflicts.filter((c) => !c.isResolved && c.severity === 'hard').length;
+  const softWarningCount = validationReport?.summary?.soft_warnings_count ?? conflicts.filter((c) => !c.isResolved && c.severity !== 'hard').length;
+  const unresolvedCount = hardConflictCount + softWarningCount;
+
+  const totalCoursesCount = backendCourses.length || new Set(backendClasses.map((c) => c.course_code)).size;
+  const activeClasses = useMemo(
+    () => backendClasses.filter((c) => (c.status_kelas || 'TERBUKA') !== 'DIBATALKAN'),
+    [backendClasses]
+  );
+  const totalClassesCount = activeClasses.length || schedule.length;
+  const activeRoomClassesCount = activeClasses.filter((c) => c.requires_room).length || totalClassesCount;
+  const labClassesCount = activeClasses.filter((c) => c.room_type_needed.toLowerCase().includes('lab')).length;
+  const theoryClassesCount = Math.max(0, totalClassesCount - labClassesCount);
+
+  const scheduledCount =
+    validationReport?.summary?.scheduled_classes ??
+    latestCPSATResult?.scheduled_classes ??
+    schedule.length;
+  const pctScheduled =
+    activeRoomClassesCount > 0
+      ? Math.min(100, Math.round((scheduledCount / activeRoomClassesCount) * 1000) / 10)
+      : 0;
+
+  const uniqueLecturerFallback = useMemo(() => {
+    const set = new Set<string>();
+    activeClasses.forEach((c) => c.lecturer_names.forEach((n) => set.add(n)));
+    return set.size;
+  }, [activeClasses]);
+  const displayLecturerCount = lecturerCount ?? uniqueLecturerFallback;
+
+  // Distribusi Rombel per Departemen (Real-Time)
+  const deptBreakdown = useMemo(() => {
+    const depts = [
+      { code: 'IF', label: 'Informatika (IF)', barColor: 'bg-[#082c78]', textColor: 'text-blue-900' },
+      { code: 'SI', label: 'Sistem Informasi (SI)', barColor: 'bg-blue-600', textColor: 'text-blue-700' },
+      { code: 'TK', label: 'Teknik Komputer (TK)', barColor: 'bg-indigo-500', textColor: 'text-indigo-700' },
+    ];
+    const total = activeClasses.length || 1;
+    return depts.map((d) => {
+      const list = activeClasses.filter((c) => c.department.toUpperCase() === d.code);
+      const lab = list.filter((c) => c.room_type_needed.toLowerCase().includes('lab')).length;
+      const theory = list.length - lab;
+      const pct = Math.round((list.length / total) * 1000) / 10;
+      return { ...d, count: list.length, theory, lab, pct };
+    });
+  }, [activeClasses]);
+
+  const avgStudentsPerClass = useMemo(() => {
+    if (activeClasses.length === 0) return '0';
+    const totalStudents = activeClasses.reduce((sum, c) => sum + (c.enrolled_count || 0), 0);
+    return (totalStudents / activeClasses.length).toFixed(1);
+  }, [activeClasses]);
+
+  // Real-time approval & timeline stage
+  const effectiveApprovalStatus = liveApproval?.has_schedule
+    ? liveApproval.approval_status
+    : scheduleApprovalStatus;
+  const effectiveRevisionNote = liveApproval?.revision_note || wadekRevisionNote;
+  const effectiveSemesterLabel =
+    liveApproval?.semester_label ||
+    latestCPSATResult?.semester_label ||
+    roomUtil?.semester_label ||
+    '2026/2027 GANJIL';
+
+  const isPublished = effectiveApprovalStatus === 'Resmi' || liveApproval?.is_published === true;
+  const isApproved = effectiveApprovalStatus === 'Disetujui' || liveApproval?.is_approved === true;
+  const isRevision = effectiveApprovalStatus === 'Revisi';
+  const hasSchedule = (liveApproval?.has_schedule ?? false) || scheduledCount > 0;
+
+  const currentStageNumber = isPublished ? 4 : isApproved ? 4 : hasSchedule ? 3 : submittedDeptCount > 0 ? 2 : 1;
+
+  // Room utilization metrics
+  const avgUtilPct = Math.round((roomUtil?.summary?.average_utilization_percentage ?? 0) * 10) / 10;
+  const overloadCount = Number(roomUtil?.summary?.overload_classes_count ?? 0);
+  const buildingStats = roomUtil?.buildings || [];
+
+  // Compliance / comfort score
+  const comfortPct =
+    scheduledCount > 0
+      ? Math.max(0, Math.round(((scheduledCount - Math.min(scheduledCount, softWarningCount)) / scheduledCount) * 1000) / 10)
+      : 100;
+
+  // Dynamic urgent action items
+  const urgentActions = useMemo(() => {
+    const items: Array<{
+      id: string;
+      tone: 'rose' | 'amber' | 'blue' | 'indigo' | 'emerald';
+      title: string;
+      badge: string;
+      description: string;
+      buttonLabel: string;
+      targetPage: string;
+      icon: 'alert' | 'laptop' | 'file' | 'check';
+    }> = [];
+
+    if (hardConflictCount > 0) {
+      items.push({
+        id: 'hard-conflict',
+        tone: 'rose',
+        title: `Ditemukan ${hardConflictCount} Bentrok Mutlak (Hard Constraint)`,
+        badge: 'Validasi Wajib',
+        description: 'Terdapat jadwal dosen/ruang/rombel yang bertabrakan dan wajib diselesaikan sebelum diajukan ke Wadek I.',
+        buttonLabel: 'Selesaikan',
+        targetPage: 'validasi_konflik',
+        icon: 'alert',
+      });
+    } else if (softWarningCount > 0) {
+      items.push({
+        id: 'soft-warning',
+        tone: 'amber',
+        title: `${softWarningCount} Peringatan Preferensi Jadwal`,
+        badge: 'Validasi Ringan',
+        description: 'Jadwal sudah bebas bentrok mutlak, namun masih ada peringatan preferensi dosen/waktu yang dapat ditinjau.',
+        buttonLabel: 'Tinjau Konflik',
+        targetPage: 'validasi_konflik',
+        icon: 'alert',
+      });
+    }
+
+    if (overloadCount > 0) {
+      items.push({
+        id: 'room-overload',
+        tone: 'blue',
+        title: `${overloadCount} Kelas Melebihi Kapasitas Ruang`,
+        badge: 'Manajemen Ruang',
+        description: 'Terdapat kelas dengan jumlah peserta melebihi kapasitas fisik ruang yang dialokasikan.',
+        buttonLabel: 'Cek Utilisasi',
+        targetPage: 'utilisasi_ruang',
+        icon: 'laptop',
+      });
+    }
+
+    if (!hasSchedule) {
+      items.push({
+        id: 'no-schedule',
+        tone: 'indigo',
+        title: 'Belum Ada Jadwal Terjadwal',
+        badge: 'Generator CP-SAT',
+        description: 'Jalankan penyusunan jadwal otomatis CP-SAT & optimasi GA untuk membentuk draf jadwal semester aktif.',
+        buttonLabel: 'Buat Jadwal',
+        targetPage: 'generator_jadwal',
+        icon: 'file',
+      });
+    } else if (isRevision) {
+      items.push({
+        id: 'wadek-revision',
+        tone: 'amber',
+        title: 'Draf Dikembalikan Wadek I untuk Revisi',
+        badge: 'Revisi Pimpinan',
+        description: effectiveRevisionNote || 'Wakil Dekan I meminta penyesuaian jadwal sebelum disahkan.',
+        buttonLabel: 'Perbaiki Jadwal',
+        targetPage: 'jadwal_kuliah',
+        icon: 'file',
+      });
+    } else if (isApproved && !isPublished) {
+      items.push({
+        id: 'ready-publish',
+        tone: 'emerald',
+        title: 'Jadwal Disetujui Wadek I — Siap Dipublikasikan',
+        badge: 'Publikasi Resmi',
+        description: 'Persetujuan Wakil Dekan I telah tercatat. Terbitkan jadwal ke Portal Dosen & Mahasiswa sekarang.',
+        buttonLabel: 'Publikasikan',
+        targetPage: 'approval_wadek',
+        icon: 'file',
+      });
+    } else if (!isPublished) {
+      items.push({
+        id: 'awaiting-wadek',
+        tone: 'indigo',
+        title: 'Draf Jadwal Menunggu Pengesahan Wadek I',
+        badge: 'Otorisasi SK',
+        description: `${scheduledCount} dari ${activeRoomClassesCount} kelas telah terjadwal dan menunggu keputusan persetujuan Wakil Dekan I.`,
+        buttonLabel: 'Tinjau',
+        targetPage: 'approval_wadek',
+        icon: 'file',
+      });
+    } else {
+      items.push({
+        id: 'published-ok',
+        tone: 'emerald',
+        title: 'Jadwal Perkuliahan Resmi Sudah Dipublikasikan',
+        badge: 'Status Resmi',
+        description: `Seluruh ${scheduledCount} kelas resmi telah tayang di Portal Akademik Dosen & Mahasiswa.`,
+        buttonLabel: 'Lihat Jadwal',
+        targetPage: 'jadwal_kuliah',
+        icon: 'check',
+      });
+    }
+
+    return items;
+  }, [
+    hardConflictCount,
+    softWarningCount,
+    overloadCount,
+    hasSchedule,
+    isRevision,
+    effectiveRevisionNote,
+    isApproved,
+    isPublished,
+    scheduledCount,
+    activeRoomClassesCount,
+  ]);
+
+  const urgentActionCount = urgentActions.filter((a) => a.id !== 'published-ok').length;
+
+  // Combined real-time audit display rows
+  const displayAuditRows = useMemo(() => {
+    if (liveAuditItems.length > 0) {
+      return liveAuditItems.slice(0, 5).map((item) => ({
+        id: item.id,
+        activity: item.action,
+        description: item.description || '-',
+        category: item.category,
+        actorName: item.actor_name,
+        actorRole: item.actor_email || item.category,
+        timestamp: formatLogTime(item.timestamp),
+      }));
+    }
+    return auditLogs.slice(0, 5).map((log) => ({
+      id: log.id,
+      activity: log.activity,
+      description: log.description,
+      category: log.category,
+      actorName: log.actorName,
+      actorRole: log.actorRole,
+      timestamp: log.timestamp,
+    }));
+  }, [liveAuditItems, auditLogs]);
 
   const handleExport = () => {
-    showToast('Mengekspor ringkasan eksekutif dashboard (Format Excel & PDF)...', 'info');
-    setTimeout(() => {
-      showToast('Berkas Rekapitulasi_Dashboard_FTI_2024.xlsx berhasil diunduh.', 'success');
-    }, 800);
+    showToast('Mengekspor data kelas & jadwal aktif...', 'info');
+    window.open('/api/classes/export-excel', '_blank');
   };
 
   return (
@@ -86,14 +404,12 @@ export const DashboardAdminPage: React.FC = () => {
             Ekspor Ringkasan
           </button>
           <button
-            onClick={() => {
-              void fetchBackendClasses();
-              showToast('Data dashboard disinkronkan langsung dari database MySQL.', 'info');
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:bg-slate-50 shadow-xs transition-colors"
+            onClick={() => void loadRealtimeDashboard(true)}
+            disabled={isRefreshing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:bg-slate-50 shadow-xs transition-colors disabled:opacity-60"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-            Perbarui Data
+            <RotateCcw className={`w-3.5 h-3.5 text-slate-500 ${isRefreshing ? 'animate-spin' : ''}`} />
+            {isRefreshing ? 'Menyinkronkan...' : 'Perbarui Data'}
           </button>
           <button
             onClick={() => setActivePage('generator_jadwal')}
@@ -111,7 +427,7 @@ export const DashboardAdminPage: React.FC = () => {
           <span className="flex items-center gap-1.5 text-slate-500 font-medium">
             <span className="text-[10px] uppercase font-bold text-slate-400">Tahun Ajaran:</span>
             <span className="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-800 font-bold font-mono text-[11px] border border-blue-100">
-              {latestCPSATResult?.semester_label || '2026/2027 GANJIL'}
+              {effectiveSemesterLabel}
             </span>
           </span>
           <span className="text-slate-300 hidden sm:inline">•</span>
@@ -120,7 +436,7 @@ export const DashboardAdminPage: React.FC = () => {
           </span>
           <span className="text-slate-300 hidden sm:inline">•</span>
           <span className="text-slate-600">
-            Status SK: <strong className="text-blue-800 font-semibold">{scheduleApprovalStatus}</strong>
+            Status SK: <strong className="text-blue-800 font-semibold">{effectiveApprovalStatus}</strong>
           </span>
         </div>
 
@@ -145,7 +461,6 @@ export const DashboardAdminPage: React.FC = () => {
 
       {/* 6 Core Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
-        {/* 1. Total Mata Kuliah */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs hover:border-blue-300 hover:shadow-sm transition-all group">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mata Kuliah</span>
@@ -154,10 +469,11 @@ export const DashboardAdminPage: React.FC = () => {
             </div>
           </div>
           <div className="text-2xl font-black text-slate-900 tracking-tight">{totalCoursesCount}</div>
-          <div className="text-[11px] text-blue-700 font-semibold mt-1">Database MySQL Aktif</div>
+          <div className="text-[11px] text-blue-700 font-semibold mt-1">
+            {backendStatus === 'connected' ? 'Database MySQL Aktif' : 'Data Lokal'}
+          </div>
         </div>
 
-        {/* 2. Total Rombel */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs hover:border-blue-300 hover:shadow-sm transition-all group">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Kelas</span>
@@ -169,7 +485,6 @@ export const DashboardAdminPage: React.FC = () => {
           <div className="text-[11px] text-slate-500 mt-1">{theoryClassesCount} Teori • {labClassesCount} Praktikum</div>
         </div>
 
-        {/* 3. Total Dosen */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs hover:border-blue-300 hover:shadow-sm transition-all group">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Dosen Pengampu</span>
@@ -177,11 +492,10 @@ export const DashboardAdminPage: React.FC = () => {
               <UserCheck className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-2xl font-black text-slate-900 tracking-tight">47</div>
+          <div className="text-2xl font-black text-slate-900 tracking-tight">{displayLecturerCount}</div>
           <div className="text-[11px] text-slate-500 mt-1">Tim Pengajar Lintas Prodi</div>
         </div>
 
-        {/* 4. Total Ruang */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs hover:border-blue-300 hover:shadow-sm transition-all group">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Ruang Kuliah</span>
@@ -189,11 +503,10 @@ export const DashboardAdminPage: React.FC = () => {
               <Building2 className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="text-2xl font-black text-slate-900 tracking-tight">{rooms.length}</div>
+          <div className="text-2xl font-black text-slate-900 tracking-tight">{roomUtil?.summary?.total_rooms ?? rooms.length}</div>
           <div className="text-[11px] text-slate-500 mt-1">Gedung H &amp; Gedung G</div>
         </div>
 
-        {/* 5. Keterpenuhan Jadwal */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs hover:border-emerald-300 hover:shadow-sm transition-all group">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Keterpenuhan Jadwal</span>
@@ -209,7 +522,6 @@ export const DashboardAdminPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 6. Indikator Validasi & Konflik */}
         <div
           onClick={() => setActivePage('validasi_konflik')}
           className={`p-4 rounded-2xl border shadow-xs transition-all cursor-pointer group ${
@@ -260,88 +572,8 @@ export const DashboardAdminPage: React.FC = () => {
             {hardConflictCount > 0
               ? `${hardConflictCount} bentrok mutlak perlu diperbaiki`
               : unresolvedCount > 0
-                ? 'Hanya peringatan ringan tersisa'
+                ? `${softWarningCount} peringatan ringan tersisa`
                 : 'Semua jadwal bebas bentrok'}
-          </div>
-        </div>
-      </div>
-
-      {/* Stepper Alur Penjadwalan Terpadu */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-2.5 h-2.5 rounded-full bg-blue-600 ring-4 ring-blue-100" />
-            <div>
-              <h3 className="font-bold text-sm text-slate-900">
-                Alur Kerja Penjadwalan Terpadu Semester
-              </h3>
-              <p className="text-[11px] text-slate-500">Tahapan terintegrasi dari usulan prodi hingga pengesahan SK resmi</p>
-            </div>
-          </div>
-          <span className="text-[11px] font-bold text-blue-800 bg-blue-50 px-3 py-1 rounded-full border border-blue-200 self-start sm:self-auto">
-            Fase Berjalan: Tinjauan & Pengesahan Wadek I
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {/* Step 1 */}
-          <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-center">
-            <div className="w-6 h-6 mx-auto rounded-full bg-blue-600 text-white flex items-center justify-center mb-1.5 text-xs font-bold shadow-xs">
-              ✓
-            </div>
-            <div className="text-xs font-bold text-slate-800">1. Usulan Prodi</div>
-            <div className="text-[11px] text-emerald-700 font-semibold">100% Diterima</div>
-            <div className="text-[10px] text-slate-500 mt-0.5">SI, IF, TK Lengkap</div>
-          </div>
-
-          {/* Step 2 */}
-          <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-center">
-            <div className="w-6 h-6 mx-auto rounded-full bg-blue-600 text-white flex items-center justify-center mb-1.5 text-xs font-bold shadow-xs">
-              ✓
-            </div>
-            <div className="text-xs font-bold text-slate-800">2. Rekap Rombel</div>
-            <div className="text-[11px] text-emerald-700 font-semibold">100% Terdata</div>
-            <div className="text-[10px] text-slate-500 mt-0.5">318 Matriks Kelas</div>
-          </div>
-
-          {/* Step 3 */}
-          <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-center">
-            <div className="w-6 h-6 mx-auto rounded-full bg-blue-600 text-white flex items-center justify-center mb-1.5 text-xs font-bold shadow-xs">
-              ✓
-            </div>
-            <div className="text-xs font-bold text-slate-800">3. Alokasi Jadwal</div>
-            <div className="text-[11px] text-emerald-700 font-semibold">Bebas Bentrok</div>
-            <div className="text-[10px] text-slate-500 mt-0.5">Ruang Terpetakan</div>
-          </div>
-
-          {/* Step 4 */}
-          <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-center">
-            <div className="w-6 h-6 mx-auto rounded-full bg-blue-600 text-white flex items-center justify-center mb-1.5 text-xs font-bold shadow-xs">
-              ✓
-            </div>
-            <div className="text-xs font-bold text-slate-800">4. Optimasi Waktu</div>
-            <div className="text-[11px] text-blue-700 font-bold">Kenyamanan 92%</div>
-            <div className="text-[10px] text-slate-500 mt-0.5">Efisiensi Maksimal</div>
-          </div>
-
-          {/* Step 5 */}
-          <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 text-center">
-            <div className="w-6 h-6 mx-auto rounded-full bg-amber-500 text-white flex items-center justify-center mb-1.5 text-xs font-bold shadow-xs">
-              !
-            </div>
-            <div className="text-xs font-bold text-slate-800">5. Konfirmasi Waktu</div>
-            <div className="text-[11px] text-amber-700 font-semibold">3 Catatan Jadwal</div>
-            <div className="text-[10px] text-slate-500 mt-0.5">Preferensi Dosen</div>
-          </div>
-
-          {/* Step 6 */}
-          <div className="p-3 rounded-xl bg-[#082c78] text-white text-center shadow-xs">
-            <div className="w-6 h-6 mx-auto rounded-full bg-white text-[#082c78] flex items-center justify-center mb-1.5 text-xs font-black shadow-xs">
-              6
-            </div>
-            <div className="text-xs font-bold">6. Pengesahan SK</div>
-            <div className="text-[11px] text-blue-200 font-semibold">Menunggu Wadek I</div>
-            <div className="text-[10px] text-blue-300 mt-0.5">Draf Jadwal FTI</div>
           </div>
         </div>
       </div>
@@ -354,64 +586,35 @@ export const DashboardAdminPage: React.FC = () => {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h4 className="font-bold text-slate-900 text-xs">Distribusi Rombel Departemen</h4>
-                <p className="text-[10px] text-slate-400">Proporsi kelas semester ganjil 2024/2025</p>
+                <p className="text-[10px] text-slate-400">Proporsi kelas aktif {effectiveSemesterLabel}</p>
               </div>
               <span className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-md">
-                318 Kelas
+                {totalClassesCount} Kelas
               </span>
             </div>
 
             <div className="space-y-3.5">
-              {/* IF */}
-              <div>
-                <div className="flex justify-between text-xs font-semibold mb-1.5">
-                  <span className="text-slate-800">Informatika (IF)</span>
-                  <span className="text-blue-900 font-bold">138 Kelas (43.4%)</span>
+              {deptBreakdown.map((d) => (
+                <div key={d.code}>
+                  <div className="flex justify-between text-xs font-semibold mb-1.5">
+                    <span className="text-slate-800">{d.label}</span>
+                    <span className={`${d.textColor} font-bold`}>{d.count} Kelas ({d.pct}%)</span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div className={`h-full ${d.barColor} rounded-full transition-all`} style={{ width: `${Math.min(100, d.pct)}%` }} />
+                  </div>
+                  <div className="flex justify-between text-[10px] text-slate-400 mt-1">
+                    <span>{d.theory} Kelas Teori</span>
+                    <span>{d.lab} Praktikum Lab</span>
+                  </div>
                 </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-[#082c78] rounded-full" style={{ width: '43.4%' }} />
-                </div>
-                <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                  <span>98 Kelas Teori</span>
-                  <span>40 Praktikum Lab</span>
-                </div>
-              </div>
-
-              {/* SI */}
-              <div>
-                <div className="flex justify-between text-xs font-semibold mb-1.5">
-                  <span className="text-slate-800">Sistem Informasi (SI)</span>
-                  <span className="text-blue-700 font-bold">110 Kelas (34.6%)</span>
-                </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-blue-600 rounded-full" style={{ width: '34.6%' }} />
-                </div>
-                <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                  <span>86 Kelas Teori</span>
-                  <span>24 Praktikum Lab</span>
-                </div>
-              </div>
-
-              {/* TK */}
-              <div>
-                <div className="flex justify-between text-xs font-semibold mb-1.5">
-                  <span className="text-slate-800">Teknik Komputer (TK)</span>
-                  <span className="text-indigo-700 font-bold">70 Kelas (22.0%)</span>
-                </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-indigo-500 rounded-full" style={{ width: '22%' }} />
-                </div>
-                <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                  <span>58 Kelas Teori</span>
-                  <span>12 Praktikum Hardware</span>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
 
           <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 mt-4">
             <span>Rata-rata mahasiswa per rombel:</span>
-            <strong className="text-slate-900 font-bold">38.4 Mahasiswa/Kelas</strong>
+            <strong className="text-slate-900 font-bold">{avgStudentsPerClass} Mahasiswa/Kelas</strong>
           </div>
         </div>
 
@@ -424,30 +627,36 @@ export const DashboardAdminPage: React.FC = () => {
                 <p className="text-[10px] text-slate-400">Jam operasional perkuliahan 07:30–18:00 WIB</p>
               </div>
               <span className="text-[11px] font-bold text-blue-800 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-100">
-                84.6% Optimal
+                {avgUtilPct}% Terpakai
               </span>
             </div>
 
             <div className="space-y-3 my-2">
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-100">
-                <div className="flex justify-between text-xs font-semibold mb-1.5">
-                  <span className="text-slate-700">Gedung FTI (Lab & Seminar)</span>
-                  <strong className="text-blue-900 font-bold">88.4% (12 Ruang)</strong>
+              {buildingStats.length > 0 ? (
+                buildingStats.slice(0, 3).map((b, idx) => {
+                  const pct = Math.round(b.average_utilization_percentage * 10) / 10;
+                  return (
+                    <div key={b.building} className="p-3 rounded-xl bg-slate-50/80 border border-slate-100">
+                      <div className="flex justify-between text-xs font-semibold mb-1.5">
+                        <span className="text-slate-700">{b.building}</span>
+                        <strong className={`${idx === 0 ? 'text-blue-900' : 'text-blue-700'} font-bold`}>
+                          {pct}% ({b.total_rooms} Ruang)
+                        </strong>
+                      </div>
+                      <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${idx === 0 ? 'bg-[#082c78]' : 'bg-blue-600'} rounded-full transition-all`}
+                          style={{ width: `${Math.min(100, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-100 text-xs text-slate-500">
+                  Belum ada data utilisasi ruang terjadwal.
                 </div>
-                <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                  <div className="h-full bg-[#082c78] rounded-full" style={{ width: '88.4%' }} />
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-100">
-                <div className="flex justify-between text-xs font-semibold mb-1.5">
-                  <span className="text-slate-700">GKB Bersama (Ruang Teori)</span>
-                  <strong className="text-blue-700 font-bold">81.2% (16 Ruang)</strong>
-                </div>
-                <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                  <div className="h-full bg-blue-600 rounded-full" style={{ width: '81.2%' }} />
-                </div>
-              </div>
+              )}
             </div>
           </div>
 
@@ -472,27 +681,31 @@ export const DashboardAdminPage: React.FC = () => {
             </div>
 
             <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                <div className="flex items-center justify-between text-xs font-bold text-emerald-900 mb-1">
+              <div className={`p-3 rounded-xl border ${hardConflictCount === 0 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'}`}>
+                <div className={`flex items-center justify-between text-xs font-bold mb-1 ${hardConflictCount === 0 ? 'text-emerald-900' : 'text-rose-900'}`}>
                   <span>Aturan Pokok (Ruang & Dosen)</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-600 text-white">
-                    100% TERPENUHI
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-black text-white ${hardConflictCount === 0 ? 'bg-emerald-600' : 'bg-rose-600'}`}>
+                    {hardConflictCount === 0 ? '100% TERPENUHI' : `${hardConflictCount} BENTROK`}
                   </span>
                 </div>
-                <div className="text-[11px] text-emerald-800 leading-relaxed">
-                  Semua kelas memiliki ruangan sesuai kapasitas tanpa ada jadwal dosen yang bertabrakan.
+                <div className={`text-[11px] leading-relaxed ${hardConflictCount === 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+                  {hardConflictCount === 0
+                    ? 'Semua kelas memiliki ruangan sesuai kapasitas tanpa ada jadwal dosen yang bertabrakan.'
+                    : `Terdapat ${hardConflictCount} pelanggaran aturan mutlak yang perlu diperbaiki.`}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
                 <div className="flex items-center justify-between text-xs font-bold text-blue-900 mb-1">
-                  <span>Kenyamanan Jadwal & Istirahat</span>
+                  <span>Kenyamanan Jadwal & Preferensi</span>
                   <span className="px-2 py-0.5 rounded text-[10px] font-black bg-blue-600 text-white">
-                    92.4% Optimal
+                    {comfortPct}% Optimal
                   </span>
                 </div>
                 <div className="text-[11px] text-blue-800 leading-relaxed">
-                  Meminimalkan jam kosong mahasiswa dan mengakomodasi jeda istirahat dosen 12:00–13:30 WIB.
+                  {softWarningCount === 0
+                    ? 'Tidak ada peringatan preferensi dosen maupun distribusi jam belajar.'
+                    : `Terdapat ${softWarningCount} catatan preferensi ringan yang dapat ditinjau di panel validasi.`}
                 </div>
               </div>
             </div>
@@ -514,95 +727,59 @@ export const DashboardAdminPage: React.FC = () => {
         <div className="lg:col-span-8 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3.5">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+              <span className={`w-2.5 h-2.5 rounded-full ${urgentActionCount > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`} />
               <h3 className="font-bold text-xs text-slate-900">Perhatian & Tindakan Mendesak</h3>
             </div>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-              3 Perlu Penyesuaian
+            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+              urgentActionCount > 0
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}>
+              {urgentActionCount > 0 ? `${urgentActionCount} Perlu Tindakan` : 'Semua Terkendali'}
             </span>
           </div>
 
           <div className="space-y-2.5 text-xs">
-            {/* Alert 1 */}
-            <div className="p-3.5 rounded-xl border border-rose-100 bg-rose-50/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 mt-0.5">
-                  <AlertTriangle className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-slate-900 text-xs">Konflik Jadwal Mengajar Bersama (Tandem)</span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
-                      Sistem Informasi
-                    </span>
+            {urgentActions.map((act) => {
+              const toneStyles = {
+                rose: { box: 'border-rose-100 bg-rose-50/30', icon: 'bg-rose-100 text-rose-600', badge: 'bg-rose-100 text-rose-700', btn: 'text-white bg-rose-600 hover:bg-rose-700' },
+                amber: { box: 'border-amber-100 bg-amber-50/40', icon: 'bg-amber-100 text-amber-600', badge: 'bg-amber-100 text-amber-800', btn: 'text-white bg-amber-600 hover:bg-amber-700' },
+                blue: { box: 'border-blue-100 bg-blue-50/30', icon: 'bg-blue-100 text-blue-600', badge: 'bg-blue-100 text-blue-700', btn: 'text-slate-700 bg-white border border-slate-300 hover:bg-slate-50' },
+                indigo: { box: 'border-indigo-100 bg-indigo-50/30', icon: 'bg-indigo-100 text-indigo-600', badge: 'bg-indigo-100 text-indigo-700', btn: 'text-white bg-[#082c78] hover:bg-[#0c3999]' },
+                emerald: { box: 'border-emerald-100 bg-emerald-50/30', icon: 'bg-emerald-100 text-emerald-600', badge: 'bg-emerald-100 text-emerald-800', btn: 'text-white bg-emerald-600 hover:bg-emerald-700' },
+              }[act.tone];
+
+              return (
+                <div key={act.id} className={`p-3.5 rounded-xl border ${toneStyles.box} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                  <div className="flex items-start gap-3">
+                    <div className={`w-8 h-8 rounded-xl ${toneStyles.icon} flex items-center justify-center shrink-0 mt-0.5`}>
+                      {act.icon === 'alert' && <AlertTriangle className="w-4 h-4" />}
+                      {act.icon === 'laptop' && <Laptop className="w-4 h-4" />}
+                      {act.icon === 'file' && <FileCheck className="w-4 h-4" />}
+                      {act.icon === 'check' && <CheckCircle2 className="w-4 h-4" />}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-slate-900 text-xs">{act.title}</span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${toneStyles.badge}`}>
+                          {act.badge}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                        {act.description}
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    Dua dosen pengampu memiliki agenda lain pada sesi Selasa pukul 10:00 WIB.
-                  </p>
-                </div>
-              </div>
 
-              <button
-                onClick={() => setActivePage('validasi_konflik')}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 shrink-0 transition-colors flex items-center gap-1.5 self-start sm:self-center"
-              >
-                Selesaikan <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Alert 2 */}
-            <div className="p-3.5 rounded-xl border border-blue-100 bg-blue-50/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
-                  <Laptop className="w-4 h-4" />
+                  <button
+                    onClick={() => setActivePage(act.targetPage as any)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-colors flex items-center gap-1.5 self-start sm:self-center ${toneStyles.btn}`}
+                  >
+                    {act.buttonLabel} <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-slate-900 text-xs">Kebutuhan Kapasitas Lab Komputer</span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700">
-                      Informatika
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    Lab Software Terpadu mendekati batas kapasitas 40 PC per sesi akibat penambahan peminatan baru.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setActivePage('kebutuhan_departemen')}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 shrink-0 transition-colors flex items-center gap-1.5 self-start sm:self-center"
-              >
-                Sesuaikan <Sliders className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Alert 3 */}
-            <div className="p-3.5 rounded-xl border border-indigo-100 bg-indigo-50/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
-                  <FileCheck className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-slate-900 text-xs">Draf Jadwal Siap Disahkan Pimpinan</span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700">
-                      Otorisasi SK
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    Draf jadwal perkuliahan semester ganjil telah lengkap dan siap ditinjau serta disahkan oleh Wadek I.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setActivePage('approval_wadek')}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-[#082c78] hover:bg-[#0c3999] shrink-0 transition-colors flex items-center gap-1.5 self-start sm:self-center"
-              >
-                Tinjau <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+              );
+            })}
           </div>
         </div>
 
@@ -612,71 +789,112 @@ export const DashboardAdminPage: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
               <div>
                 <h4 className="text-xs font-bold text-slate-900">Tahapan Penjadwalan Semester</h4>
-                <p className="text-[10px] text-slate-500">Semester Ganjil 2024/2025</p>
+                <p className="text-[10px] text-slate-500">{effectiveSemesterLabel}</p>
               </div>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                Tahap 3 dari 4
+                Tahap {currentStageNumber} dari 4
               </span>
             </div>
 
-            {/* 4 Stages Timeline */}
             <div className="space-y-3.5 relative pl-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
               {/* Stage 1 */}
               <div className="relative">
-                <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold shadow-xs">
-                  ✓
+                <div className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full text-white flex items-center justify-center text-[10px] font-bold shadow-xs ${submittedDeptCount > 0 ? 'bg-emerald-500' : 'bg-blue-600'}`}>
+                  {submittedDeptCount > 0 ? '✓' : '1'}
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800">1. Usulan Departemen</span>
-                  <span className="text-[10px] font-semibold text-emerald-600">Selesai (3 Prodi)</span>
+                  <span className="text-[10px] font-semibold text-emerald-600">
+                    {submittedDeptCount}/3 Prodi
+                  </span>
                 </div>
-                <p className="text-[10px] text-slate-500 truncate">SI, IF, dan TK telah mengunggah usulan</p>
+                <p className="text-[10px] text-slate-500 truncate">{totalClassesCount} kelas aktif terdata</p>
               </div>
 
               {/* Stage 2 */}
               <div className="relative">
-                <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold shadow-xs">
-                  ✓
+                <div className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shadow-xs ${hasSchedule ? 'bg-emerald-500 text-white' : 'bg-blue-600 text-white ring-4 ring-blue-100'}`}>
+                  {hasSchedule ? '✓' : '2'}
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800">2. Penyusunan Jadwal</span>
-                  <span className="text-[10px] font-semibold text-emerald-600">Selesai (99.1%)</span>
+                  <span className={`text-[10px] font-semibold ${hasSchedule ? 'text-emerald-600' : 'text-blue-700'}`}>
+                    {hasSchedule ? `Selesai (${pctScheduled}%)` : 'Menunggu'}
+                  </span>
                 </div>
-                <p className="text-[10px] text-slate-500 truncate">315 dari 318 rombel teralokasi rapi</p>
+                <p className="text-[10px] text-slate-500 truncate">
+                  {scheduledCount} dari {activeRoomClassesCount} kelas teralokasi
+                </p>
               </div>
 
               {/* Stage 3 */}
               <div className="relative">
-                <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold ring-4 ring-blue-100 shadow-xs">
-                  3
+                <div className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shadow-xs ${
+                  isApproved || isPublished
+                    ? 'bg-emerald-500 text-white'
+                    : isRevision
+                      ? 'bg-amber-500 text-white ring-4 ring-amber-100'
+                      : hasSchedule
+                        ? 'bg-blue-600 text-white ring-4 ring-blue-100'
+                        : 'bg-slate-200 text-slate-500'
+                }`}>
+                  {isApproved || isPublished ? '✓' : '3'}
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-blue-900">3. Pengesahan Wadek I</span>
-                  <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">Sedang Berjalan</span>
+                  <span className={`text-xs font-bold ${isApproved || isPublished ? 'text-slate-800' : 'text-blue-900'}`}>
+                    3. Pengesahan Wadek I
+                  </span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                    isApproved || isPublished
+                      ? 'text-emerald-700 bg-emerald-50'
+                      : isRevision
+                        ? 'text-amber-800 bg-amber-50'
+                        : 'text-blue-700 bg-blue-50'
+                  }`}>
+                    {isApproved || isPublished ? 'Disetujui' : isRevision ? 'Revisi' : hasSchedule ? 'Sedang Berjalan' : 'Menunggu'}
+                  </span>
                 </div>
-                <p className="text-[10px] text-slate-600 truncate">Menunggu verifikasi dan penandatanganan SK</p>
+                <p className="text-[10px] text-slate-600 truncate">
+                  {isApproved || isPublished
+                    ? `Disahkan ${liveApproval?.decided_by || 'Wakil Dekan I'}`
+                    : isRevision
+                      ? (effectiveRevisionNote || 'Perlu revisi Admin')
+                      : 'Menunggu verifikasi dan persetujuan WD1'}
+                </p>
               </div>
 
               {/* Stage 4 */}
               <div className="relative">
-                <div className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-[10px] font-bold">
-                  4
+                <div className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shadow-xs ${
+                  isPublished
+                    ? 'bg-emerald-500 text-white'
+                    : isApproved
+                      ? 'bg-blue-600 text-white ring-4 ring-blue-100'
+                      : 'bg-slate-200 text-slate-500'
+                }`}>
+                  {isPublished ? '✓' : '4'}
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500">4. Publikasi Portal</span>
-                  <span className="text-[10px] text-slate-400">Tahap Akhir</span>
+                  <span className={`text-xs font-semibold ${isPublished ? 'font-bold text-slate-900' : 'text-slate-500'}`}>
+                    4. Publikasi Portal
+                  </span>
+                  <span className={`text-[10px] font-bold ${isPublished ? 'text-emerald-600' : isApproved ? 'text-blue-700' : 'text-slate-400'}`}>
+                    {isPublished ? 'Resmi Tayang' : isApproved ? 'Siap Publikasi' : 'Tahap Akhir'}
+                  </span>
                 </div>
-                <p className="text-[10px] text-slate-400 truncate">Akan dibuka ke portal dosen & mahasiswa</p>
+                <p className="text-[10px] text-slate-500 truncate">
+                  {isPublished ? 'Sudah dibuka ke portal dosen & mahasiswa' : 'Akan dibuka ke portal dosen & mahasiswa'}
+                </p>
               </div>
             </div>
           </div>
 
           <div className="pt-3.5 border-t border-slate-100 mt-4">
             <button
-              onClick={() => setActivePage('approval_wadek')}
+              onClick={() => setActivePage(isPublished ? 'jadwal_kuliah' : 'approval_wadek')}
               className="w-full py-2.5 rounded-xl text-xs font-bold text-white bg-[#082c78] hover:bg-[#0c3999] transition-colors flex items-center justify-center gap-2 shadow-xs"
             >
-              <span>Buka Review & Pengesahan Wadek I</span>
+              <span>{isPublished ? 'Lihat Jadwal Resmi Terpublikasi' : 'Buka Review & Pengesahan Wadek I'}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -698,7 +916,7 @@ export const DashboardAdminPage: React.FC = () => {
             </p>
           </div>
           <span className="text-[10px] text-slate-400 font-mono">
-            Pembaruan Terkini: Realtime
+            Pembaruan Terkini: {lastUpdatedAt || 'Realtime'}
           </span>
         </div>
 
@@ -714,61 +932,70 @@ export const DashboardAdminPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {auditLogs.slice(0, 5).map((log) => {
-                const getCategoryInfo = (cat: string) => {
-                  if (cat === 'Optimasi Jadwal' || cat === 'GA-OPTIMIZER') {
-                    return { label: 'Optimasi Jadwal', color: 'bg-purple-100 text-purple-700' };
-                  }
-                  if (cat === 'Penjadwalan' || cat === 'CP-SAT SOLVER') {
-                    return { label: 'Penjadwalan Terpadu', color: 'bg-blue-100 text-blue-700' };
-                  }
-                  if (cat === 'Pengesahan WD1' || cat === 'APPROVAL WADEK') {
-                    return { label: 'Pengesahan Pimpinan', color: 'bg-emerald-100 text-emerald-800' };
-                  }
-                  if (cat === 'Usulan Prodi' || cat.startsWith('DEPT')) {
-                    return { label: 'Usulan Departemen', color: 'bg-sky-100 text-sky-800' };
-                  }
-                  return { label: 'Administrasi', color: 'bg-slate-100 text-slate-700' };
-                };
-                const catInfo = getCategoryInfo(log.category);
+              {displayAuditRows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-slate-400 text-xs">
+                    Belum ada aktivitas perubahan yang tercatat di database.
+                  </td>
+                </tr>
+              ) : (
+                displayAuditRows.map((log) => {
+                  const getCategoryInfo = (cat: string) => {
+                    const c = cat.toUpperCase();
+                    if (c === 'APPROVAL' || c.includes('WADEK') || c.includes('WD1')) {
+                      return { label: 'Pengesahan Pimpinan', color: 'bg-emerald-100 text-emerald-800' };
+                    }
+                    if (c === 'SCHEDULE' || c.includes('PENJADWALAN') || c.includes('CP-SAT')) {
+                      return { label: 'Perubahan Jadwal', color: 'bg-blue-100 text-blue-700' };
+                    }
+                    if (c === 'DEPARTEMEN' || c.includes('PRODI') || c.startsWith('DEPT')) {
+                      return { label: 'Usulan Departemen', color: 'bg-sky-100 text-sky-800' };
+                    }
+                    if (c === 'VALIDATION' || c.includes('OPTIMASI')) {
+                      return { label: 'Validasi & Optimasi', color: 'bg-purple-100 text-purple-700' };
+                    }
+                    return { label: 'Administrasi', color: 'bg-slate-100 text-slate-700' };
+                  };
+                  const catInfo = getCategoryInfo(log.category);
 
-                return (
-                  <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3 pr-4">
-                      <div className="font-bold text-slate-900">{log.activity}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 max-w-xl truncate">{log.description}</div>
-                    </td>
-                    <td className="py-3 pr-4 whitespace-nowrap">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${catInfo.color}`}>
-                        {catInfo.label}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4 whitespace-nowrap">
-                      <div className="font-semibold text-slate-800 text-[11px]">{log.actorName}</div>
-                      <div className="text-[10px] text-slate-400">{log.actorRole}</div>
-                    </td>
-                    <td className="py-3 pr-4 text-slate-500 text-[11px] whitespace-nowrap font-mono">
-                      {log.timestamp}
-                    </td>
-                    <td className="py-3 text-right whitespace-nowrap">
-                      <button
-                        onClick={() => showToast(`Detail riwayat #${log.id}: ${log.activity}`, 'info')}
-                        className="text-blue-700 hover:text-blue-900 font-bold text-[11px]"
-                      >
-                        Detail
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                  return (
+                    <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 pr-4">
+                        <div className="font-bold text-slate-900">{log.activity}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 max-w-xl truncate">{log.description}</div>
+                      </td>
+                      <td className="py-3 pr-4 whitespace-nowrap">
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${catInfo.color}`}>
+                          {catInfo.label}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-4 whitespace-nowrap">
+                        <div className="font-semibold text-slate-800 text-[11px]">{log.actorName}</div>
+                        <div className="text-[10px] text-slate-400">{log.actorRole}</div>
+                      </td>
+                      <td className="py-3 pr-4 text-slate-500 text-[11px] whitespace-nowrap font-mono">
+                        {log.timestamp}
+                      </td>
+                      <td className="py-3 text-right whitespace-nowrap">
+                        <button
+                          onClick={() => showToast(`Detail riwayat #${log.id}: ${log.activity}`, 'info')}
+                          className="text-blue-700 hover:text-blue-900 font-bold text-[11px]"
+                        >
+                          Detail
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
 
         <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Menampilkan 5 entri riwayat terbaru</span>
+          <span>Menampilkan {displayAuditRows.length} entri riwayat terbaru</span>
           <button
-            onClick={() => showToast('Menampilkan seluruh riwayat aktivitas sistem...', 'info')}
+            onClick={() => setActivePage('riwayat_versi')}
             className="font-bold text-blue-700 hover:underline flex items-center gap-1"
           >
             Buka Riwayat Lengkap <ArrowRight className="w-3.5 h-3.5" />

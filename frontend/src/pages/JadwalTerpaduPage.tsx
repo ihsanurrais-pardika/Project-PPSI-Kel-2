@@ -25,8 +25,6 @@ import {
   Compass,
   User,
   GraduationCap,
-  Sparkles,
-  Layers,
   AlertCircle,
   Info,
   ArrowLeftRight,
@@ -156,7 +154,7 @@ export const JadwalTerpaduPage: React.FC = () => {
       setRosterView('dosen');
     } else if (currentRole === 'mahasiswa') {
       setRosterView('mahasiswa');
-    } else if (currentRole !== 'admin') {
+    } else {
       setRosterView('master');
     }
   }, [currentRole]);
@@ -267,6 +265,7 @@ export const JadwalTerpaduPage: React.FC = () => {
   const [semesterLabel, setSemesterLabel] = useState<string | null>(null);
   const [semesterRange, setSemesterRange] = useState<{ mulai: string; selesai: string } | null>(null);
   const [dbPersonalError, setDbPersonalError] = useState<string | null>(null);
+  const [isSchedulePublished, setIsSchedulePublished] = useState<boolean>(true);
   // Minggu yang ditampilkan pada jadwal pribadi (Senin, YYYY-MM-DD)
   const [weekStart, setWeekStart] = useState<string>(() => buildWeekDateMapping().Senin.dateStr);
   const weekDates = useMemo(() => {
@@ -295,8 +294,9 @@ export const JadwalTerpaduPage: React.FC = () => {
   const loadJadwalSaya = React.useCallback(() => {
     if (!isPersonalRole || backendStatus !== 'connected' || !currentUser.email) return;
     apiService
-      .getJadwalSaya(currentUser.email)
+      .getJadwalSaya()
       .then((res) => {
+        setIsSchedulePublished(res.published !== false);
         setDbClasses(res.classes);
         setSemesterLabel(res.semester?.label || null);
         setSemesterRange(res.semester ? { mulai: res.semester.tgl_mulai, selesai: res.semester.tgl_selesai } : null);
@@ -755,8 +755,14 @@ export const JadwalTerpaduPage: React.FC = () => {
       )}
       {isPersonalRole && dbPersonal && dbPersonal.length === 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-          Belum ada kelas yang terhubung dengan akun Anda di database
-          {currentRole === 'dosen' ? ' (tabel pengampu_kelas).' : ' (rombel angkatan pada prodi Anda).'}
+          {!isSchedulePublished
+            ? 'Jadwal perkuliahan resmi belum dipublikasikan oleh Admin Fakultas. Jadwal akan muncul otomatis setelah disetujui Wakil Dekan I dan dipublikasikan.'
+            : (
+              <>
+                Belum ada kelas yang terhubung dengan akun Anda di database
+                {currentRole === 'dosen' ? ' (tabel pengampu_kelas).' : ' (rombel angkatan pada prodi Anda).'}
+              </>
+            )}
         </div>
       )}
 
@@ -808,90 +814,6 @@ export const JadwalTerpaduPage: React.FC = () => {
             <span>Cetak Jadwal</span>
           </button>
         </div>
-      </div>
-      )}
-
-      {/* ── Mode Switcher Bar (khusus admin) ── */}
-      {currentRole === 'admin' && (
-      <div className="bg-slate-100 p-1.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-slate-200">
-        <div className="flex items-center gap-1.5 text-xs">
-          {currentRole === 'admin' ? (
-            <>
-              <span className="font-bold text-slate-600 px-2 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                <span>Simulasi Tampilan Peran:</span>
-              </span>
-              <div className="flex items-center bg-white p-1 rounded-xl shadow-2xs border border-slate-200">
-                <button
-                  onClick={() => setRosterView('dosen')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${rosterView === 'dosen' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span>Dosen Pribadi</span>
-                </button>
-                <button
-                  onClick={() => setRosterView('mahasiswa')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${rosterView === 'mahasiswa' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  <GraduationCap className="w-3.5 h-3.5" />
-                  <span>Mahasiswa (KRS)</span>
-                </button>
-                <button
-                  onClick={() => setRosterView('master')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${rosterView === 'master' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Master FTI</span>
-                </button>
-              </div>
-            </>
-          ) : currentRole === 'mahasiswa' ? (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-bold text-slate-600 px-2 flex items-center gap-1">
-                <GraduationCap className="w-4 h-4 text-blue-600" />
-                <span>Mode Tampilan:</span>
-              </span>
-              <span className="bg-white px-3 py-1.5 rounded-xl shadow-2xs border border-slate-200 font-bold text-blue-700 text-xs flex items-center gap-1.5">
-                <GraduationCap className="w-3.5 h-3.5" />
-                <span>Kartu Rencana Studi (KRS Mahasiswa) — Hanya Lihat</span>
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-bold text-slate-600 px-2 flex items-center gap-1">
-                {rosterView === 'dosen' ? <User className="w-4 h-4 text-blue-600" /> : <Layers className="w-4 h-4 text-blue-600" />}
-                <span>Mode Tampilan:</span>
-              </span>
-              <span className="bg-white px-3 py-1.5 rounded-xl shadow-2xs border border-slate-200 font-bold text-blue-700 text-xs flex items-center gap-1.5">
-                {rosterView === 'dosen' ? <User className="w-3.5 h-3.5" /> : <Layers className="w-3.5 h-3.5" />}
-                <span>{rosterView === 'dosen' ? 'Jadwal Mengajar Pribadi Dosen' : 'Master Jadwal FTI — Hanya Lihat'}</span>
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Quick note about the button */}
-        {canAdminEditMaster ? (
-          <div className="text-xs text-slate-600 flex items-center gap-1.5 px-2">
-            <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span>
-              Admin dapat memindahkan atau menukar posisi jadwal melalui tombol <strong className="text-blue-800">Ubah / Tukar</strong>. Perubahan hanya tersimpan jika bebas bentrok.
-            </span>
-          </div>
-        ) : isDosen ? (
-          <div className="text-xs text-slate-500 flex items-center gap-1.5 px-2">
-            <Info className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-            <span>Gunakan tombol <strong className="text-blue-700">Jadwal Pengganti</strong> untuk mencari ruang kosong bagi pertemuan tertentu yang perlu diganti.</span>
-          </div>
-        ) : (
-          <div className="text-xs text-slate-500 flex items-center gap-1.5 px-2">
-            <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span>{rosterView === 'mahasiswa' ? <>Jadwal pengganti diatur oleh dosen pengampu dan langsung tampil di sini. Ruang kosong dapat dilihat di menu <strong className="text-blue-700">Ketersediaan Ruang</strong>.</> : 'Tampilan jadwal bersifat hanya lihat (read-only). Hanya Admin yang memiliki hak ubah dan tukar jadwal master.'}</span>
-          </div>
-        )}
       </div>
       )}
 
