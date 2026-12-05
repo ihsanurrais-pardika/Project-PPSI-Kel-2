@@ -347,3 +347,119 @@ def export_room_matrix_excel(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="matriks_pemakaian_ruang{suffix}.xlsx"'},
     )
+
+
+def _build_room_navigation(room: dict) -> dict:
+    """Bangun metadata navigasi lokasi ruang (gedung, lantai, landmark, dan rute) untuk Portal Akademik."""
+    code = str(room.get("code") or room.get("kode_ruang") or room.get("name") or room.get("id") or "")
+    name = str(room.get("name") or code)
+    building_raw = str(room.get("building") or room.get("gedung") or "").strip()
+    if not building_raw and "-" in code:
+        prefix = code.split("-", 1)[0].strip().upper()
+        building_raw = f"Gedung {prefix}" if len(prefix) <= 2 else prefix
+    building = f"Gedung {building_raw}" if building_raw and len(building_raw) <= 2 else (building_raw or "Gedung FTI")
+    floor = int(room.get("floor") or room.get("lantai") or 1)
+    capacity = int(room.get("capacity") or room.get("kapasitas") or 0)
+    room_type = str(room.get("room_type") or ("Lab" if "lab" in name.lower() else "Teori"))
+    features = room.get("features") or []
+    accessible = bool(room.get("ramah_disabilitas") or room.get("accessible") or any("akses" in str(f).lower() for f in features))
+
+    b_upper = building.upper()
+    if "G" in b_upper and "FTI" not in b_upper:
+        landmark = "Sayap Selatan FTI (Kelas Besar / Gedung G)"
+        entry_point = "Masuk dari lobi utama Gedung Kuliah G di sisi selatan area FTI."
+    elif "H" in b_upper:
+        landmark = "Sayap Utara FTI (Kelas Menengah/Kecil / Gedung H)"
+        entry_point = "Masuk dari pintu utama Gedung Kuliah H di sisi utara area FTI."
+    else:
+        landmark = "Gedung Pusat FTI Universitas Andalas"
+        entry_point = "Masuk melalui lobi utama Dekanat/Gedung FTI."
+
+    if floor <= 1:
+        floor_step = "Tetap berada di Lantai 1 (akses datar langsung dari koridor lobi)."
+    else:
+        floor_step = (
+            f"Naik ke Lantai {floor} menggunakan tangga utama atau lift"
+            if accessible
+            else f"Naik ke Lantai {floor} menggunakan tangga utama gedung"
+        ) + "."
+
+    directions = [
+        entry_point,
+        floor_step,
+        f"Ikuti papan penunjuk koridor menuju ruang {code} ({name}).",
+    ]
+
+    return {
+        "room_id": str(room.get("id") or code),
+        "room_code": code,
+        "room_name": name,
+        "building": building,
+        "floor": floor,
+        "capacity": capacity,
+        "room_type": room_type,
+        "is_accessible": accessible,
+        "landmark": landmark,
+        "directions": directions,
+        "navigation_summary": f"{building}, Lantai {floor} — {landmark}",
+    }
+
+
+def _collect_rooms_as_dicts(store) -> list[dict]:
+    if hasattr(store, "get_rooms_raw"):
+        return list(store.get_rooms_raw())
+    return [
+        {
+            "id": r.id,
+            "code": r.name,
+            "name": r.name,
+            "building": getattr(r, "building", None),
+            "floor": r.floor,
+            "capacity": r.capacity,
+            "room_type": r.room_type,
+            "features": r.features,
+        }
+        for r in store.get_rooms()
+    ]
+
+
+@router.get("/api/rooms/navigation")
+def list_room_navigation(
+    building: Optional[str] = Query(None, description="Filter gedung (misal: Gedung H, H, Gedung G)"),
+    floor: Optional[int] = Query(None, description="Filter lantai"),
+    search: Optional[str] = Query(None, description="Cari kode/nama ruang"),
+    accessible_only: bool = Query(False, description="Hanya ruang ramah disabilitas"),
+    store=Depends(get_store),
+):
+    nav_items = [_build_room_navigation(r) for r in _collect_rooms_as_dicts(store)]
+    if building:
+        b_clean = building.replace("Gedung", "").strip().lower()
+        nav_items = [
+            it for it in nav_items
+            if b_clean in it["building"].lower()
+        ]
+    if floor is not None:
+        nav_items = [it for it in nav_items if it["floor"] == floor]
+    if accessible_only:
+        nav_items = [it for it in nav_items if it["is_accessible"]]
+    if search:
+        q = search.strip().lower()
+        nav_items = [
+            it for it in nav_items
+            if q in it["room_code"].lower() or q in it["room_name"].lower() or q in it["building"].lower()
+        ]
+    return {"total": len(nav_items), "items": nav_items}
+
+
+@router.get("/api/rooms/{room_id}/navigation")
+def get_room_navigation(room_id: str, store=Depends(get_store)):
+    target = room_id.strip().lower()
+    for r in _collect_rooms_as_dicts(store):
+        rid = str(r.get("id") or "").lower()
+        rcode = str(r.get("code") or r.get("kode_ruang") or r.get("name") or "").lower()
+        if target in (rid, rcode):
+            return _build_room_navigation(r)
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Informasi navigasi untuk ruang '{room_id}' tidak ditemukan.",
+    )

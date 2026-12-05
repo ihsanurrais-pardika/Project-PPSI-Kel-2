@@ -4,6 +4,11 @@
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
+function authHeaders(): HeadersInit {
+  const token = sessionStorage.getItem('siprama_auth_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function parseError(res: Response, fallback: string): Promise<string> {
   try {
     const data = await res.json();
@@ -441,7 +446,7 @@ export const apiService = {
   },
 
   async getCourses(): Promise<BackendCourseItem[]> {
-    const res = await fetch(`${API_BASE_URL}/api/courses`);
+    const res = await fetch(`${API_BASE_URL}/api/courses`, { headers: authHeaders() });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat daftar mata kuliah'));
     return res.json();
   },
@@ -461,7 +466,7 @@ export const apiService = {
     if (filters?.include_cancelled) query.append('include_cancelled', 'true');
 
     const url = `${API_BASE_URL}/api/classes${query.toString() ? '?' + query.toString() : ''}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: authHeaders() });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat daftar kelas'));
     return res.json();
   },
@@ -795,6 +800,48 @@ export const apiService = {
     return res.json();
   },
 
+  async getApprovalStatus(versionId?: number): Promise<{
+    has_schedule: boolean;
+    version_id: number | null;
+    version_number: number | null;
+    semester_label?: string | null;
+    tahap: string | null;
+    status_versi: string | null;
+    approval_status: string;
+    is_approved: boolean;
+    is_published: boolean;
+    can_publish: boolean;
+    decided_by?: string | null;
+    decided_at?: string | null;
+    published_by?: string | null;
+    published_at?: string | null;
+    revision_note: string;
+  }> {
+    const query = versionId != null ? `?version_id=${versionId}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/schedule/approval-status${query}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat status persetujuan WD1'));
+    return res.json();
+  },
+
+  async getAuditLogs(limit = 15, category?: string): Promise<{
+    total: number;
+    items: Array<{
+      id: string;
+      category: string;
+      action: string;
+      description: string;
+      actor_name: string;
+      actor_email?: string;
+      timestamp?: string | null;
+    }>;
+  }> {
+    const params = new URLSearchParams({ limit: String(limit), actor_role: 'admin' });
+    if (category) params.set('category', category);
+    const res = await fetch(`${API_BASE_URL}/api/audit-logs?${params.toString()}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat audit log'));
+    return res.json();
+  },
+
   async updateScheduleItem(
     jadwalId: number | string,
     payload: {
@@ -919,10 +966,18 @@ export const apiService = {
     return res.json();
   },
 
-  async getJadwalSaya(email: string): Promise<JadwalSayaResponse> {
-    const res = await fetch(`${API_BASE_URL}/api/pertemuan/jadwal-saya?email=${encodeURIComponent(email)}`);
+  async getJadwalSaya(): Promise<JadwalSayaResponse> {
+    const res = await fetch(`${API_BASE_URL}/api/pertemuan/jadwal-saya`, { headers: authHeaders() });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat jadwal pribadi'));
     return res.json();
+  },
+
+  async logout(): Promise<void> {
+    const res = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal mengakhiri sesi login'));
   },
 
   async getRuangTersedia(params: {
@@ -1374,6 +1429,7 @@ export interface JadwalSayaKelas {
 }
 
 export interface JadwalSayaResponse {
+  published?: boolean;
   role: string;
   user_name: string;
   semester: { label: string; tgl_mulai: string; tgl_selesai: string } | null;

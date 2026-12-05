@@ -128,7 +128,7 @@ interface AppContextType {
   activePage: string;
   setActivePage: (page: string) => void;
   isLoggedIn: boolean;
-  login: (role?: UserRole, customUser?: User) => void;
+  login: (role?: UserRole, customUser?: User, token?: string) => void;
   logout: () => void;
   
   // Data State
@@ -324,11 +324,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       case 'dosen':
         return {
           id: 'u-dosen',
-          name: 'Dr. Eng. Rahmad, M.T.',
+          name: 'Dosen SI 01 (Placeholder)',
           email: 'dosen@it.unand.ac.id',
           role: 'dosen',
           roleLabel: 'Dosen Pengampu',
-          nipOrNim: '19820412 200812 1 003',
+          nipOrNim: 'SI-TBD-01',
           department: 'Departemen Sistem Informasi',
         };
       case 'mahasiswa':
@@ -374,7 +374,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     showToast(`Beralih ke peran: ${userToSet.name} (${resolvedRole.toUpperCase()})`, 'info');
   };
 
-  const login = (role?: UserRole, customUser?: User) => {
+  const login = (role?: UserRole, customUser?: User, token?: string) => {
+    if (token) sessionStorage.setItem('siprama_auth_token', token);
     setIsLoggedIn(true);
     if (role) {
       handleRoleChange(role, customUser);
@@ -386,6 +387,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const logout = () => {
+    void apiService.logout().catch((err) => {
+      console.error('Gagal mengakhiri sesi login di server:', err);
+    });
+    sessionStorage.removeItem('siprama_auth_token');
     const newLog: AuditLogItem = {
       id: `log-${Date.now()}`,
       timestamp: 'Baru saja',

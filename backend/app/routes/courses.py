@@ -4,11 +4,12 @@ Routes Master Mata Kuliah & Manajemen Kelas Penawaran (CRUD + Ekspor Excel/PDF/C
 
 import csv
 import io
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 
+from app.auth.service import get_optional_session_user, student_department_code
 from app.db.memory_store import data_store
 from app.dependencies import get_store
 from app.modul4_exports import build_offerings_excel, build_offerings_pdf
@@ -23,9 +24,16 @@ router = APIRouter(tags=["Courses & Classes"])
 
 
 @router.get("/api/courses")
-def list_courses(store=Depends(get_store)):
+def list_courses(
+    store=Depends(get_store),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
+):
     if hasattr(store, "get_courses"):
-        return store.get_courses()
+        courses = store.get_courses()
+        department = student_department_code(user)
+        if department:
+            courses = [course for course in courses if str(course.get("kode_prodi", "")).upper() == department]
+        return courses
     return []
 
 
@@ -60,7 +68,9 @@ def list_classes(
     room_type: Optional[str] = Query(None, description="Filter tipe ruang: Teori atau Lab"),
     include_cancelled: bool = Query(False, description="Sertakan kelas yang dibatalkan"),
     store=Depends(get_store),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
+    department = student_department_code(user) or department
     return store.get_classes(
         department=department,
         semester=semester,
@@ -74,7 +84,9 @@ def list_classes(
 def list_classes_below_quota(
     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),
     store=Depends(get_store),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
+    department = student_department_code(user) or department
     return store.get_below_quota_classes(department=department)
 
 
@@ -84,7 +96,9 @@ def export_classes_excel(
     semester: Optional[int] = Query(None, description="Filter semester"),
     include_cancelled: bool = Query(False, description="Sertakan kelas dibatalkan"),
     store=Depends(get_store),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
+    department = student_department_code(user) or department
     classes = store.get_classes(
         department=department,
         semester=semester,
@@ -116,7 +130,9 @@ def export_classes_pdf(
     semester: Optional[int] = Query(None, description="Filter semester"),
     include_cancelled: bool = Query(False, description="Sertakan kelas dibatalkan"),
     store=Depends(get_store),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
+    department = student_department_code(user) or department
     classes = store.get_classes(
         department=department,
         semester=semester,
@@ -147,7 +163,9 @@ def export_classes_csv(
     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),
     pure_only: bool = Query(False, description="Hanya kode prodi murni tanpa MWU/AND"),
     store=Depends(get_store),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
+    department = student_department_code(user) or department
     classes = store.get_classes(department=department)
     if pure_only:
         allowed_prefixes = {
@@ -186,8 +204,15 @@ def export_classes_csv(
 
 
 @router.get("/api/classes/{class_id}", response_model=ClassItem)
-def get_class_detail(class_id: str, store=Depends(get_store)):
+def get_class_detail(
+    class_id: str,
+    store=Depends(get_store),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
+):
     item = store.get_class(class_id)
+    department = student_department_code(user)
+    if item and department and item.department.upper() != department:
+        item = None
     if not item:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
