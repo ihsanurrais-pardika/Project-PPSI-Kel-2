@@ -214,6 +214,10 @@ function selectKelas(rows, academicYearStart = 2026) {
     const isEstimated = parseBool(row.enrolled_is_estimated);
     const requiresRoom = parseBool(row.requires_room);
     const isTransition = parseBool(row.is_transition_course);
+    const rawLecturerNames = (row.lecturer_names || '').trim();
+    const lecturerNames = rawLecturerNames.includes('/') && !rawLecturerNames.startsWith('Dosen MKWU')
+      ? rawLecturerNames.split('/').map((name) => name.trim()).filter(Boolean)
+      : rawLecturerNames ? [rawLecturerNames] : [];
 
     let statusKelas = 'TERBUKA';
     if (!requiresRoom) {
@@ -227,6 +231,8 @@ function selectKelas(rows, academicYearStart = 2026) {
       kode_kelas: kodeKelas,
       pengajuProdiCode: (row.department || 'FTI').toUpperCase().trim(),
       target_angkatan: academicYearStart - Math.floor((semester - 1) / 2),
+      lecturer_ids: (row.lecturer_ids || '').split(';').map((id) => id.trim()).filter(Boolean),
+      lecturer_names: lecturerNames,
       estimasi_mahasiswa: enrolledCount,
       jumlah_peserta: isEstimated ? 0 : enrolledCount,
       butuh_aksesibilitas: parseBool(row.requires_accessibility),

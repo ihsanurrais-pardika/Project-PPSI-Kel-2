@@ -2,8 +2,7 @@
 Layanan jadwal per pertemuan (tabel `pertemuan_kuliah`).
 
 - Jadwal pribadi dosen   : kelas dari `pengampu_kelas` (dosen.id_pengguna = akun login).
-- Jadwal pribadi mahasiswa: rombel angkatan, yaitu kelas pada prodi mahasiswa dengan
-  `kelas.target_angkatan = mahasiswa.tahun_masuk`.
+- Jadwal pribadi mahasiswa: semua kelas terjadwal pada program studi mahasiswa.
 - Nomor & tanggal pertemuan dihitung dari `semester_akademik.tgl_mulai` dan hari jadwal,
   sehingga dosen dan mahasiswa pada kelas yang sama melihat pertemuan yang sama.
 - Jadwal pengganti disimpan per pertemuan di `pertemuan_kuliah`
@@ -80,6 +79,20 @@ def _active_version(cursor) -> Optional[Dict[str, Any]]:
     return cursor.fetchone()
 
 
+def _published_version(cursor) -> Optional[Dict[str, Any]]:
+    """Hanya mengembalikan versi jadwal yang sudah disetujui WD1 dan dipublikasikan Admin."""
+    cursor.execute(
+        """
+        SELECT jv.id_versi, jv.id_semester, sa.tahun_ajaran, sa.jenis_semester, sa.tgl_mulai, sa.tgl_selesai
+        FROM jadwal_versi jv
+        JOIN semester_akademik sa ON sa.id_semester = jv.id_semester
+        WHERE jv.status_versi = 'RESMI' AND jv.tahap = 'PUBLIKASI'
+        ORDER BY jv.id_versi DESC LIMIT 1;
+        """
+    )
+    return cursor.fetchone()
+
+
 def _get_user(cursor, email: str) -> Dict[str, Any]:
     cursor.execute(
         "SELECT id_pengguna, email, nama_lengkap, peran FROM pengguna WHERE LOWER(email) = LOWER(%s) LIMIT 1;",
@@ -91,32 +104,32 @@ def _get_user(cursor, email: str) -> Dict[str, Any]:
     return user
 
 
-def _kelas_ids_for_user(cursor, user: Dict[str, Any]) -> Tuple[str, List[int]]:
+def _kelas_ids_for_user(cursor, user: Dict[str, Any], id_versi: Optional[int] = None) -> Tuple[str, List[int]]:
     """Kembalikan (peran, daftar id_kelas) milik pengguna."""
     uid = int(user["id_pengguna"])
     cursor.execute("SELECT id_mahasiswa, id_prodi, tahun_masuk FROM mahasiswa WHERE id_pengguna = %s LIMIT 1;", (uid,))
     mhs = cursor.fetchone()
     if mhs:
-        # Rombel angkatan: satu kelas per mata kuliah (kelas paralel pertama yang terjadwal)
+        target_vid = id_versi
+        if target_vid is None:
+            pub = _published_version(cursor)
+            target_vid = int(pub["id_versi"]) if pub else 0
+
+        id_prodi = int(mhs["id_prodi"])
+        if not target_vid:
+            return "mahasiswa", []
         cursor.execute(
             """
-            SELECT k.id_kelas, k.id_mk, k.kode_kelas,
-                   EXISTS(
-                       SELECT 1 FROM jadwal_kuliah jk
-                       WHERE jk.id_kelas = k.id_kelas
-                         AND jk.id_versi = (SELECT MAX(id_versi) FROM jadwal_versi)
-                   ) AS terjadwal
-            FROM kelas k
+            SELECT DISTINCT jk.id_kelas
+            FROM jadwal_kuliah jk
+            JOIN kelas k ON k.id_kelas = jk.id_kelas
             JOIN mata_kuliah mk ON mk.id_mk = k.id_mk
-            WHERE mk.id_prodi = %s AND k.target_angkatan = %s
-            ORDER BY k.id_mk, terjadwal DESC, k.kode_kelas ASC;
+            WHERE jk.id_versi = %s AND mk.id_prodi = %s
+            ORDER BY jk.id_kelas;
             """,
-            (int(mhs["id_prodi"]), int(mhs["tahun_masuk"])),
+            (target_vid, id_prodi),
         )
-        chosen: Dict[int, int] = {}
-        for r in cursor.fetchall():
-            chosen.setdefault(int(r["id_mk"]), int(r["id_kelas"]))
-        return "mahasiswa", list(chosen.values())
+        return "mahasiswa", [int(row["id_kelas"]) for row in cursor.fetchall()]
 
     cursor.execute("SELECT id_dosen FROM dosen WHERE id_pengguna = %s LIMIT 1;", (uid,))
     dsn = cursor.fetchone()
@@ -174,11 +187,19 @@ def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
     try:
         with conn.cursor() as cursor:
             user = _get_user(cursor, email)
-            peran, kelas_ids = _kelas_ids_for_user(cursor, user)
-            ver = _active_version(cursor)
+            ver = _published_version(cursor)
             if not ver:
-                return {"role": peran, "user_name": user["nama_lengkap"], "semester": None, "classes": []}
+                peran = "mahasiswa" if (user.get("peran") or "").upper() == "MAHASISWA" else ("dosen" if (user.get("peran") or "").upper() == "DOSEN" else "lainnya")
+                return {
+                    "published": False,
+                    "role": peran,
+                    "user_name": user["nama_lengkap"],
+                    "semester": None,
+                    "today": today.isoformat(),
+                    "classes": [],
+                }
 
+            peran, kelas_ids = _kelas_ids_for_user(cursor, user, id_versi=int(ver["id_versi"]))
             tgl_mulai, tgl_selesai = _to_date(ver["tgl_mulai"]), _to_date(ver["tgl_selesai"])
             semester = {
                 "label": f"{ver['tahun_ajaran']} {ver['jenis_semester']}",
@@ -186,7 +207,14 @@ def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
                 "tgl_selesai": tgl_selesai.isoformat(),
             }
             if not kelas_ids:
-                return {"role": peran, "user_name": user["nama_lengkap"], "semester": semester, "today": today.isoformat(), "classes": []}
+                return {
+                    "published": True,
+                    "role": peran,
+                    "user_name": user["nama_lengkap"],
+                    "semester": semester,
+                    "today": today.isoformat(),
+                    "classes": [],
+                }
 
             ph = ",".join(["%s"] * len(kelas_ids))
             cursor.execute(
@@ -307,6 +335,7 @@ def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
         })
 
     return {
+        "published": True,
         "role": peran,
         "user_name": user["nama_lengkap"],
         "semester": semester,

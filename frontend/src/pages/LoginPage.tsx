@@ -82,9 +82,9 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
   {
     id: 'usr-dosen',
     email: 'dosen@it.unand.ac.id',
-    nipOrNim: '19820412 200812 1 003',
+    nipOrNim: 'SI-TBD-01',
     password: 'dosenftiunand',
-    name: 'Dr. Eng. Rahmad, M.T.',
+    name: 'Dosen SI 01 (Placeholder)',
     role: 'dosen',
     roleLabel: 'Dosen Pengampu',
     department: 'Departemen Sistem Informasi',
@@ -100,6 +100,28 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     roleLabel: 'Mahasiswa Aktif',
     department: 'Sistem Informasi (BP 22)',
     icon: '🎒',
+  },
+  {
+    id: 'usr-mahasiswa-if',
+    email: 'mahasiswa.if@gmail.com',
+    nipOrNim: '2411532001',
+    password: 'mhsif123',
+    name: 'Mahasiswa Informatika',
+    role: 'mahasiswa',
+    roleLabel: 'Mahasiswa Informatika',
+    department: 'Departemen Informatika',
+    icon: '🖥️',
+  },
+  {
+    id: 'usr-mahasiswa-tk',
+    email: 'mahasiswa.tk@gmail.com',
+    nipOrNim: '2411512001',
+    password: 'mhstk123',
+    name: 'Mahasiswa Teknik Komputer',
+    role: 'mahasiswa',
+    roleLabel: 'Mahasiswa Teknik Komputer',
+    department: 'Departemen Teknik Komputer',
+    icon: '🔌',
   },
   {
     id: 'usr-admin',
@@ -164,7 +186,7 @@ export const LoginPage: React.FC = () => {
       if (response) {
         if (response.ok) {
           const data = await response.json();
-          login(data.user.role, data.user);
+          login(data.user.role, data.user, data.token);
           showToast(data.message || `Login berhasil sebagai ${data.role}`, 'success');
           return;
         } else {
