@@ -2387,10 +2387,14 @@ class MySQLDataStore:
                 vid = self._get_target_versi_id(cursor, version_id)
                 cursor.execute("SELECT * FROM jadwal_versi WHERE id_versi = %s FOR UPDATE;", (vid,))
                 ver = cursor.fetchone()
-                if (ver.get("status_versi") or "").upper() == "RESMI" or (ver.get("tahap") or "").upper() == "PUBLIKASI":
+                current_status = (ver.get("status_versi") or "").upper()
+                current_tahap = (ver.get("tahap") or "").upper()
+                if current_status == "RESMI" or current_tahap == "PUBLIKASI":
                     raise ValueError("Jadwal versi ini sudah dipublikasikan sebagai jadwal resmi.")
-                if (ver.get("status_versi") or "").upper() not in ("DRAFT", "REVISI"):
-                    raise ValueError("Jadwal hanya dapat diajukan saat berstatus draf atau revisi.")
+                if current_status == "DISETUJUI" or current_tahap == "DISETUJUI_WD1":
+                    raise ValueError("Jadwal versi ini sudah disetujui oleh Wakil Dekan I dan siap dipublikasikan.")
+                if current_status not in ("DRAFT", "REVISI", "MENUNGGU_PERSETUJUAN"):
+                    raise ValueError("Jadwal hanya dapat diajukan saat berstatus draf, revisi, atau menunggu persetujuan.")
                 cursor.execute("SELECT COUNT(*) AS total FROM jadwal_kuliah WHERE id_versi = %s;", (vid,))
                 if int(cursor.fetchone()["total"]) == 0:
                     raise ValueError("Draf jadwal kosong dan tidak dapat diajukan untuk persetujuan.")
@@ -2722,6 +2726,87 @@ class MySQLDataStore:
             "revision_note": active_rev or "",
             "history": history,
         }
+
+    def get_audit_logs(self, category: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 200))
+        logs: List[Dict[str, Any]] = []
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT db.id_bentrok, db.jenis_bentrok, db.deskripsi, db.status_bentrok,
+                           db.terdeteksi_pada, u.nama_lengkap AS actor_name, u.email AS actor_email
+                    FROM deteksi_bentrok db
+                    LEFT JOIN pengguna u ON db.id_penindak = u.id_pengguna
+                    ORDER BY db.id_bentrok DESC
+                    LIMIT %s;
+                    """,
+                    (safe_limit,),
+                )
+                for r in cursor.fetchall():
+                    is_wd = r["jenis_bentrok"] in ("CATATAN_WADEK1", "KEPUTUSAN_WADEK1")
+                    logs.append({
+                        "id": f"db-{r['id_bentrok']}",
+                        "category": "APPROVAL" if is_wd else "VALIDATION",
+                        "action": f"{r['jenis_bentrok']} ({r['status_bentrok']})",
+                        "description": r.get("deskripsi") or "",
+                        "actor_name": r.get("actor_name") or "Sistem",
+                        "actor_email": r.get("actor_email") or "",
+                        "timestamp": r["terdeteksi_pada"].isoformat() if r.get("terdeteksi_pada") else None,
+                    })
+
+                cursor.execute(
+                    """
+                    SELECT pj.id_perubahan, pj.hari_lama, pj.jam_mulai_lama, pj.hari_baru, pj.jam_mulai_baru,
+                           pj.alasan, pj.waktu_perubahan, u.nama_lengkap AS actor_name, u.email AS actor_email
+                    FROM perubahan_jadwal pj
+                    LEFT JOIN pengguna u ON pj.id_pengguna = u.id_pengguna
+                    ORDER BY pj.id_perubahan DESC
+                    LIMIT %s;
+                    """,
+                    (safe_limit,),
+                )
+                for r in cursor.fetchall():
+                    logs.append({
+                        "id": f"sch-{r['id_perubahan']}",
+                        "category": "SCHEDULE",
+                        "action": f"Perubahan Jadwal ({r['hari_lama']} -> {r['hari_baru']})",
+                        "description": r.get("alasan") or "",
+                        "actor_name": r.get("actor_name") or "Admin",
+                        "actor_email": r.get("actor_email") or "",
+                        "timestamp": r["waktu_perubahan"].isoformat() if r.get("waktu_perubahan") else None,
+                    })
+
+                cursor.execute(
+                    """
+                    SELECT pk.id_perubahan, pk.jenis_perubahan, pk.nilai_lama, pk.nilai_baru,
+                           pk.alasan, pk.waktu_perubahan, u.nama_lengkap AS actor_name, u.email AS actor_email
+                    FROM perubahan_kebutuhan pk
+                    LEFT JOIN pengguna u ON pk.id_pengguna = u.id_pengguna
+                    ORDER BY pk.id_perubahan DESC
+                    LIMIT %s;
+                    """,
+                    (safe_limit,),
+                )
+                for r in cursor.fetchall():
+                    logs.append({
+                        "id": f"need-{r['id_perubahan']}",
+                        "category": "DEPARTEMEN",
+                        "action": r.get("jenis_perubahan") or "Perubahan Kebutuhan",
+                        "description": r.get("alasan") or f"{r.get('nilai_lama') or ''} -> {r.get('nilai_baru') or ''}",
+                        "actor_name": r.get("actor_name") or "Departemen",
+                        "actor_email": r.get("actor_email") or "",
+                        "timestamp": r["waktu_perubahan"].isoformat() if r.get("waktu_perubahan") else None,
+                    })
+        finally:
+            conn.close()
+
+        if category:
+            c_up = category.strip().upper()
+            logs = [lg for lg in logs if lg["category"] == c_up]
+        logs.sort(key=lambda x: str(x.get("timestamp") or ""), reverse=True)
+        return logs[:safe_limit]
 
     def _resolve_admin_actor_id(self, cursor, actor_email: Optional[str] = None) -> Optional[int]:
         if actor_email:

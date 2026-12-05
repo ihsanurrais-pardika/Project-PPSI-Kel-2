@@ -8,6 +8,7 @@ export interface User {
   roleLabel?: string;
   nipOrNim: string;
   department?: string;
+  departmentCode?: string;
   defaultDashboard?: string;
   avatar?: string;
 }
