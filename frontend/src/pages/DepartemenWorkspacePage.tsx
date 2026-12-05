@@ -212,6 +212,8 @@ export const DepartemenWorkspacePage: React.FC = () => {
 
   // Fallback Modal State (Offline mock mode)
   const [classActionCourse, setClassActionCourse] = useState<CourseOffering | null>(null);
+  // Usulan mata kuliah yang menunggu konfirmasi hapus
+  const [deleteTargetCourse, setDeleteTargetCourse] = useState<CourseOffering | null>(null);
   const [newClassName, setNewClassName] = useState('Kelas C');
   const [newClassCapacity, setNewClassCapacity] = useState(40);
 
@@ -1252,7 +1254,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => deleteCourse(c.id)}
+                                  onClick={() => setDeleteTargetCourse(c)}
                                   title="Hapus Usulan"
                                   className="p-1 text-rose-500 hover:bg-rose-50 rounded"
                                 >
@@ -2147,6 +2149,48 @@ export const DepartemenWorkspacePage: React.FC = () => {
                     className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg disabled:opacity-50"
                   >
                     Ya, Batalkan Kelas
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Modal Konfirmasi Hapus Usulan Mata Kuliah */}
+          {deleteTargetCourse && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+              <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-rose-200 p-5 space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-xl bg-rose-100 text-rose-700 shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-sm text-slate-900">
+                      Hapus Usulan {deleteTargetCourse.code}?
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {deleteTargetCourse.name} ({deleteTargetCourse.classes.length} kelas) akan dihapus dari daftar usulan
+                      mata kuliah departemen.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTargetCourse(null)}
+                    className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteCourse(deleteTargetCourse.id);
+                      setDeleteTargetCourse(null);
+                    }}
+                    className="px-4 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
+                  >
+                    Ya, Hapus Usulan
                   </button>
                 </div>
               </div>
