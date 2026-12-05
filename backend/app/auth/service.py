@@ -3,10 +3,106 @@ Layanan Autentikasi Pengguna Berbasis Database MySQL (siprama_db).
 Memverifikasi kredensial email/username/NIDN/NIM beserta bcrypt hash password dan role.
 """
 
+import secrets
+from typing import Any, Callable, Dict, Optional
+
 import bcrypt
 import pymysql
+from fastapi import Header, HTTPException, status
 
 from app.db.connection import get_db_connection
+
+# Active server-side session store: token -> user_data dict
+ACTIVE_SESSIONS: Dict[str, Dict[str, Any]] = {}
+
+
+def issue_session_token(user_data: Dict[str, Any]) -> str:
+    """Menerbitkan token sesi aktif untuk user yang berhasil login."""
+    role = user_data.get("role", "user")
+    uid = user_data.get("id", "0")
+    token = f"siprama-token-{role}-{uid}-{secrets.token_hex(12)}"
+    ACTIVE_SESSIONS[token] = dict(user_data)
+    return token
+
+
+def revoke_session_token(token: Optional[str]) -> bool:
+    """Mencabut token sesi saat logout."""
+    if not token:
+        return False
+    clean = token.strip()
+    if clean.lower().startswith("bearer "):
+        clean = clean[7:].strip()
+    return ACTIVE_SESSIONS.pop(clean, None) is not None
+
+
+def extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
+    if not authorization:
+        return None
+    parts = authorization.strip().split(" ", 1)
+    if len(parts) == 2 and parts[0].lower() == "bearer":
+        return parts[1].strip()
+    return authorization.strip()
+
+
+def get_session_user(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    """Dependency FastAPI: memastikan request membawa token sesi aktif (401 jika tidak)."""
+    token = extract_bearer_token(authorization)
+    if not token or token not in ACTIVE_SESSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Autentikasi diperlukan atau sesi telah berakhir.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return ACTIVE_SESSIONS[token]
+
+
+def get_optional_session_user(
+    authorization: Optional[str] = Header(default=None),
+) -> Optional[Dict[str, Any]]:
+    """Resolve a session when supplied, while preserving public read endpoints."""
+    if not authorization:
+        return None
+    token = extract_bearer_token(authorization)
+    if not token or token not in ACTIVE_SESSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Autentikasi diperlukan atau sesi telah berakhir.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return ACTIVE_SESSIONS[token]
+
+
+def student_department_code(user: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Return the department code captured from the user's database record."""
+    if not user or (user.get("role") or "").strip().lower() != "mahasiswa":
+        return None
+    department = (user.get("departmentCode") or "").strip().upper()
+    if department not in {"SI", "IF", "TK"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Jurusan akun mahasiswa tidak valid atau belum terdaftar.",
+        )
+    return department
+
+
+def require_roles(*allowed_roles: str) -> Callable[..., Dict[str, Any]]:
+    """Dependency RBAC FastAPI: 401 jika belum login, 403 jika peran tidak diizinkan."""
+    allowed = {r.strip().lower() for r in allowed_roles}
+
+    def _checker(user: Dict[str, Any] = Header(default=None)) -> Dict[str, Any]:  # pragma: no cover
+        return user
+
+    def _dependency(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+        user = get_session_user(authorization)
+        user_role = (user.get("role") or "").strip().lower()
+        if allowed and user_role not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Akses ditolak: peran '{user_role}' tidak memiliki izin untuk aksi ini.",
+            )
+        return user
+
+    return _dependency
 
 
 def count_users_in_db() -> int:
@@ -110,9 +206,9 @@ def authenticate_from_database(identifier: str, password: str):
                 p.email,
                 p.peran,
                 p.status_aktif,
-                pr.kode_prodi,
-                pr.nama_prodi,
-                pr.nama_departemen,
+                COALESCE(mps.kode_prodi, pr.kode_prodi) AS kode_prodi,
+                COALESCE(mps.nama_prodi, pr.nama_prodi) AS nama_prodi,
+                COALESCE(mps.nama_departemen, pr.nama_departemen) AS nama_departemen,
                 d.nidn AS dosen_nidn,
                 d.jabatan_struktural,
                 m.nim AS mahasiswa_nim
@@ -120,6 +216,7 @@ def authenticate_from_database(identifier: str, password: str):
             LEFT JOIN program_studi pr ON p.id_prodi = pr.id_prodi
             LEFT JOIN dosen d ON p.id_pengguna = d.id_pengguna
             LEFT JOIN mahasiswa m ON p.id_pengguna = m.id_pengguna
+            LEFT JOIN program_studi mps ON m.id_prodi = mps.id_prodi
             WHERE LOWER(p.email) = %s 
                OR LOWER(p.username) = %s
                OR REPLACE(LOWER(IFNULL(d.nidn, '')), ' ', '') = %s
@@ -190,9 +287,11 @@ def authenticate_from_database(identifier: str, password: str):
             "role": role,
             "roleLabel": role_labels.get(role, user_row["peran"]),
             "department": dept_name,
+            "departmentCode": user_row.get("kode_prodi"),
             "defaultDashboard": default_dashboards.get(role, "dashboard_admin"),
         }
 
+        token = issue_session_token(user_data)
         print(f"[AUTH-DB] Autentikasi BERHASIL dari database MySQL: {user_data['name']} ({role})")
         return {
             "success": True,
@@ -201,7 +300,8 @@ def authenticate_from_database(identifier: str, password: str):
             "role": role,
             "defaultDashboard": user_data["defaultDashboard"],
             "user": user_data,
-            "token": f"siprama-token-{role}-{user_row['id_pengguna']}",
+            "token": token,
+            "token_type": "bearer",
         }
 
     except pymysql.MySQLError as err:

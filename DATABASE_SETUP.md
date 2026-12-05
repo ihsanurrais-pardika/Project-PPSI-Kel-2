@@ -21,7 +21,7 @@ persetujuan, konflik, audit log, dan parameter algoritma GA.
    npm install
    ```
 
-4. Buat dan terapkan migrasi pertama, lalu seed akun superadmin:
+4. Buat dan terapkan migrasi pertama, lalu seed akun superadmin serta akun uji:
 
    ```powershell
    npm run db:setup
@@ -31,7 +31,17 @@ persetujuan, konflik, audit log, dan parameter algoritma GA.
    Jika password kosong atau kurang dari 12 karakter, seed membuat password
    acak dan menampilkannya satu kali di output terminal. Simpan password itu
    dengan aman. Password di database disimpan sebagai bcrypt hash. Seed aman
-   dijalankan kembali: akun yang sudah ada tidak diubah.
+   dijalankan kembali.
+
+   Seed juga membuat akun uji mahasiswa berikut:
+
+   | Jurusan | Email | Password |
+   | --- | --- | --- |
+   | Informatika | `mahasiswa.if@gmail.com` | `mhsif123` |
+   | Teknik Komputer | `mahasiswa.tk@gmail.com` | `mhstk123` |
+
+   Gunakan kredensial tersebut hanya untuk pengujian lokal dan ganti sebelum
+   deployment.
 
 ## Perubahan skema berikutnya
 
@@ -41,6 +51,9 @@ sudah dibuat di server, gunakan `npm run db:deploy`.
 
 `npm run db:seed` menjalankan seed secara terpisah dan
 `npm run db:studio` membuka Prisma Studio.
+Seed menghubungkan kelas ke dosen dari CSV agar jadwal pribadi dosen dapat
+ditampilkan. Setelah memperbarui seeder, jalankan kembali `npm run db:seed`.
 
-Frontend saat ini masih memakai data mock; skema dan akun ini menyiapkan lapisan
-database, tetapi belum menghubungkan komponen frontend ke API backend.
+Login dan jadwal pribadi mahasiswa menggunakan API backend. Mata kuliah dan
+jadwal yang dikirim untuk mahasiswa dibatasi berdasarkan program studi akun
+yang tersimpan di database.

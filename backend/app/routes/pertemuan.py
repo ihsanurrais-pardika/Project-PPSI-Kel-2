@@ -4,18 +4,24 @@ Routes Jadwal per Pertemuan & Jadwal Pengganti (tabel pertemuan_kuliah).
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app import pertemuan_service
+from app.auth.service import get_session_user
 from app.schemas.requests import BatalPenggantiPayload, PenggantiPayload
 
 router = APIRouter(tags=["Pertemuan"])
 
 
 @router.get("/api/pertemuan/jadwal-saya")
-def get_jadwal_saya(email: str = Query(..., description="Email akun dosen/mahasiswa")):
+def get_jadwal_saya(user: dict = Depends(get_session_user)):
+    if (user.get("role") or "").strip().lower() not in {"mahasiswa", "dosen"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Jadwal pribadi hanya tersedia untuk akun mahasiswa atau dosen.",
+        )
     try:
-        return pertemuan_service.get_jadwal_saya(email)
+        return pertemuan_service.get_jadwal_saya(user["email"])
     except pertemuan_service.PertemuanError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 

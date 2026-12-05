@@ -262,6 +262,7 @@ export const JadwalTerpaduPage: React.FC = () => {
   const [semesterLabel, setSemesterLabel] = useState<string | null>(null);
   const [semesterRange, setSemesterRange] = useState<{ mulai: string; selesai: string } | null>(null);
   const [dbPersonalError, setDbPersonalError] = useState<string | null>(null);
+  const [isSchedulePublished, setIsSchedulePublished] = useState<boolean>(true);
   // Minggu yang ditampilkan pada jadwal pribadi (Senin, YYYY-MM-DD)
   const [weekStart, setWeekStart] = useState<string>(() => buildWeekDateMapping().Senin.dateStr);
   const weekDates = useMemo(() => {
@@ -302,8 +303,9 @@ export const JadwalTerpaduPage: React.FC = () => {
   const loadJadwalSaya = React.useCallback(() => {
     if (!isPersonalRole || backendStatus !== 'connected' || !currentUser.email) return;
     apiService
-      .getJadwalSaya(currentUser.email)
+      .getJadwalSaya()
       .then((res) => {
+        setIsSchedulePublished(res.published !== false);
         setDbClasses(res.classes);
         setSemesterLabel(res.semester?.label || null);
         setSemesterRange(res.semester ? { mulai: res.semester.tgl_mulai, selesai: res.semester.tgl_selesai } : null);
@@ -787,8 +789,14 @@ export const JadwalTerpaduPage: React.FC = () => {
       )}
       {isPersonalRole && dbPersonal && dbPersonal.length === 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-          Belum ada kelas yang terhubung dengan akun Anda di database
-          {currentRole === 'dosen' ? ' (tabel pengampu_kelas).' : ' (rombel angkatan pada prodi Anda).'}
+          {!isSchedulePublished
+            ? 'Jadwal perkuliahan resmi belum dipublikasikan oleh Admin Fakultas. Jadwal akan muncul otomatis setelah disetujui Wakil Dekan I dan dipublikasikan.'
+            : (
+              <>
+                Belum ada kelas yang terhubung dengan akun Anda di database
+                {currentRole === 'dosen' ? ' (tabel pengampu_kelas).' : ' (rombel angkatan pada prodi Anda).'}
+              </>
+            )}
         </div>
       )}
 

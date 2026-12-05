@@ -609,7 +609,7 @@ export const HeatmapRuangPage: React.FC = () => {
   const loadMyClasses = useCallback(() => {
     if (currentRole !== 'dosen' || !isDbConnected || !currentUser.email) return;
     apiService
-      .getJadwalSaya(currentUser.email)
+      .getJadwalSaya()
       .then((res) => setMyClasses(res.classes))
       .catch(() => setMyClasses([]));
   }, [currentRole, isDbConnected, currentUser.email]);

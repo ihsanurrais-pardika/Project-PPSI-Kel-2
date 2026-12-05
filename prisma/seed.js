@@ -1,10 +1,87 @@
 require('dotenv').config({ path: require('node:path').resolve(__dirname, '..', '.env') });
 
+const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { PrismaClient } = require('@prisma/client');
 const { loadCsvSeedData } = require('./csvSeedMapper');
 
 const prisma = new PrismaClient();
+
+async function getOrCreateCsvLecturer(lecturerId, lecturerName, idProdi, lecturerCache) {
+  const nidn = lecturerId.trim().slice(0, 30);
+  const name = lecturerName.trim().slice(0, 150);
+  if (!nidn || !name || /^semua dosen\b/i.test(name)) return null;
+  if (lecturerCache.has(nidn)) return lecturerCache.get(nidn);
+
+  const existingByNidn = await prisma.dosen.findUnique({
+    where: { nidn },
+    select: { id_dosen: true },
+  });
+  if (existingByNidn) {
+    lecturerCache.set(nidn, existingByNidn.id_dosen);
+    return existingByNidn.id_dosen;
+  }
+
+  const existingUser = await prisma.pengguna.findFirst({
+    where: { nama_lengkap: name, peran: 'DOSEN' },
+    select: { id_pengguna: true },
+  });
+  if (existingUser) {
+    const existingByUser = await prisma.dosen.findUnique({
+      where: { id_pengguna: existingUser.id_pengguna },
+      select: { id_dosen: true },
+    });
+    if (existingByUser) {
+      lecturerCache.set(nidn, existingByUser.id_dosen);
+      return existingByUser.id_dosen;
+    }
+  }
+
+  const key = crypto.createHash('sha256').update(nidn).digest('hex').slice(0, 12);
+  const email = `csv.dosen.${key}@dosen.siprama.local`;
+  const username = `csv_dosen_${key}`;
+  const user = existingUser || await prisma.pengguna.upsert({
+    where: { email },
+    update: {
+      id_prodi: idProdi,
+      nama_lengkap: name,
+      peran: 'DOSEN',
+      status_aktif: true,
+    },
+    create: {
+      id_prodi: idProdi,
+      username,
+      email,
+      password_hash: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10),
+      nama_lengkap: name,
+      peran: 'DOSEN',
+      status_aktif: true,
+    },
+    select: { id_pengguna: true },
+  });
+
+  const existingForUser = await prisma.dosen.findUnique({
+    where: { id_pengguna: user.id_pengguna },
+    select: { id_dosen: true },
+  });
+  if (existingForUser) {
+    lecturerCache.set(nidn, existingForUser.id_dosen);
+    return existingForUser.id_dosen;
+  }
+
+  const dosen = await prisma.dosen.create({
+    data: {
+      id_pengguna: user.id_pengguna,
+      id_prodi: idProdi,
+      nidn,
+      jabatan_struktural: 'Dosen Pengampu',
+      maks_sks_harian: 12,
+    },
+    select: { id_dosen: true },
+  });
+  lecturerCache.set(nidn, dosen.id_dosen);
+  return dosen.id_dosen;
+}
 
 const OFFICIAL_ROLES_SEED = [
   {
@@ -52,9 +129,9 @@ const OFFICIAL_ROLES_SEED = [
     username: 'dosen',
     email: 'dosen@it.unand.ac.id',
     password: 'dosenftiunand',
-    nama: 'Dr. Eng. Rahmad, M.T.',
+    nama: 'Dosen SI 01 (Placeholder)',
     peran: 'DOSEN',
-    nip: '19820412 200812 1 003',
+    nip: 'SI-TBD-01',
     jabatan: 'Dosen Pengampu',
   },
   {
@@ -66,6 +143,26 @@ const OFFICIAL_ROLES_SEED = [
     peran: 'MAHASISWA',
     nim: '2311522001',
     tahun_masuk: 2023,
+  },
+  {
+    kode_prodi: 'IF',
+    username: 'mhsif',
+    email: 'mahasiswa.if@gmail.com',
+    password: 'mhsif123',
+    nama: 'Mahasiswa Informatika',
+    peran: 'MAHASISWA',
+    nim: '2411532001',
+    tahun_masuk: 2024,
+  },
+  {
+    kode_prodi: 'TK',
+    username: 'mhstk',
+    email: 'mahasiswa.tk@gmail.com',
+    password: 'mhstk123',
+    nama: 'Mahasiswa Teknik Komputer',
+    peran: 'MAHASISWA',
+    nim: '2411512001',
+    tahun_masuk: 2024,
   },
 ];
 
@@ -291,6 +388,7 @@ async function main() {
     semesterRecord = await prisma.semesterAkademik.create({ data: semesterPayload });
   }
 
+  const csvLecturerCache = new Map();
   for (const kls of kelasList) {
     const idMk = mkIdByKode[kls.kode_mk];
     const idPengaju = pengajuByProdi[kls.pengajuProdiCode] || superadminUser.id_pengguna;
@@ -312,13 +410,39 @@ async function main() {
       butuh_aksesibilitas: kls.butuh_aksesibilitas,
       status_kelas: kls.status_kelas,
     };
+    let kelasRecord;
     if (existingKelas) {
-      await prisma.kelas.update({
+      kelasRecord = await prisma.kelas.update({
         where: { id_kelas: existingKelas.id_kelas },
         data: kelasData,
       });
     } else {
-      await prisma.kelas.create({ data: kelasData });
+      kelasRecord = await prisma.kelas.create({ data: kelasData });
+    }
+
+    await prisma.pengampuKelas.deleteMany({ where: { id_kelas: kelasRecord.id_kelas } });
+    const lecturerAssignments = [];
+    const seenLecturers = new Set();
+    for (let index = 0; index < kls.lecturer_names.length; index += 1) {
+      const lecturerName = kls.lecturer_names[index];
+      const lecturerId = kls.lecturer_ids[index] || `CSV-${lecturerName}`;
+      const idDosen = await getOrCreateCsvLecturer(
+        lecturerId,
+        lecturerName,
+        prodiMap[kls.pengajuProdiCode] || prodiMap.SI,
+        csvLecturerCache,
+      );
+      if (idDosen && !seenLecturers.has(idDosen)) {
+        seenLecturers.add(idDosen);
+        lecturerAssignments.push({
+          id_kelas: kelasRecord.id_kelas,
+          id_dosen: idDosen,
+          peran_pengampu: lecturerAssignments.length === 0 ? 'PJMK' : 'TANDEM',
+        });
+      }
+    }
+    if (lecturerAssignments.length > 0) {
+      await prisma.pengampuKelas.createMany({ data: lecturerAssignments });
     }
   }
   console.log(`  ✓ Semester ${semesterRecord.tahun_ajaran} (${semesterRecord.jenis_semester}) & ${kelasList.length} Kelas berhasil disinkronkan.`);

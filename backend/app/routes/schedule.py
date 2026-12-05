@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.auth.service import get_optional_session_user, student_department_code
 from app.db.mysql_store import mysql_store
 from app.dependencies import get_store
 from app.engine.diagnostics import ScheduleDiagnostics
@@ -225,6 +226,125 @@ def update_schedule_item(jadwal_id: str, req: UpdateScheduleItemRequest, store=D
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
+
+@router.get("/api/portal/schedule")
+def get_portal_official_schedule(
+    department: Optional[str] = None,
+    semester: Optional[int] = None,
+    day: Optional[str] = None,
+    lecturer: Optional[str] = None,
+    search: Optional[str] = None,
+    store=Depends(get_store),
+    user: Optional[dict] = Depends(get_optional_session_user),
+):
+    """
+    Endpoint Portal Akademik (F-12 & F-20):
+    Hanya menampilkan jadwal yang sudah disetujui WD1 dan dipublikasikan (status_versi = RESMI).
+    """
+    if hasattr(store, "get_published_schedule"):
+        published = store.get_published_schedule()
+    else:
+        latest = getattr(store, "latest_schedule_result", None)
+        published = latest if (latest and getattr(latest, "status_versi", None) == "RESMI") else None
+
+    if not published:
+        return {
+            "published": False,
+            "version_id": None,
+            "version_number": None,
+            "semester_label": None,
+            "approval_status": "Belum Dipublikasikan",
+            "total": 0,
+            "items": [],
+        }
+
+    department = student_department_code(user) or department
+    items = list(published.schedule or [])
+    if department:
+        d_clean = department.strip().upper()
+        items = [it for it in items if it.department.upper() == d_clean]
+    if semester is not None:
+        items = [it for it in items if it.semester == semester]
+    if day:
+        day_clean = day.strip().lower()
+        items = [it for it in items if it.day.lower() == day_clean]
+    if lecturer:
+        lec_q = lecturer.strip().lower()
+        items = [it for it in items if any(lec_q in l.lower() for l in it.lecturer_names)]
+    if search:
+        sq = search.strip().lower()
+        items = [
+            it for it in items
+            if sq in it.course_code.lower()
+            or sq in it.course_name.lower()
+            or sq in it.room_name.lower()
+            or any(sq in l.lower() for l in it.lecturer_names)
+        ]
+
+    enriched = []
+    for it in items:
+        row = it.model_dump()
+        bld = it.building or "Gedung FTI"
+        row["navigation"] = {
+            "room_id": it.room_id,
+            "room_code": it.room_name,
+            "building": bld,
+            "floor": it.floor,
+            "navigation_summary": f"{bld}, Lantai {it.floor} — Ruang {it.room_name}",
+        }
+        enriched.append(row)
+
+    return {
+        "published": True,
+        "version_id": published.version_id,
+        "version_number": published.version_number,
+        "semester_label": published.semester_label,
+        "approval_status": published.approval_status or "Resmi",
+        "total": len(enriched),
+        "items": enriched,
+    }
+
+
+@router.get("/api/schedule/approval-history")
+def get_schedule_approval_history(version_id: Optional[int] = None, store=Depends(get_store)):
+    """Mengembalikan riwayat keputusan persetujuan Wakil Dekan I."""
+    if not hasattr(store, "get_approval_status"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur riwayat keputusan tidak tersedia.")
+    try:
+        data = store.get_approval_status(version_id=version_id)
+        return {
+            "version_id": data.get("version_id"),
+            "version_number": data.get("version_number"),
+            "approval_status": data.get("approval_status"),
+            "decided_by": data.get("decided_by"),
+            "decided_at": data.get("decided_at"),
+            "published_by": data.get("published_by"),
+            "published_at": data.get("published_at"),
+            "revision_note": data.get("revision_note", ""),
+            "history": data.get("history", []),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@router.get("/api/audit-logs")
+def get_audit_logs(
+    category: Optional[str] = None,
+    limit: int = 50,
+    actor_role: Optional[str] = None,
+    store=Depends(get_store),
+):
+    """Endpoint Audit Log Terpusat (NF-09) dengan kontrol RBAC untuk peran pengelola."""
+    if actor_role and actor_role.strip().lower() not in ("admin", "superadmin", "wadek1", "wadek_1"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: hanya Admin atau Wakil Dekan I yang dapat melihat audit log sistem.",
+        )
+    if not hasattr(store, "get_audit_logs"):
+        return {"total": 0, "items": []}
+    items = store.get_audit_logs(category=category, limit=limit)
+    return {"total": len(items), "items": items}
+
     if not res:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Item jadwal {jadwal_id} tidak ditemukan.")
     if isinstance(res, dict):
@@ -258,3 +378,122 @@ def swap_schedule_items(req: SwapScheduleItemsRequest, store=Depends(get_store))
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.get("/api/portal/schedule")
+def get_portal_official_schedule(
+    department: Optional[str] = None,
+    semester: Optional[int] = None,
+    day: Optional[str] = None,
+    lecturer: Optional[str] = None,
+    search: Optional[str] = None,
+    store=Depends(get_store),
+    user: Optional[dict] = Depends(get_optional_session_user),
+):
+    """
+    Endpoint Portal Akademik (F-12 & F-20):
+    Hanya menampilkan jadwal yang sudah disetujui WD1 dan dipublikasikan (status_versi = RESMI).
+    """
+    if hasattr(store, "get_published_schedule"):
+        published = store.get_published_schedule()
+    else:
+        latest = getattr(store, "latest_schedule_result", None)
+        published = latest if (latest and getattr(latest, "status_versi", None) == "RESMI") else None
+
+    if not published:
+        return {
+            "published": False,
+            "version_id": None,
+            "version_number": None,
+            "semester_label": None,
+            "approval_status": "Belum Dipublikasikan",
+            "total": 0,
+            "items": [],
+        }
+
+    department = student_department_code(user) or department
+    items = list(published.schedule or [])
+    if department:
+        d_clean = department.strip().upper()
+        items = [it for it in items if it.department.upper() == d_clean]
+    if semester is not None:
+        items = [it for it in items if it.semester == semester]
+    if day:
+        day_clean = day.strip().lower()
+        items = [it for it in items if it.day.lower() == day_clean]
+    if lecturer:
+        lec_q = lecturer.strip().lower()
+        items = [it for it in items if any(lec_q in l.lower() for l in it.lecturer_names)]
+    if search:
+        sq = search.strip().lower()
+        items = [
+            it for it in items
+            if sq in it.course_code.lower()
+            or sq in it.course_name.lower()
+            or sq in it.room_name.lower()
+            or any(sq in l.lower() for l in it.lecturer_names)
+        ]
+
+    enriched = []
+    for it in items:
+        row = it.model_dump()
+        bld = it.building or "Gedung FTI"
+        row["navigation"] = {
+            "room_id": it.room_id,
+            "room_code": it.room_name,
+            "building": bld,
+            "floor": it.floor,
+            "navigation_summary": f"{bld}, Lantai {it.floor} — Ruang {it.room_name}",
+        }
+        enriched.append(row)
+
+    return {
+        "published": True,
+        "version_id": published.version_id,
+        "version_number": published.version_number,
+        "semester_label": published.semester_label,
+        "approval_status": published.approval_status or "Resmi",
+        "total": len(enriched),
+        "items": enriched,
+    }
+
+
+@router.get("/api/schedule/approval-history")
+def get_schedule_approval_history(version_id: Optional[int] = None, store=Depends(get_store)):
+    """Mengembalikan riwayat keputusan persetujuan Wakil Dekan I."""
+    if not hasattr(store, "get_approval_status"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur riwayat keputusan tidak tersedia.")
+    try:
+        data = store.get_approval_status(version_id=version_id)
+        return {
+            "version_id": data.get("version_id"),
+            "version_number": data.get("version_number"),
+            "approval_status": data.get("approval_status"),
+            "decided_by": data.get("decided_by"),
+            "decided_at": data.get("decided_at"),
+            "published_by": data.get("published_by"),
+            "published_at": data.get("published_at"),
+            "revision_note": data.get("revision_note", ""),
+            "history": data.get("history", []),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@router.get("/api/audit-logs")
+def get_audit_logs(
+    category: Optional[str] = None,
+    limit: int = 50,
+    actor_role: Optional[str] = None,
+    store=Depends(get_store),
+):
+    """Endpoint Audit Log Terpusat (NF-09) dengan kontrol RBAC untuk peran pengelola."""
+    if actor_role and actor_role.strip().lower() not in ("admin", "superadmin", "wadek1", "wadek_1"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: hanya Admin atau Wakil Dekan I yang dapat melihat audit log sistem.",
+        )
+    if not hasattr(store, "get_audit_logs"):
+        return {"total": 0, "items": []}
+    items = store.get_audit_logs(category=category, limit=limit)
+    return {"total": len(items), "items": items}
