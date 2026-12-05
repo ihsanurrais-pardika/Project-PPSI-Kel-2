@@ -338,8 +338,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           email: 'ihsan@gmail.com',
           role: 'mahasiswa',
           roleLabel: 'Mahasiswa Aktif',
-          nipOrNim: '2211522001',
-          department: 'Sistem Informasi (BP 22)',
+          nipOrNim: '2311522001',
+          department: 'Sistem Informasi (BP 23)',
         };
     }
   };
@@ -356,16 +356,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       departemen_if: 'kebutuhan_departemen',
       departemen_tk: 'kebutuhan_departemen',
       dosen: 'jadwal_kuliah',
-      mahasiswa: 'jadwal_kuliah',
+      mahasiswa: 'ketersediaan_ruang',
     };
 
     setCurrentRole(resolvedRole);
     setCurrentUser(userToSet);
-    // Halaman portal akademik sudah dihapus: dosen & mahasiswa langsung ke halaman jadwal
+    // Halaman portal akademik sudah dihapus. Mahasiswa selalu ke Ketersediaan Ruang
+    // (satu-satunya menu mahasiswa) agar menu sidebar langsung terpilih, walau server
+    // masih mengirim defaultDashboard lama.
     const landing =
-      userToSet.defaultDashboard && userToSet.defaultDashboard !== 'portal_akademik'
-        ? userToSet.defaultDashboard
-        : defaultPages[resolvedRole];
+      resolvedRole === 'mahasiswa'
+        ? defaultPages.mahasiswa
+        : userToSet.defaultDashboard && userToSet.defaultDashboard !== 'portal_akademik'
+          ? userToSet.defaultDashboard
+          : defaultPages[resolvedRole];
     setActivePage(landing);
     showToast(`Beralih ke peran: ${userToSet.name} (${resolvedRole.toUpperCase()})`, 'info');
   };

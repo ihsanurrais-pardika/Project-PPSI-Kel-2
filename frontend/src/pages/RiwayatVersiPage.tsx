@@ -131,15 +131,31 @@ export const RiwayatVersiPage: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-            Riwayat Versi Jadwal &amp; Log Sistem
-          </h2>
-          <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-            Buka kembali versi jadwal yang pernah disusun, bandingkan skor penaltinya, atau muat versi lama ke kalender dan generator.
-          </p>
+      {/* Tab navigasi (kiri) & aksi (kanan) dalam satu baris */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setActiveTab('versions')}
+            className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors tabular-nums ${
+              activeTab === 'versions'
+                ? 'bg-white text-blue-700 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Daftar Versi Jadwal ({versions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('audit')}
+            className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors tabular-nums ${
+              activeTab === 'audit'
+                ? 'bg-white text-blue-700 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Log Aktivitas ({auditLogs.length})
+          </button>
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -161,32 +177,6 @@ export const RiwayatVersiPage: React.FC = () => {
             <span>Susun Versi Baru</span>
           </button>
         </div>
-      </div>
-
-      {/* Tab Navigasi */}
-      <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
-        <button
-          type="button"
-          onClick={() => setActiveTab('versions')}
-          className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors tabular-nums ${
-            activeTab === 'versions'
-              ? 'bg-white text-blue-700 shadow-2xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          Daftar Versi Jadwal ({versions.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('audit')}
-          className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors tabular-nums ${
-            activeTab === 'audit'
-              ? 'bg-white text-blue-700 shadow-2xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          Log Aktivitas ({auditLogs.length})
-        </button>
       </div>
 
       {/* TAB 1: DAFTAR VERSI JADWAL & PRATINJAU */}

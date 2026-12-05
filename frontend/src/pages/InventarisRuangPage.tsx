@@ -250,38 +250,38 @@ export const InventarisRuangPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Ruang Terdata</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Total Ruang Terdata</span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
               <Boxes className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{rooms.length}</span>
-            <span className="text-xs text-slate-500">Ruangan</span>
+            <span className="text-xl font-bold text-slate-900">{rooms.length}</span>
+            <span className="text-xs font-medium text-slate-500">Ruangan</span>
           </div>
         </div>
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ruang Gedung H</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Ruang Gedung H</span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <Building2 className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-emerald-700">{countGedungH}</span>
-            <span className="text-xs text-slate-500">Ruangan</span>
+            <span className="text-xl font-bold text-emerald-700">{countGedungH}</span>
+            <span className="text-xs font-medium text-slate-500">Ruangan</span>
           </div>
         </div>
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ruang Gedung G</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Ruang Gedung G</span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
               <Building2 className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-blue-700">{countGedungG}</span>
-            <span className="text-xs text-slate-500">Ruangan</span>
+            <span className="text-xl font-bold text-blue-700">{countGedungG}</span>
+            <span className="text-xs font-medium text-slate-500">Ruangan</span>
           </div>
         </div>
       </div>

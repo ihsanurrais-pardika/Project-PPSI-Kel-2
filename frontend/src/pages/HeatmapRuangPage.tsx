@@ -527,15 +527,29 @@ export const HeatmapRuangPage: React.FC = () => {
   // Minggu yang sudah lewat / tanggal sebelum hari ini: slot kosong tidak bisa dipakai untuk kelas pengganti
   const isPastDate = isBeforeToday(selectedDate);
 
-  // Daftar minggu perkuliahan dari semester aktif di database
+  // Daftar minggu perkuliahan dari semester aktif di database: sampai tgl_selesai
+  // semester, karena minggu setelah pertemuan ke-16 tetap dibutuhkan dosen untuk
+  // mencari ruang kosong bagi jadwal pengganti.
   const [semesterWeeks, setSemesterWeeks] = useState<MingguKuliah[]>([]);
   useEffect(() => {
     if (!isDbConnected) return;
     apiService
       .getSemesterAktif()
-      .then((res) =>
-        setSemesterWeeks(res.semester ? buildSemesterWeeks(res.semester.tgl_mulai, res.semester.tgl_selesai) : [])
-      )
+      .then((res) => {
+        if (!res.semester) {
+          setSemesterWeeks([]);
+          return;
+        }
+        const lastMeetingWeek = res.semester.tgl_pertemuan_terakhir
+          ? mondayOf(res.semester.tgl_pertemuan_terakhir)
+          : null;
+        setSemesterWeeks(buildSemesterWeeks(res.semester.tgl_mulai, res.semester.tgl_selesai));
+        // Tampilan awal: bila minggu ini sudah melewati pertemuan terakhir,
+        // buka minggu terakhir yang masih ada perkuliahannya (hanya saat dimuat)
+        if (lastMeetingWeek) {
+          setWeekStart((prev) => (prev > lastMeetingWeek ? lastMeetingWeek : prev));
+        }
+      })
       .catch(() => setSemesterWeeks([]));
   }, [isDbConnected]);
   // Minggu terpilih dijaga tetap di dalam masa semester
@@ -578,7 +592,8 @@ export const HeatmapRuangPage: React.FC = () => {
     [baseRooms, isOkupansiReady, okupansi, selectedDay]
   );
 
-  // Kelas milik akun: dosen = kelas yang diampu, mahasiswa = kelas rombel (dari database)
+  // Kelas milik akun dosen = kelas yang diampu (dari database).
+  // Mahasiswa tidak disorot: jadwal pribadi mahasiswa di luar scope (tanpa KRS).
   const [myClasses, setMyClasses] = useState<JadwalSayaKelas[]>([]);
   const myJadwalIds = useMemo(() => new Set(myClasses.map((c) => c.id_jadwal)), [myClasses]);
   // Hari pada minggu ini yang berisi pertemuan kelas milik akun (sudah memperhitungkan jadwal pengganti)
@@ -592,7 +607,7 @@ export const HeatmapRuangPage: React.FC = () => {
     return out;
   }, [myClasses, dayDateMapping]);
   const loadMyClasses = useCallback(() => {
-    if ((currentRole !== 'dosen' && currentRole !== 'mahasiswa') || !isDbConnected || !currentUser.email) return;
+    if (currentRole !== 'dosen' || !isDbConnected || !currentUser.email) return;
     apiService
       .getJadwalSaya()
       .then((res) => setMyClasses(res.classes))
@@ -768,7 +783,7 @@ export const HeatmapRuangPage: React.FC = () => {
       .finally(() => setIsSavingSlot(false));
   };
 
-  // Kelas milik pemilik akun (dosen: kelas yang diampu; mahasiswa: kelas rombel) dari database
+  // Kelas yang diampu dosen pemilik akun (dari database)
   const isOwnClass = (item: CourseScheduleCell): boolean =>
     item.idJadwal !== undefined && myJadwalIds.has(item.idJadwal);
 
@@ -892,7 +907,7 @@ export const HeatmapRuangPage: React.FC = () => {
       <div className={`grid grid-cols-1 gap-3.5 ${currentRole === 'admin' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
               Total Ruang Pantau
             </span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -900,14 +915,14 @@ export const HeatmapRuangPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{totalVisibleRooms}</span>
-            <span className="text-xs text-slate-500">Ruangan</span>
+            <span className="text-xl font-bold text-slate-900">{totalVisibleRooms}</span>
+            <span className="text-xs font-medium text-slate-500">Ruangan</span>
           </div>
         </div>
 
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
               Slot Kosong {selectedDay} {formatDdMmYyyy(selectedDate)}
             </span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -915,8 +930,8 @@ export const HeatmapRuangPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-emerald-700">{freeSlotsCount}</span>
-            <span className="text-xs text-slate-500">Slot 50 Menit</span>
+            <span className="text-xl font-bold text-emerald-700">{freeSlotsCount}</span>
+            <span className="text-xs font-medium text-slate-500">Slot 50 Menit</span>
           </div>
         </div>
 
@@ -924,7 +939,7 @@ export const HeatmapRuangPage: React.FC = () => {
         {currentRole === 'admin' && (
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
               Filter Departemen
             </span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -934,7 +949,7 @@ export const HeatmapRuangPage: React.FC = () => {
           <select
             value={activeProdiView}
             onChange={(e) => setActiveProdiView(e.target.value as any)}
-            className="mt-2 w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
+            className="mt-2 w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer"
           >
             {currentRole === 'admin' && <option value="ALL">Semua Departemen</option>}
             <option value="SI">Sistem Informasi</option>
@@ -1001,15 +1016,18 @@ export const HeatmapRuangPage: React.FC = () => {
       />
 
       {/* ── Heatmap Garis Waktu 07:30–17:40 (pembagian 50 menit) ───── */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      {/* isolate: z-index judul tabel hanya berlaku di dalam kotak ini (tidak menutupi header halaman).
+          Scroll dua arah di dalam kotak: judul waktu menempel di atas, kolom ruang menempel di kiri.
+          Garis sel sticky memakai inset shadow karena border pada border-collapse tidak ikut bergerak. */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden isolate">
+        <div className="overflow-auto max-h-[75vh]">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th className="py-3 px-4 min-w-[200px] whitespace-nowrap sticky left-0 bg-slate-50 z-10 border-r border-slate-100">
+              <tr className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                <th className="py-3 px-4 min-w-[200px] whitespace-nowrap sticky top-0 left-0 z-30 bg-slate-50 shadow-[inset_-1px_-1px_0_#e2e8f0]">
                   Ruang Perkuliahan
                 </th>
-                <th className="py-3 px-4">
+                <th className="py-3 px-4 sticky top-0 z-20 bg-slate-50 shadow-[inset_0_-1px_0_#e2e8f0]">
                   {/* Label waktu tiap 50 menit (07:30–17:40) + ishoma 12:30–13:30 */}
                   <div className="relative h-5 min-w-[1040px]">
                     <span
@@ -1067,7 +1085,7 @@ export const HeatmapRuangPage: React.FC = () => {
                 return (
                   <tr key={room.id} className="hover:bg-slate-50/50 transition-colors">
                     {/* Room Header Info Cell */}
-                    <td className="p-3 border-r border-slate-100 whitespace-nowrap min-w-[200px] sticky left-0 bg-white z-10">
+                    <td className="p-3 whitespace-nowrap min-w-[200px] sticky left-0 bg-white z-10 shadow-[inset_-1px_0_0_#f1f5f9]">
                       <div className="flex items-center gap-2">
                         <div>
                           <div className="font-bold text-slate-800 flex items-center gap-1.5">
@@ -1191,7 +1209,7 @@ export const HeatmapRuangPage: React.FC = () => {
             <span className="w-3 h-3 rounded-xs bg-green-100 border border-green-300 border-l-2 border-l-green-800" />
             <span className="font-medium text-slate-700">Teknik Komputer</span>
           </div>
-          {(currentRole === 'dosen' || currentRole === 'mahasiswa') && (
+          {currentRole === 'dosen' && (
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded-xs bg-yellow-100 border border-yellow-300 border-l-2 border-l-yellow-500" />
               <span className="font-semibold text-slate-700">Kelas Saya</span>

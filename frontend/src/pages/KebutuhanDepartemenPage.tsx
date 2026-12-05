@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Sparkles,
   Building,
-  Check,
   Download,
   Tag,
   AlertTriangle,
@@ -430,35 +429,22 @@ export const KebutuhanDepartemenPage: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Simplified Header */}
+      {/* Header: judul halaman sudah tampil di navbar; di sini hanya peringatan offline & aksi */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-              Tawaran Mata Kuliah &amp; Penyesuaian Kelas
-            </h2>
-            {backendStatus === 'connected' ? (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                <Check className="w-3 h-3" />
-                Terhubung Database
-              </span>
-            ) : (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                Mode Offline
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed">
-            Kelola gabungan kebutuhan kelas seluruh prodi FTI (SI, IF, TK) sebelum penyusunan jadwal otomatis.
-          </p>
-        </div>
+        {backendStatus !== 'connected' ? (
+          <span className="w-fit px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+            Mode Offline
+          </span>
+        ) : (
+          <span className="hidden lg:block" />
+        )}
 
         {/* Clean 2 Primary Actions + 1 Overflow Menu */}
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setIsAddClassModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 shadow-xs transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             Tambah Kelas ({activeDeptTab})
@@ -584,77 +570,73 @@ export const KebutuhanDepartemenPage: React.FC = () => {
       </div>
 
       {/* 4 Summary Stat Cards (4th card is actionable: Below Minimum Quota) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-            <BookOpen className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              TOTAL KELAS AKTIF
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">TOTAL KELAS AKTIF</span>
+            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <BookOpen className="w-3.5 h-3.5" />
             </div>
-            <div className="text-2xl font-black text-slate-900">{backendClasses.length} Kelas</div>
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-xl font-bold text-slate-900">{backendClasses.length}</span>
+            <span className="text-xs font-medium text-slate-500">Kelas</span>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-            <Building className="w-5 h-5" />
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">KELAS BUTUH RUANGAN</span>
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Building className="w-3.5 h-3.5" />
+            </div>
           </div>
-          <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              KELAS BUTUH RUANGAN
-            </div>
-            <div className="text-2xl font-black text-indigo-700">
-              {backendClasses.filter((c) => c.requires_room).length} Kelas
-            </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-xl font-bold text-indigo-700">{backendClasses.filter((c) => c.requires_room).length}</span>
+            <span className="text-xs font-medium text-slate-500">Kelas</span>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              RATA-RATA KUOTA PESERTA
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">RATA-RATA KUOTA PESERTA</span>
+            <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+              <Users className="w-3.5 h-3.5" />
             </div>
-            <div className="text-2xl font-black text-purple-700">
-              {backendClasses.length > 0
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-xl font-bold text-purple-700">{backendClasses.length > 0
                 ? Math.round(backendClasses.reduce((acc, c) => acc + c.enrolled_count, 0) / backendClasses.length)
-                : 0}{' '}
-              Mhs/Kls
-            </div>
+                : 0}</span>
+            <span className="text-xs font-medium text-slate-500">Mhs/Kls</span>
           </div>
         </div>
 
+        {/* Kartu ini sekaligus tombol filter kelas di bawah kuota */}
         <button
           type="button"
           onClick={() => setBelowQuotaOnly((prev) => !prev)}
-          className={`p-4 rounded-2xl border shadow-xs flex items-center gap-3.5 text-left transition-all ${
+          className={`p-3.5 rounded-xl border shadow-xs text-left transition-all ${
             belowQuotaOnly
               ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200'
               : 'bg-white border-slate-200 hover:border-slate-300'
           }`}
         >
-          <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-              belowQuotaAllCount > 0 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-600'
-            }`}
-          >
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              DI BAWAH KUOTA (&lt; {MIN_CLASS_QUOTA} MHS)
-            </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">DI BAWAH KUOTA (&lt; {MIN_CLASS_QUOTA} MHS)</span>
             <div
-              className={`text-2xl font-black ${
-                belowQuotaAllCount > 0 ? 'text-amber-600' : 'text-emerald-600'
+              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                belowQuotaAllCount > 0 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-600'
               }`}
             >
-              {belowQuotaAllCount} Kelas
+              <AlertTriangle className="w-3.5 h-3.5" />
             </div>
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className={`text-xl font-bold ${belowQuotaAllCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+              {belowQuotaAllCount}
+            </span>
+            <span className="text-xs font-medium text-slate-500">Kelas</span>
           </div>
         </button>
       </div>
@@ -1555,7 +1537,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl"
+                  className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white font-bold rounded-xl"
                 >
                   Simpan ke Database
                 </button>
