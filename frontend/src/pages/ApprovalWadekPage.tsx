@@ -12,7 +12,6 @@ import {
   ArrowRight,
   RotateCcw,
   Sparkles,
-  Award,
 } from 'lucide-react';
 
 export const ApprovalWadekPage: React.FC = () => {
@@ -69,40 +68,6 @@ export const ApprovalWadekPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* ── Top Header & Authority Card ────────────────────────────── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
-            <span>Beranda</span>
-            <span>/</span>
-            <span>Portal Eksekutif</span>
-            <span>/</span>
-            <span className="font-semibold text-blue-700">Review &amp; Approval Jadwal</span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed">
-            Verifikasi kepatuhan <strong>hard constraint</strong> akademik, optimasi beban pengajaran dosen lintas prodi, dan otoritas pengesahan Surat Keputusan (SK) jadwal perkuliahan semester ganjil Fakultas Teknologi Informasi.
-          </p>
-        </div>
-
-        {/* Right Authority Pill */}
-        <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs px-4 py-2.5 flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center font-bold">
-            <Award className="w-5 h-5 text-blue-700" />
-          </div>
-          <div className="text-right">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-              OTORITAS PENGESAHAN
-            </span>
-            <span className="text-xs font-bold text-slate-800 block">
-              Wakil Dekan I (Akademik)
-            </span>
-            <span className="text-[10px] font-semibold text-blue-600 block">
-              STATUS: {scheduleApprovalStatus.toUpperCase()} ({versionLabel})
-            </span>
-          </div>
-        </div>
-      </div>
-
       {!isWadekRole && (
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs text-blue-900 space-y-1">

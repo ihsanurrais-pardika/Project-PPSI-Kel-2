@@ -79,8 +79,8 @@ USERS_SEED_DATA = [
         "password": "ihsan123",
         "nama": "Ihsan",
         "peran": "MAHASISWA",
-        "nim": "2211522001",
-        "tahun_masuk": 2022,
+        "nim": "2311522001",
+        "tahun_masuk": 2023,
     },
     {
         "kode_prodi": "FTI",

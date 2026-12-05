@@ -1,11 +1,9 @@
 """
 Layanan jadwal per pertemuan (tabel `pertemuan_kuliah`).
 
-- Jadwal pribadi dosen   : kelas dari `pengampu_kelas` (dosen.id_pengguna = akun login).
-- Jadwal pribadi mahasiswa: rombel angkatan, yaitu kelas pada prodi mahasiswa dengan
-  `kelas.target_angkatan = mahasiswa.tahun_masuk`.
-- Nomor & tanggal pertemuan dihitung dari `semester_akademik.tgl_mulai` dan hari jadwal,
-  sehingga dosen dan mahasiswa pada kelas yang sama melihat pertemuan yang sama.
+- Jadwal pribadi dosen: kelas dari `pengampu_kelas` (dosen.id_pengguna = akun login).
+- Jadwal pribadi mahasiswa di luar scope sistem (tidak ada data KRS).
+- Nomor & tanggal pertemuan dihitung dari `semester_akademik.tgl_mulai` dan hari jadwal.
 - Jadwal pengganti disimpan per pertemuan di `pertemuan_kuliah`
   (unik per `id_jadwal` + `pertemuan_ke`).
 """
@@ -92,32 +90,12 @@ def _get_user(cursor, email: str) -> Dict[str, Any]:
 
 
 def _kelas_ids_for_user(cursor, user: Dict[str, Any]) -> Tuple[str, List[int]]:
-    """Kembalikan (peran, daftar id_kelas) milik pengguna."""
-    uid = int(user["id_pengguna"])
-    cursor.execute("SELECT id_mahasiswa, id_prodi, tahun_masuk FROM mahasiswa WHERE id_pengguna = %s LIMIT 1;", (uid,))
-    mhs = cursor.fetchone()
-    if mhs:
-        # Rombel angkatan: satu kelas per mata kuliah (kelas paralel pertama yang terjadwal)
-        cursor.execute(
-            """
-            SELECT k.id_kelas, k.id_mk, k.kode_kelas,
-                   EXISTS(
-                       SELECT 1 FROM jadwal_kuliah jk
-                       WHERE jk.id_kelas = k.id_kelas
-                         AND jk.id_versi = (SELECT MAX(id_versi) FROM jadwal_versi)
-                   ) AS terjadwal
-            FROM kelas k
-            JOIN mata_kuliah mk ON mk.id_mk = k.id_mk
-            WHERE mk.id_prodi = %s AND k.target_angkatan = %s
-            ORDER BY k.id_mk, terjadwal DESC, k.kode_kelas ASC;
-            """,
-            (int(mhs["id_prodi"]), int(mhs["tahun_masuk"])),
-        )
-        chosen: Dict[int, int] = {}
-        for r in cursor.fetchall():
-            chosen.setdefault(int(r["id_mk"]), int(r["id_kelas"]))
-        return "mahasiswa", list(chosen.values())
+    """Kembalikan (peran, daftar id_kelas) milik pengguna.
 
+    Hanya dosen yang memiliki jadwal pribadi (dari `pengampu_kelas`). Jadwal pribadi
+    mahasiswa di luar scope karena sistem tidak mengelola KRS.
+    """
+    uid = int(user["id_pengguna"])
     cursor.execute("SELECT id_dosen FROM dosen WHERE id_pengguna = %s LIMIT 1;", (uid,))
     dsn = cursor.fetchone()
     if dsn:
@@ -154,21 +132,55 @@ def get_semester_aktif() -> Dict[str, Any]:
     try:
         with conn.cursor() as cursor:
             ver = _active_version(cursor)
+            hari_list: List[str] = []
+            max_pengganti = None
+            if ver:
+                cursor.execute(
+                    "SELECT DISTINCT hari FROM jadwal_kuliah WHERE id_versi = %s;",
+                    (int(ver["id_versi"]),),
+                )
+                hari_list = [r["hari"] for r in cursor.fetchall()]
+                cursor.execute(
+                    """
+                    SELECT MAX(pk.tanggal_pertemuan) AS terakhir
+                    FROM pertemuan_kuliah pk
+                    JOIN jadwal_kuliah jk ON jk.id_jadwal = pk.id_jadwal
+                    WHERE jk.id_versi = %s;
+                    """,
+                    (int(ver["id_versi"]),),
+                )
+                row = cursor.fetchone()
+                max_pengganti = row["terakhir"] if row else None
     finally:
         conn.close()
     if not ver:
         return {"semester": None}
+
+    tgl_mulai, tgl_selesai = _to_date(ver["tgl_mulai"]), _to_date(ver["tgl_selesai"])
+    # Pertemuan terakhir seluruh jadwal (maks. 16 pertemuan per kelas + jadwal pengganti),
+    # dipakai frontend agar pemilih minggu tidak menampilkan minggu yang pasti kosong.
+    terakhir: Optional[date] = None
+    for hari in hari_list:
+        dates = _meeting_dates(hari, tgl_mulai, tgl_selesai)
+        if dates and (terakhir is None or dates[-1] > terakhir):
+            terakhir = dates[-1]
+    if max_pengganti:
+        mp = _to_date(max_pengganti)
+        if terakhir is None or mp > terakhir:
+            terakhir = mp
     return {
         "semester": {
             "label": f"{ver['tahun_ajaran']} {ver['jenis_semester']}",
-            "tgl_mulai": _to_date(ver["tgl_mulai"]).isoformat(),
-            "tgl_selesai": _to_date(ver["tgl_selesai"]).isoformat(),
+            "tgl_mulai": tgl_mulai.isoformat(),
+            "tgl_selesai": tgl_selesai.isoformat(),
+            "tgl_pertemuan_terakhir": terakhir.isoformat() if terakhir else None,
         }
     }
 
 
 # ── Jadwal pribadi + daftar pertemuan ────────────────────────────────────────
 def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
+    """Jadwal mengajar pribadi dosen per pertemuan (akun selain dosen mendapat daftar kosong)."""
     today = today or date.today()
     conn = get_db_connection()
     try:

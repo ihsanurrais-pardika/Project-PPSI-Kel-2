@@ -93,12 +93,12 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
   {
     id: 'usr-mahasiswa',
     email: 'ihsan@gmail.com',
-    nipOrNim: '2211522001',
+    nipOrNim: '2311522001',
     password: 'ihsan123',
     name: 'Ihsan',
     role: 'mahasiswa',
     roleLabel: 'Mahasiswa Aktif',
-    department: 'Sistem Informasi (BP 22)',
+    department: 'Sistem Informasi (BP 23)',
     icon: '🎒',
   },
   {

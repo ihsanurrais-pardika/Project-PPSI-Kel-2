@@ -145,7 +145,16 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     apiService
       .getSemesterAktif()
       .then((res) =>
-        setSemesterWeeks(res.semester ? buildSemesterWeeks(res.semester.tgl_mulai, res.semester.tgl_selesai) : [])
+        // Sampai pertemuan terakhir seluruh jadwal, bukan tgl_selesai semester
+        // (minggu setelah pertemuan ke-16 selalu kosong)
+        setSemesterWeeks(
+          res.semester
+            ? buildSemesterWeeks(
+                res.semester.tgl_mulai,
+                res.semester.tgl_pertemuan_terakhir || res.semester.tgl_selesai
+              )
+            : []
+        )
       )
       .catch(() => setSemesterWeeks([]));
   }, []);
@@ -236,14 +245,20 @@ export const UtilisasiHeatmapPage: React.FC = () => {
 
   // Status muat terakhir: bila gagal, pemeriksaan berikutnya mencoba memuat ulang
   const lastFetchFailedRef = useRef(false);
+  // Nomor permintaan terakhir: jawaban permintaan lama (mis. minggu sebelum
+  // pemilih minggu menyesuaikan diri) diabaikan agar tidak menimpa data terbaru
+  const latestRequestRef = useRef(0);
 
   const fetchUtilization = useCallback(async (isSilent = false) => {
+    const requestId = ++latestRequestRef.current;
+    const isStale = () => requestId !== latestRequestRef.current;
     if (!isSilent) setIsLoadingApi(true);
     try {
       const data = await apiService.getRoomUtilization({
         day: selectedDay,
         tanggal: selectedDate,
       });
+      if (isStale()) return;
       setApiData(data);
       const mapped = mapApiToRoomRows(data);
       setRooms(mapped);
@@ -251,11 +266,13 @@ export const UtilisasiHeatmapPage: React.FC = () => {
       lastFetchFailedRef.current = false;
       setLastUpdatedAt(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch {
+      if (isStale()) return;
       // UC-16 EF-1: Pertahankan tampilan terakhir & tampilkan pesan galat
       lastFetchFailedRef.current = true;
       setApiError('Gagal mengambil data utilisasi terbaru dari server. Menampilkan data terakhir dan mencoba ulang otomatis.');
     } finally {
-      if (!isSilent) setIsLoadingApi(false);
+      // Indikator muat dimatikan oleh permintaan terbaru saja
+      if (!isStale()) setIsLoadingApi(false);
     }
   }, [selectedDay, selectedDate, mapApiToRoomRows]);
 
@@ -382,40 +399,40 @@ export const UtilisasiHeatmapPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Ruang</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Total Ruang</span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
               <Layers className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{totalRooms}</span>
-            <span className="text-xs text-slate-500">Ruangan</span>
+            <span className="text-xl font-bold text-slate-900">{totalRooms}</span>
+            <span className="text-xs font-medium text-slate-500">Ruangan</span>
           </div>
         </div>
 
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Slot Kosong Siap Pakai</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Slot Kosong Siap Pakai</span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <CheckCircle2 className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-emerald-700">{freeSlotsCount}</span>
-            <span className="text-xs text-slate-500">Slot</span>
+            <span className="text-xl font-bold text-emerald-700">{freeSlotsCount}</span>
+            <span className="text-xs font-medium text-slate-500">Slot</span>
           </div>
         </div>
 
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ruang Overload / Penuh</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Ruang Overload / Penuh</span>
             <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
               <AlertTriangle className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-rose-700">{overloadCount}</span>
-            <span className="text-xs text-slate-500">Ruangan</span>
+            <span className="text-xl font-bold text-rose-700">{overloadCount}</span>
+            <span className="text-xs font-medium text-slate-500">Ruangan</span>
             <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${
               overloadCount > 0
                 ? 'text-rose-700 bg-rose-50 border-rose-200'

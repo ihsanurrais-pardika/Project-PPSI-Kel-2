@@ -96,11 +96,11 @@ export const Sidebar: React.FC = () => {
   ];
 
   // Mahasiswa dedicated menu sections
+  // (Jadwal kuliah pribadi mahasiswa di luar scope: sistem tidak mengelola KRS)
   const mahasiswaMenuSections: MenuSection[] = [
     {
       title: 'LAYANAN KAMPUS',
       items: [
-        { id: 'jadwal_kuliah', label: 'Jadwal Kuliah', icon: Calendar },
         { id: 'ketersediaan_ruang', label: 'Ketersediaan Ruang', icon: Grid3X3 },
       ],
     },

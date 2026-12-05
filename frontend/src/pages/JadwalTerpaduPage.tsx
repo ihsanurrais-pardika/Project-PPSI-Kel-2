@@ -5,7 +5,7 @@ import { PenyesuaianSksModal } from '../components/PenyesuaianSksModal';
 import { JadwalPenggantiModal, type PertemuanTarget } from '../components/JadwalPenggantiModal';
 import { addDaysIso, buildSemesterWeeks, buildWeekDateMapping, formatDdMmYyyy } from '../utils/weekDates';
 import { WeekPicker } from '../components/WeekPicker';
-import { cetakJadwalPribadi } from '../utils/cetakJadwal';
+import { cetakJadwalMaster, cetakJadwalPribadi } from '../utils/cetakJadwal';
 import {
   resolveDepartment,
   getDepartmentLabel,
@@ -21,14 +21,11 @@ import {
   Download,
   CheckCircle2,
   Clock,
+  BookOpen,
+  ShieldCheck,
   Building,
   Compass,
-  User,
-  GraduationCap,
-  Sparkles,
-  Layers,
   AlertCircle,
-  Info,
   ArrowLeftRight,
   FileSpreadsheet,
   ArrowUpDown,
@@ -147,15 +144,14 @@ export const JadwalTerpaduPage: React.FC = () => {
     backendStatus,
   } = useApp();
 
-  const [rosterView, setRosterView] = useState<'dosen' | 'mahasiswa' | 'master'>(
-    currentRole === 'dosen' ? 'dosen' : currentRole === 'mahasiswa' ? 'mahasiswa' : 'master'
+  // Jadwal pribadi mahasiswa di luar scope (tanpa KRS): hanya tampilan dosen & master
+  const [rosterView, setRosterView] = useState<'dosen' | 'master'>(
+    currentRole === 'dosen' ? 'dosen' : 'master'
   );
 
   useEffect(() => {
     if (currentRole === 'dosen') {
       setRosterView('dosen');
-    } else if (currentRole === 'mahasiswa') {
-      setRosterView('mahasiswa');
     } else if (currentRole !== 'admin') {
       setRosterView('master');
     }
@@ -163,9 +159,8 @@ export const JadwalTerpaduPage: React.FC = () => {
 
   const isAdmin = currentRole === 'admin';
   const canAdminEditMaster = isAdmin && rosterView === 'master';
-  const isDosen = (currentRole === 'dosen' || (currentRole === 'admin' && rosterView === 'dosen')) && rosterView !== 'mahasiswa';
-  // Jadwal pengganti per pertemuan tersedia di jadwal pribadi dosen & mahasiswa
-  // Jadwal pengganti hanya dapat diubah oleh dosen pengampu (mahasiswa hanya melihat)
+  const isDosen = currentRole === 'dosen' || (currentRole === 'admin' && rosterView === 'dosen');
+  // Jadwal pengganti per pertemuan hanya dapat diubah oleh dosen pengampu
   const canRequestReplacement = rosterView === 'dosen';
 
   const [viewMode, setViewMode] = useState<'calendar' | 'table'>('calendar');
@@ -262,7 +257,7 @@ export const JadwalTerpaduPage: React.FC = () => {
   }, [selectedSks]);
 
 
-  // Jadwal pribadi dosen/mahasiswa dari database (pengampu_kelas / rombel angkatan + pertemuan_kuliah)
+  // Jadwal pribadi dosen dari database (pengampu_kelas + pertemuan_kuliah)
   const [dbClasses, setDbClasses] = useState<JadwalSayaKelas[] | null>(null);
   const [semesterLabel, setSemesterLabel] = useState<string | null>(null);
   const [semesterRange, setSemesterRange] = useState<{ mulai: string; selesai: string } | null>(null);
@@ -277,13 +272,25 @@ export const JadwalTerpaduPage: React.FC = () => {
     return out;
   }, [weekStart]);
 
-  // Daftar minggu perkuliahan dalam semester aktif (untuk pemilih minggu)
-  const weekOptions = useMemo(
-    () => (semesterRange ? buildSemesterWeeks(semesterRange.mulai, semesterRange.selesai) : []),
-    [semesterRange]
-  );
+  // Daftar minggu perkuliahan (untuk pemilih minggu): dari awal semester sampai
+  // pertemuan terakhir milik pengguna (termasuk jadwal pengganti), bukan sampai
+  // tgl_selesai semester — minggu setelah pertemuan ke-16 selalu kosong.
+  const weekOptions = useMemo(() => {
+    if (!semesterRange) return [];
+    let akhir = semesterRange.selesai;
+    if (dbClasses && dbClasses.length > 0) {
+      let terakhir = '';
+      dbClasses.forEach((c) =>
+        c.meetings.forEach((m) => {
+          if (m.tanggal > terakhir) terakhir = m.tanggal;
+        })
+      );
+      if (terakhir) akhir = terakhir;
+    }
+    return buildSemesterWeeks(semesterRange.mulai, akhir);
+  }, [semesterRange, dbClasses]);
 
-  // Minggu terpilih dijaga tetap di dalam masa semester
+  // Minggu terpilih dijaga tetap di dalam rentang minggu yang ada pertemuannya
   useEffect(() => {
     if (!weekOptions.length) return;
     const first = weekOptions[0].start;
@@ -291,7 +298,7 @@ export const JadwalTerpaduPage: React.FC = () => {
     if (weekStart < first) setWeekStart(first);
     else if (weekStart > last) setWeekStart(last);
   }, [weekOptions, weekStart]);
-  const isPersonalRole = currentRole === 'dosen' || currentRole === 'mahasiswa';
+  const isPersonalRole = currentRole === 'dosen';
   const loadJadwalSaya = React.useCallback(() => {
     if (!isPersonalRole || backendStatus !== 'connected' || !currentUser.email) return;
     apiService
@@ -325,7 +332,7 @@ export const JadwalTerpaduPage: React.FC = () => {
   }, [dbClasses, weekStart]);
 
   const currentItems: PersonalCourseItem[] = useMemo(() => {
-    if (rosterView === 'dosen' || rosterView === 'mahasiswa') {
+    if (rosterView === 'dosen') {
       return isPersonalRole && dbPersonal ? dbPersonal : [];
     }
     return masterSchedule.map((s, idx) => {
@@ -592,7 +599,7 @@ export const JadwalTerpaduPage: React.FC = () => {
   }, [validationReport, conflicts, masterSchedule.length, rooms, scheduleApprovalStatus]);
 
   // Ringkasan jadwal pribadi dihitung dari kelas di database (bukan per minggu)
-  const isPersonalView = rosterView === 'dosen' || rosterView === 'mahasiswa';
+  const isPersonalView = rosterView === 'dosen';
   const personalClasses = isPersonalView && isPersonalRole ? dbClasses || [] : [];
   const totalSks = isPersonalView
     ? personalClasses.reduce((acc, c) => acc + c.sks, 0)
@@ -655,8 +662,8 @@ export const JadwalTerpaduPage: React.FC = () => {
   };
 
   const handleOpenNavForRoom = (roomName: string) => {
-    // Akun dosen & mahasiswa tidak memakai fitur navigasi ruang
-    if (currentRole === 'dosen' || currentRole === 'mahasiswa') return;
+    // Akun dosen tidak memakai fitur navigasi ruang
+    if (currentRole === 'dosen') return;
     const foundRoom =
       rooms.find(
         (r) =>
@@ -668,8 +675,8 @@ export const JadwalTerpaduPage: React.FC = () => {
   };
 
   const handlePrint = () => {
-    // Jadwal pribadi dosen/mahasiswa: dokumen resmi dengan kop surat
-    if ((rosterView === 'dosen' || rosterView === 'mahasiswa') && isPersonalRole) {
+    // Jadwal pribadi dosen: dokumen resmi dengan kop surat
+    if (rosterView === 'dosen' && isPersonalRole) {
       if (!dbClasses) {
         showToast('Jadwal belum termuat dari database.', 'warning');
         return;
@@ -684,15 +691,40 @@ export const JadwalTerpaduPage: React.FC = () => {
       });
       return;
     }
-    window.print();
+    // Jadwal master (admin): dokumen resmi dengan kop surat, sesuai filter yang tampil
+    const filterLain: string[] = [];
+    if (selectedSks !== 'Semua') filterLain.push(`${selectedSks} SKS`);
+    if (filterDay !== 'Semua') filterLain.push(`Hari ${filterDay.charAt(0)}${filterDay.slice(1).toLowerCase()}`);
+    if (searchTerm.trim()) filterLain.push(`Pencarian "${searchTerm.trim()}"`);
+    cetakJadwalMaster({
+      departemen: getDepartmentLabel(selectedDept),
+      semesterLabel: validationReport?.semester_label || null,
+      semesterPaket: selectedSemester === 'Semua' ? null : selectedSemester,
+      versiLabel: validationReport?.version_number ? `Versi #${validationReport.version_number}` : null,
+      statusLabel: masterMetrics.authTitle,
+      filterLain,
+      items: filteredSchedule.map((it) => ({
+        courseCode: it.courseCode,
+        courseName: it.courseName,
+        classLabel: it.classLabel,
+        semester: it.semester,
+        sks: it.sks,
+        day: it.day,
+        timeStart: it.timeStart,
+        timeEnd: it.timeEnd,
+        roomCode: it.roomCode || it.roomName,
+        lecturers: it.allLecturers || it.lecturerName,
+        studentCount: it.studentCount,
+      })),
+    });
   };
 
   // Render the action button column in both views
   const renderCourseActions = (item: PersonalCourseItem) => {
     return (
       <div className="flex items-center gap-1.5 flex-wrap">
-        {/* Navigate to room (tidak untuk dosen & mahasiswa) */}
-        {currentRole !== 'dosen' && currentRole !== 'mahasiswa' && (
+        {/* Navigate to room (tidak untuk dosen) */}
+        {currentRole !== 'dosen' && (
         <button
           onClick={() => handleOpenNavForRoom(item.roomName)}
           className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
@@ -719,7 +751,7 @@ export const JadwalTerpaduPage: React.FC = () => {
           </button>
         )}
 
-        {/* Jadwal Pengganti per pertemuan – dosen & mahasiswa */}
+        {/* Jadwal Pengganti per pertemuan – dosen pengampu */}
         {canRequestReplacement && isPersonalRole && item.pertemuanKe && (
           <button
             onClick={() => openReplacement(item)}
@@ -781,195 +813,108 @@ export const JadwalTerpaduPage: React.FC = () => {
         onSwap={handleSwapScheduleItems}
       />
 
-      {/* ── Top Header (master) ── */}
-      {!isPersonalView && (
-      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-blue-600 mb-1">
-            <span className="bg-blue-100 px-2 py-0.5 rounded font-mono">
-              MASTER ROSTER TERPUSAT
-            </span>
-            <span>•</span>
-            {semesterLabel && <span className="text-slate-500">Semester {semesterLabel}</span>}
-          </div>
-
-
-          <p className="text-xs md:text-sm text-slate-500 mt-1 max-w-3xl leading-relaxed">
-            Master jadwal perkuliahan terintegrasi seluruh departemen FTI.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 shadow-2xs transition-colors"
-          >
-            <Printer className="w-4 h-4 text-slate-500" />
-            <span>Cetak Jadwal</span>
-          </button>
-        </div>
-      </div>
-      )}
-
-      {/* ── Mode Switcher Bar (khusus admin) ── */}
-      {currentRole === 'admin' && (
-      <div className="bg-slate-100 p-1.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-slate-200">
-        <div className="flex items-center gap-1.5 text-xs">
-          {currentRole === 'admin' ? (
-            <>
-              <span className="font-bold text-slate-600 px-2 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                <span>Simulasi Tampilan Peran:</span>
-              </span>
-              <div className="flex items-center bg-white p-1 rounded-xl shadow-2xs border border-slate-200">
-                <button
-                  onClick={() => setRosterView('dosen')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${rosterView === 'dosen' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span>Dosen Pribadi</span>
-                </button>
-                <button
-                  onClick={() => setRosterView('mahasiswa')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${rosterView === 'mahasiswa' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  <GraduationCap className="w-3.5 h-3.5" />
-                  <span>Mahasiswa (KRS)</span>
-                </button>
-                <button
-                  onClick={() => setRosterView('master')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${rosterView === 'master' ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Master FTI</span>
-                </button>
-              </div>
-            </>
-          ) : currentRole === 'mahasiswa' ? (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-bold text-slate-600 px-2 flex items-center gap-1">
-                <GraduationCap className="w-4 h-4 text-blue-600" />
-                <span>Mode Tampilan:</span>
-              </span>
-              <span className="bg-white px-3 py-1.5 rounded-xl shadow-2xs border border-slate-200 font-bold text-blue-700 text-xs flex items-center gap-1.5">
-                <GraduationCap className="w-3.5 h-3.5" />
-                <span>Kartu Rencana Studi (KRS Mahasiswa) — Hanya Lihat</span>
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-bold text-slate-600 px-2 flex items-center gap-1">
-                {rosterView === 'dosen' ? <User className="w-4 h-4 text-blue-600" /> : <Layers className="w-4 h-4 text-blue-600" />}
-                <span>Mode Tampilan:</span>
-              </span>
-              <span className="bg-white px-3 py-1.5 rounded-xl shadow-2xs border border-slate-200 font-bold text-blue-700 text-xs flex items-center gap-1.5">
-                {rosterView === 'dosen' ? <User className="w-3.5 h-3.5" /> : <Layers className="w-3.5 h-3.5" />}
-                <span>{rosterView === 'dosen' ? 'Jadwal Mengajar Pribadi Dosen' : 'Master Jadwal FTI — Hanya Lihat'}</span>
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Quick note about the button */}
-        {canAdminEditMaster ? (
-          <div className="text-xs text-slate-600 flex items-center gap-1.5 px-2">
-            <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span>
-              Admin dapat memindahkan atau menukar posisi jadwal melalui tombol <strong className="text-blue-800">Ubah / Tukar</strong>. Perubahan hanya tersimpan jika bebas bentrok.
-            </span>
-          </div>
-        ) : isDosen ? (
-          <div className="text-xs text-slate-500 flex items-center gap-1.5 px-2">
-            <Info className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-            <span>Gunakan tombol <strong className="text-blue-700">Jadwal Pengganti</strong> untuk mencari ruang kosong bagi pertemuan tertentu yang perlu diganti.</span>
-          </div>
-        ) : (
-          <div className="text-xs text-slate-500 flex items-center gap-1.5 px-2">
-            <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span>{rosterView === 'mahasiswa' ? <>Jadwal pengganti diatur oleh dosen pengampu dan langsung tampil di sini. Ruang kosong dapat dilihat di menu <strong className="text-blue-700">Ketersediaan Ruang</strong>.</> : 'Tampilan jadwal bersifat hanya lihat (read-only). Hanya Admin yang memiliki hak ubah dan tukar jadwal master.'}</span>
-          </div>
-        )}
-      </div>
-      )}
-
       {/* ── 4 Summary Cards ── */}
-      <div className={`grid grid-cols-2 gap-3.5 ${rosterView === 'dosen' || rosterView === 'mahasiswa' ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+      <div className={`grid grid-cols-2 gap-3.5 ${rosterView === 'dosen' ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
         {rosterView === 'dosen' ? (
           <>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Beban BKD Mengajar</div>
-              <div className="text-2xl font-black text-slate-900 mt-1">{totalSks} SKS</div>
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Beban BKD Mengajar</span>
+                <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <Clock className="w-3.5 h-3.5" />
+                </div>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className="text-xl font-bold tabular-nums text-slate-900">{totalSks}</span>
+                <span className="text-xs font-medium text-slate-500">SKS</span>
+              </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Kelas Diampu</div>
-              <div className="text-2xl font-black text-blue-700 mt-1">{totalCourses} Kelas</div>
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Kelas Diampu</span>
+                <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-3.5 h-3.5" />
+                </div>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className="text-xl font-bold tabular-nums text-blue-700">{totalCourses}</span>
+                <span className="text-xs font-medium text-slate-500">Kelas</span>
+              </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Hari Mengajar Rutin</div>
-              <div className="text-2xl font-black text-slate-900 mt-1">{teachingDays.length} Hari</div>
-            </div>
-          </>
-        ) : rosterView === 'mahasiswa' ? (
-          <>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total SKS Diambil</div>
-              <div className="text-2xl font-black text-blue-700 mt-1">{totalSks} SKS</div>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Mata Kuliah Aktif</div>
-              <div className="text-2xl font-black text-slate-900 mt-1">{totalCourses} MK</div>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Hari Kuliah Rutin</div>
-              <div className="text-2xl font-black text-slate-900 mt-1">{teachingDays.length} Hari</div>
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Hari Mengajar Rutin</span>
+                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <Calendar className="w-3.5 h-3.5" />
+                </div>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className="text-xl font-bold tabular-nums text-slate-900">{teachingDays.length}</span>
+                <span className="text-xs font-medium text-slate-500">Hari</span>
+              </div>
             </div>
           </>
         ) : (
           <>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                Seksi Terjadwal ({selectedDept})
-                {selectedSemester !== 'Semua' ? ` · Sem ${selectedSemester}` : ''}
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Seksi Terjadwal ({selectedDept})
+                {selectedSemester !== 'Semua' ? ` · Sem ${selectedSemester}` : ''}</span>
+                <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-3.5 h-3.5" />
+                </div>
               </div>
-              <div className="text-2xl font-black text-slate-900 mt-1 tabular-nums">
-                {filteredSchedule.length} Kelas
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className="text-xl font-bold tabular-nums text-slate-900">{filteredSchedule.length}</span>
+                <span className="text-xs font-medium text-slate-500">Kelas</span>
               </div>
-              <div className="text-xs text-slate-500 mt-0.5 truncate">
+              <div className="text-xs font-medium text-slate-500 mt-0.5 truncate">
                 {getDepartmentLabel(selectedDept)}
                 {selectedSks !== 'Semua' ? ` · ${selectedSks} SKS` : ''}
               </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Kepatuhan Jadwal</div>
-              <div
-                className={`text-2xl font-black mt-1 tabular-nums ${
-                  masterMetrics.hardCount === 0 ? 'text-emerald-700' : 'text-rose-700'
-                }`}
-              >
-                {masterMetrics.compliancePct}% Bebas Bentrok
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Kepatuhan Jadwal</span>
+                <div className={`w-7 h-7 rounded-lg ${masterMetrics.hardCount === 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'} flex items-center justify-center shrink-0`}>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                </div>
               </div>
-              <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className={`text-xl font-bold tabular-nums ${masterMetrics.hardCount === 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{masterMetrics.compliancePct}%</span>
+                <span className="text-xs font-medium text-slate-500">Bebas Bentrok</span>
+              </div>
+              <div className="text-xs font-medium text-slate-500 mt-0.5 tabular-nums">
                 {masterMetrics.hardCount} Bentrok Wajib · {masterMetrics.softCount} Peringatan
               </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Okupansi Ruang FTI</div>
-              <div className="text-2xl font-black text-blue-700 mt-1 tabular-nums">
-                {masterMetrics.occupancyPct}%
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Okupansi Ruang FTI</span>
+                <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <Building className="w-3.5 h-3.5" />
+                </div>
               </div>
-              <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className="text-xl font-bold tabular-nums text-blue-700">{masterMetrics.occupancyPct}%</span>
+              </div>
+              <div className="text-xs font-medium text-slate-500 mt-0.5 tabular-nums">
                 {masterMetrics.totalMaster} kelas di {masterMetrics.activeRooms} ruang aktif
               </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Status Otorisasi</div>
-              <div className={`text-sm font-black mt-1 ${masterMetrics.authTone}`}>
-                {masterMetrics.authTitle}
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Status Otorisasi</span>
+                <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                </div>
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">{masterMetrics.authSub}</div>
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className={`text-xl font-bold ${masterMetrics.authTone}`}>{masterMetrics.authTitle}</span>
+              </div>
+              <div className="text-xs font-medium text-slate-500 mt-0.5">
+                {masterMetrics.authSub}
+              </div>
             </div>
           </>
         )}
@@ -1097,6 +1042,14 @@ export const JadwalTerpaduPage: React.FC = () => {
               </button>
             </div>
 
+            <button
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 shadow-2xs transition-colors shrink-0"
+            >
+              <Printer className="w-3.5 h-3.5 text-slate-500" />
+              <span>Cetak Jadwal</span>
+            </button>
+
             {canAdminEditMaster && (
               <button
                 onClick={() => handleOpenAdjustSksModal(null)}
@@ -1223,19 +1176,23 @@ export const JadwalTerpaduPage: React.FC = () => {
           </button>
         </div>
       ) : viewMode === 'calendar' ? (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden isolate">
+          {/* isolate: z-index judul tabel hanya berlaku di dalam kotak ini, sehingga tidak menutupi header halaman */}
+          {/* Scroll dua arah di dalam kotak: judul kolom (sesi) menempel di atas,
+              judul baris (hari) menempel di kiri. Garis sel sticky memakai inset shadow
+              karena border pada border-collapse tidak ikut bergerak. */}
+          <div className="overflow-auto max-h-[75vh]">
             <table className="w-full border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 text-left">
-                  <th className="p-3 w-32 min-w-[120px] whitespace-nowrap border-r border-slate-200">
+                <tr className="text-xs font-bold text-slate-600 text-left">
+                  <th className="sticky top-0 left-0 z-30 bg-slate-50 p-3 w-32 min-w-[120px] whitespace-nowrap shadow-[inset_-1px_-1px_0_#e2e8f0]">
                     <div className="flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 text-slate-400" />
                       <span>HARI / SESI</span>
                     </div>
                   </th>
                   {sessionColumns.map((col) => (
-                    <th key={col.id} className="p-3 border-r border-slate-200 min-w-[220px]">
+                    <th key={col.id} className="sticky top-0 z-20 bg-slate-50 p-3 min-w-[220px] shadow-[inset_-1px_-1px_0_#e2e8f0]">
                       {col.label}
                     </th>
                   ))}
@@ -1246,7 +1203,7 @@ export const JadwalTerpaduPage: React.FC = () => {
                   const dayItems = filteredSchedule.filter((item) => item.day === day);
                   return (
                     <tr key={day} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="p-3 min-w-[120px] whitespace-nowrap border-r border-slate-200 bg-slate-50/70 align-top">
+                      <td className="sticky left-0 z-10 bg-slate-50 p-3 min-w-[120px] whitespace-nowrap align-top shadow-[inset_-1px_0_0_#e2e8f0]">
                         <div className="font-extrabold text-sm text-slate-800">{day}</div>
                         {isPersonalView && (
                           <div className="text-[11px] font-semibold text-slate-500 tabular-nums">{formatDdMmYyyy(weekDates[day])}</div>
@@ -1281,11 +1238,6 @@ export const JadwalTerpaduPage: React.FC = () => {
                                         {c.timeStart} – {c.timeEnd} • {c.roomCode} • {c.classLabel}
                                       </div>
                                       <div className="text-[10px] text-slate-500">Pertemuan ke-{c.pertemuanKe}</div>
-                                      {rosterView === 'mahasiswa' && (
-                                        <div className="text-[10px] text-slate-500 truncate" title={c.lecturerName}>
-                                          {c.lecturerName}
-                                        </div>
-                                      )}
                                       {canRequestReplacement && isPersonalRole && c.pertemuanKe && (
                                         <button
                                           onClick={() => openReplacement(c)}
@@ -1338,24 +1290,7 @@ export const JadwalTerpaduPage: React.FC = () => {
                                     )}
                                     {/* Course header */}
                                     <div className="flex items-center justify-between gap-1">
-                                      <span className="font-mono text-[11px] font-black text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                                        {classInSlot.courseCode}
-                                      </span>
-                                      <div className="flex items-center gap-1">
-                                        <span
-                                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${classInSlot.department === 'SI'
-                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                            : classInSlot.department === 'IF'
-                                              ? 'bg-sky-50 text-sky-700 border-sky-200'
-                                              : 'bg-purple-50 text-purple-700 border-purple-200'
-                                            }`}
-                                        >
-                                          {classInSlot.department}
-                                        </span>
-                                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                                          {classInSlot.sks} SKS
-                                        </span>
-                                      </div>
+                                      <span className="font-mono text-[11px] font-black text-blue-700">{classInSlot.courseCode}</span>
                                     </div>
 
                                     {/* Course name */}
@@ -1363,11 +1298,11 @@ export const JadwalTerpaduPage: React.FC = () => {
                                       {classInSlot.courseName}
                                     </div>
 
-                                    {/* Jam & Durasi Menit */}
+                                    {/* Jam & total SKS */}
                                     <div className="text-[10px] font-semibold text-slate-600 flex items-center gap-1 bg-slate-50 px-2 py-0.5 rounded border border-slate-100">
                                       <Clock className="w-3 h-3 text-blue-600 shrink-0" />
                                       <span className="font-mono">{classInSlot.timeLabel}</span>
-                                      <span className="text-slate-400 font-normal">({classInSlot.sks * 50}m)</span>
+                                      <span className="text-slate-500">· {classInSlot.sks} SKS</span>
                                     </div>
 
                                     {/* Class & count */}
@@ -1715,19 +1650,22 @@ export const JadwalTerpaduPage: React.FC = () => {
         </div>
       ) : (
         /* Table Detail View */
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden isolate">
+          {/* isolate: z-index judul tabel hanya berlaku di dalam kotak ini, sehingga tidak menutupi header halaman */}
+          {/* Scroll dua arah di dalam kotak: judul kolom menempel di atas,
+              kolom Hari & Jam menempel di kiri */}
+          <div className="overflow-auto max-h-[75vh]">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[11px]">
+              <thead className="text-slate-500 uppercase tracking-wider text-[11px]">
                 <tr>
-                  <th className="p-3.5">Hari & Jam</th>
-                  <th className="p-3.5">Kode MK</th>
-                  <th className="p-3.5">Mata Kuliah</th>
-                  <th className="p-3.5">Kelas & SKS</th>
-                  <th className="p-3.5">Ruang Kuliah</th>
-                  <th className="p-3.5">{rosterView === 'dosen' ? 'Peserta' : 'Dosen Pengampu'}</th>
-                  <th className="p-3.5">Status</th>
-                  <th className="p-3.5">Aksi</th>
+                  <th className="sticky top-0 left-0 z-30 bg-slate-50 p-3.5 shadow-[inset_-1px_-1px_0_#e2e8f0]">Hari & Jam</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Kode MK</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Mata Kuliah</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Kelas & SKS</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Ruang Kuliah</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">{rosterView === 'dosen' ? 'Peserta' : 'Dosen Pengampu'}</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Status</th>
+                  <th className="sticky top-0 z-20 bg-slate-50 p-3.5 shadow-[inset_0_-1px_0_#e2e8f0]">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1744,7 +1682,7 @@ export const JadwalTerpaduPage: React.FC = () => {
                   return (
                   <tr
                     key={item.id}
-                    className={`transition-colors ${
+                    className={`group transition-colors ${
                       isEditingTarget
                         ? 'bg-blue-50/70'
                         : isSwapCandidate
@@ -1752,7 +1690,16 @@ export const JadwalTerpaduPage: React.FC = () => {
                           : 'hover:bg-slate-50'
                     }`}
                   >
-                    <td className="p-3.5 font-bold text-slate-800">
+                    {/* Kolom hari menempel di kiri; latar dibuat pekat agar isi kolom lain tidak tembus */}
+                    <td
+                      className={`sticky left-0 z-10 p-3.5 font-bold text-slate-800 shadow-[inset_-1px_0_0_#e2e8f0] ${
+                        isEditingTarget
+                          ? 'bg-blue-50'
+                          : isSwapCandidate
+                            ? 'bg-amber-50'
+                            : 'bg-white group-hover:bg-slate-50'
+                      }`}
+                    >
                       <div>{item.day.charAt(0) + item.day.slice(1).toLowerCase()}</div>
                       {item.tanggal && (
                         <div className="text-[10px] text-slate-500 font-semibold tabular-nums">{formatDdMmYyyy(item.tanggal)}</div>
