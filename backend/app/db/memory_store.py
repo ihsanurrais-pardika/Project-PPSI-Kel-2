@@ -469,6 +469,44 @@ class InMemoryDataStore:
             "history": list(reversed(self._approval_history)),
         }
 
+    def get_audit_logs(self, category: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        logs: List[Dict[str, Any]] = []
+        for h in self._approval_history:
+            logs.append({
+                "id": f"apr-{h['id']}",
+                "category": "APPROVAL",
+                "action": f"Keputusan WD1: {h['decision']}",
+                "description": h.get("note") or "",
+                "actor_name": h.get("actor_name") or "Wakil Dekan I",
+                "actor_email": h.get("actor_email") or "",
+                "timestamp": h.get("timestamp"),
+            })
+        if self._published_at:
+            logs.append({
+                "id": "pub-latest",
+                "category": "APPROVAL",
+                "action": "Publikasi Jadwal Resmi",
+                "description": "Jadwal resmi diterbitkan ke Portal Akademik.",
+                "actor_name": self._published_by or "Admin Fakultas",
+                "actor_email": "",
+                "timestamp": self._published_at,
+            })
+        for nl in self.need_logs:
+            logs.append({
+                "id": f"need-{nl.get('id', len(logs) + 1)}",
+                "category": "DEPARTEMEN",
+                "action": nl.get("aksi") or nl.get("action") or "Perubahan Kebutuhan",
+                "description": nl.get("alasan") or nl.get("description") or "",
+                "actor_name": nl.get("actor") or "Departemen",
+                "actor_email": "",
+                "timestamp": nl.get("waktu") or nl.get("timestamp"),
+            })
+        if category:
+            c_up = category.strip().upper()
+            logs = [lg for lg in logs if lg["category"] == c_up]
+        logs.sort(key=lambda x: str(x.get("timestamp") or ""), reverse=True)
+        return logs[:max(1, min(limit, 200))]
+
     def submit_to_wadek(
         self,
         version_id: Optional[int] = None,
@@ -487,8 +525,12 @@ class InMemoryDataStore:
             raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
         if not result.schedule:
             raise ValueError("Draf jadwal kosong dan tidak dapat diajukan untuk persetujuan.")
-        if result.status_versi not in ("DRAFT", "REVISI"):
-            raise ValueError("Jadwal hanya dapat diajukan saat berstatus draf atau revisi.")
+        if result.status_versi == "RESMI" or result.tahap == "PUBLIKASI":
+            raise ValueError("Jadwal versi ini sudah dipublikasikan sebagai jadwal resmi.")
+        if result.status_versi == "DISETUJUI" or result.tahap == "DISETUJUI_WD1":
+            raise ValueError("Jadwal versi ini sudah disetujui oleh Wakil Dekan I dan siap dipublikasikan.")
+        if result.status_versi not in ("DRAFT", "REVISI", "MENUNGGU_PERSETUJUAN"):
+            raise ValueError("Jadwal hanya dapat diajukan saat berstatus draf, revisi, atau menunggu persetujuan.")
 
         result.tahap = "REVIEW_WADEK1"
         result.status_versi = "MENUNGGU_PERSETUJUAN"
