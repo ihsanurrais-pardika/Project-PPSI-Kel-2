@@ -1036,22 +1036,6 @@ export const apiService = {
     return res.json();
   },
 
-  async getRoomStatistics(params?: {
-    version_id?: number;
-    day?: string;
-    building?: string;
-    department?: string;
-  }): Promise<RoomStatisticsResponse> {
-    const query = new URLSearchParams();
-    if (params?.version_id) query.set('version_id', String(params.version_id));
-    if (params?.day) query.set('day', params.day);
-    if (params?.building) query.set('building', params.building);
-    if (params?.department) query.set('department', params.department);
-    const qs = query.toString();
-    const res = await fetch(`${API_BASE_URL}/api/rooms/statistics${qs ? `?${qs}` : ''}`);
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat statistik ruang'));
-    return res.json();
-  },
 
   // ── Genetic Algorithm (GA) Optimization Endpoints ───────────────────────────
   async getGAParams(): Promise<GAParamsDTO> {

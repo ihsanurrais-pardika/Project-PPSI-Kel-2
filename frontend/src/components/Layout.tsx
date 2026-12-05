@@ -3,8 +3,6 @@ import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
 import { GAConfigModal } from './GAConfigModal';
 import { PublishModal } from './PublishModal';
-import { RoomReplacementModal } from './RoomReplacementModal';
-import { RoomNavModal } from './RoomNavModal';
 
 interface LayoutProps {
   children: ReactNode;
@@ -24,8 +22,6 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
       {/* Global Modals */}
       <GAConfigModal />
       <PublishModal />
-      <RoomReplacementModal />
-      <RoomNavModal />
     </div>
   );
 };

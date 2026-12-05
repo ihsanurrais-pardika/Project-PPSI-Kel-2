@@ -281,18 +281,7 @@ def get_portal_official_schedule(
             or any(sq in l.lower() for l in it.lecturer_names)
         ]
 
-    enriched = []
-    for it in items:
-        row = it.model_dump()
-        bld = it.building or "Gedung FTI"
-        row["navigation"] = {
-            "room_id": it.room_id,
-            "room_code": it.room_name,
-            "building": bld,
-            "floor": it.floor,
-            "navigation_summary": f"{bld}, Lantai {it.floor} — Ruang {it.room_name}",
-        }
-        enriched.append(row)
+    enriched = [it.model_dump() for it in items]
 
     return {
         "published": True,
@@ -434,18 +423,7 @@ def get_portal_official_schedule(
             or any(sq in l.lower() for l in it.lecturer_names)
         ]
 
-    enriched = []
-    for it in items:
-        row = it.model_dump()
-        bld = it.building or "Gedung FTI"
-        row["navigation"] = {
-            "room_id": it.room_id,
-            "room_code": it.room_name,
-            "building": bld,
-            "floor": it.floor,
-            "navigation_summary": f"{bld}, Lantai {it.floor} — Ruang {it.room_name}",
-        }
-        enriched.append(row)
+    enriched = [it.model_dump() for it in items]
 
     return {
         "published": True,

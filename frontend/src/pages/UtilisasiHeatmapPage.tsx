@@ -20,10 +20,8 @@ import {
   Grid3X3,
   CheckCircle2,
   Layers,
-  BarChart3,
   Search,
   RefreshCw,
-  Building2,
   AlertTriangle,
   BookOpen,
   X,
@@ -91,7 +89,10 @@ const TIME_COLS = [
 export const UtilisasiHeatmapPage: React.FC = () => {
   const {
     showToast,
+    currentRole,
   } = useApp();
+  // Ruang alternatif untuk kelas overload hanya untuk Admin (WD1 cukup memantau)
+  const isAdminView = currentRole === 'admin';
 
   // Data ruang selalu dari database (tanpa data contoh)
   const [rooms, setRooms] = useState<RoomRow[]>([]);
@@ -145,15 +146,9 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     apiService
       .getSemesterAktif()
       .then((res) =>
-        // Sampai pertemuan terakhir seluruh jadwal, bukan tgl_selesai semester
-        // (minggu setelah pertemuan ke-16 selalu kosong)
+        // Seluruh minggu semester; tampilan awal tetap minggu berjalan
         setSemesterWeeks(
-          res.semester
-            ? buildSemesterWeeks(
-                res.semester.tgl_mulai,
-                res.semester.tgl_pertemuan_terakhir || res.semester.tgl_selesai
-              )
-            : []
+          res.semester ? buildSemesterWeeks(res.semester.tgl_mulai, res.semester.tgl_selesai) : []
         )
       )
       .catch(() => setSemesterWeeks([]));
@@ -334,11 +329,6 @@ export const UtilisasiHeatmapPage: React.FC = () => {
   const totalRooms = apiData?.summary?.total_rooms ?? rooms.length;
   const freeSlotsCount = apiData?.summary?.total_free_slots ?? rooms.reduce((acc, r) => acc + r.slots.filter((s) => s.type === 'free').length, 0);
   const overloadCount = apiData?.summary?.overload_classes_count ?? rooms.filter((r) => r.isOverload).length;
-  const avgUtil = apiData?.summary?.average_utilization_percentage != null
-    ? Math.round(apiData.summary.average_utilization_percentage)
-    : rooms.length > 0
-    ? Math.round(rooms.reduce((acc, r) => acc + r.utilPct, 0) / rooms.length)
-    : 0;
 
   // Handle slot click
   // Kelas melebihi kapasitas: tampilkan data kelas sebenarnya + ruang kosong yang cukup besar
@@ -357,7 +347,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     setOverloadInfo({ room, slot, startTime, endTime });
     setOverloadAlternatives(null);
     setOverloadAltError(null);
-    if (!startTime || !endTime || isBeforeToday(selectedDate)) return;
+    if (!isAdminView || !startTime || !endTime || isBeforeToday(selectedDate)) return;
     try {
       const res = await apiService.findAvailableRoomsByDay({
         tanggal: selectedDate,
@@ -954,6 +944,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
               </div>
             </div>
 
+            {isAdminView ? (
             <div className="space-y-2">
               <div className="text-xs font-bold text-slate-800">
                 Ruang kosong yang cukup besar pada waktu yang sama
@@ -987,6 +978,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
                 </ul>
               )}
             </div>
+            ) : null}
 
             <div className="flex justify-end pt-2 border-t border-slate-100">
               <button
