@@ -388,10 +388,10 @@ export const InventarisRuangPage: React.FC = () => {
 
       {/* Ringkasan jumlah (semua data ditampilkan, cukup di-scroll) */}
       <div className="pt-2 text-xs text-slate-500">
-        {dbStatus === 'loading' && 'Memuat data ruang dari database...'}
+        {dbStatus === 'loading' && 'Memuat data ruang...'}
         {dbStatus === 'error' && (
           <span className="text-rose-600 font-semibold">
-            Gagal memuat data ruang dari database. Pastikan server backend berjalan, lalu muat ulang halaman.
+            Gagal memuat data ruang. Silakan muat ulang halaman, atau hubungi admin bila masalah berlanjut.
           </span>
         )}
         {dbStatus === 'ok' && (

@@ -447,7 +447,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
 
   const handleRemoveFormClass = (idx: number) => {
     if (formClasses.length <= 1) {
-      showToast('Minimal harus ada 1 rombel kelas.', 'warning');
+      showToast('Minimal harus ada 1 kelas.', 'warning');
       return;
     }
     setFormClasses(formClasses.filter((_, i) => i !== idx));
@@ -477,7 +477,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
       return;
     }
     if (formClasses.some((cl) => cl.capacity <= 0)) {
-      const msg = 'Estimasi mahasiswa per rombel harus lebih dari 0.';
+      const msg = 'Perkiraan mahasiswa per kelas harus lebih dari 0.';
       setFormError(msg);
       showToast(msg, 'warning');
       return;
@@ -535,7 +535,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
         setView('daftar_mk');
       } else {
         setFormError(
-          'Gagal menyimpan usulan ke database. Periksa kembali kode MK atau pastikan label kelas belum terdaftar aktif.'
+          'Gagal menyimpan usulan. Periksa kembali kode MK dan pastikan nama kelas belum dipakai.'
         );
       }
       return;
@@ -568,7 +568,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
       recommendedRoomType: formPracticeSks > 0 ? 'Lab Komputer' : 'Ruang Teori Standar',
       status: asDraft ? 'Draft' : 'Submitted',
     });
-    pushDeptLog('Tambah', `${cleanCode} (${cleanName})`, `${formClasses.length} rombel (mode lokal)`);
+    pushDeptLog('Tambah', `${cleanCode} (${cleanName})`, `${formClasses.length} kelas`);
     showToast(`Mata kuliah [${cleanCode}] ${cleanName} berhasil disimpan.`, 'success');
     setFormCode('');
     setFormName('');
@@ -610,7 +610,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
     });
     setIsSavingAction(false);
     if (ok) {
-      pushDeptLog('Tambah', `${syncedManagingGroup.code}-${label}`, `Menambah rombel baru (kuota ${newRombelQuota} mhs)`);
+      pushDeptLog('Tambah', `${syncedManagingGroup.code}-${label}`, `Menambah kelas baru (kuota ${newRombelQuota} mhs)`);
       setNewRombelLabel(String.fromCharCode(65 + syncedManagingGroup.classes.length + 1));
     }
   };
@@ -669,7 +669,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
       }
       return;
     }
-    showToast('Ekspor Excel membutuhkan koneksi backend aktif.', 'warning');
+    showToast('Ekspor Excel belum bisa dilakukan karena tidak terhubung ke server.', 'warning');
   };
 
   const handleExportPdf = async () => {
@@ -704,7 +704,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
     pushDeptLog(
       'Ajukan',
       `Usulan ${activeDept}`,
-      `Mengajukan ${totalMk} MK (${totalRombel} rombel) ke Admin Fakultas`
+      `Mengajukan ${totalMk} MK (${totalRombel} kelas) ke Admin Fakultas`
     );
     showToast(`Usulan perkuliahan ${activeDept} resmi diajukan ke Admin Penjadwalan Fakultas.`, 'success');
   };
@@ -728,7 +728,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
       rules: [
         'Kelas berkapasitas besar (Sem 1 & Sem 3) dibagi menjadi kelas teori dan kelas praktikum.',
         'Sinkronisasi jadwal antara teori (2 SKS) dan praktikum pendamping (1 SKS) tim tandem.',
-        'Kapasitas Lab Software maksimal 40 PC per rombel.',
+        'Kapasitas Lab Software maksimal 40 PC per kelas.',
       ],
       docNo: 'Surat Ketua DIF No. 234/UN.16.15.3.3/PK.01.00/2026',
     },
@@ -941,15 +941,11 @@ export const DepartemenWorkspacePage: React.FC = () => {
               </div>
               <div className="text-[11px] text-slate-500 hidden sm:flex items-center gap-2">
                 <span>Pengelolaan Tawaran Mata Kuliah &amp; Kebutuhan Kelas</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                    isConnected
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-700 border border-amber-200'
-                  }`}
-                >
-                  {isConnected ? 'Terhubung Database' : 'Mode Offline'}
-                </span>
+                {!isConnected && (
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                    Tidak terhubung ke server
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -992,7 +988,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </div>
 
             <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
-              <div className="text-[10px] uppercase font-bold text-slate-400">Jumlah Kelas (Rombel)</div>
+              <div className="text-[10px] uppercase font-bold text-slate-400">Jumlah Kelas</div>
               <div className="text-xl font-black text-slate-900 mt-0.5">{totalRombel} Kelas</div>
               <div className="text-[10px] text-slate-500 mt-0.5">Prodi {activeDeptCode}</div>
             </div>
@@ -1128,7 +1124,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                           <th className="py-2.5 px-3">Kode &amp; Nama Mata Kuliah</th>
                           <th className="py-2.5 px-2 text-center">SKS</th>
                           <th className="py-2.5 px-3">Dosen Pengampu</th>
-                          <th className="py-2.5 px-3">Rombel Kelas</th>
+                          <th className="py-2.5 px-3">Kelas</th>
                           <th className="py-2.5 px-3 text-center">Est. Mhs</th>
                           <th className="py-2.5 px-3 text-center">Aksi</th>
                         </tr>
@@ -1212,7 +1208,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                           <th className="py-2.5 px-3">Kode &amp; Nama MK</th>
                           <th className="py-2.5 px-2 text-center">SKS</th>
                           <th className="py-2.5 px-3">Dosen Pengampu</th>
-                          <th className="py-2.5 px-3 text-center">Rombel</th>
+                          <th className="py-2.5 px-3 text-center">Kelas</th>
                           <th className="py-2.5 px-3 text-center">Est. Mhs</th>
                           <th className="py-2.5 px-2 text-center">Status</th>
                           <th className="py-2.5 px-3 text-center">Aksi</th>
@@ -1247,7 +1243,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => setClassActionCourse(c)}
-                                  title="Kelola Rombel"
+                                  title="Kelola Kelas"
                                   className="p-1 text-blue-700 hover:bg-blue-50 rounded"
                                 >
                                   <Sliders className="w-3.5 h-3.5" />
@@ -1303,7 +1299,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                       Daftar Kelas Dibatalkan ({cancelledClasses.length})
                     </h4>
                     <span className="text-[11px] text-slate-500">
-                      Kelas ini tidak ikut dijadwalkan oleh mesin CP-SAT.
+                      Kelas ini tidak ikut disusun dalam jadwal.
                     </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -1343,10 +1339,10 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 <div>
                   <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-blue-600" />
-                    Formulir Pengajuan Mata Kuliah &amp; Rombel
+                    Formulir Pengajuan Mata Kuliah &amp; Kelas
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Pilih mata kuliah dari kurikulum atau buat baru, lalu tentukan jumlah rombel, dosen, dan preferensi waktu.
+                    Pilih mata kuliah dari kurikulum atau buat baru, lalu tentukan jumlah kelas, dosen, dan waktu yang diinginkan.
                   </p>
                 </div>
                 <button
@@ -1597,7 +1593,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                       Rombongan Belajar Paralel &amp; Estimasi Mahasiswa
                     </h4>
                     <p className="text-[10px] text-slate-500">
-                      Batas minimum kuota kelas adalah {MIN_CLASS_QUOTA} mahasiswa per rombel.
+                      Batas minimum kuota adalah {MIN_CLASS_QUOTA} mahasiswa per kelas.
                     </p>
                   </div>
                   <button
@@ -1662,7 +1658,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 </div>
 
                 <div className="text-[11px] text-slate-600 pt-1 flex justify-between font-semibold">
-                  <span>Total Rombel: {formClasses.length} Kelas</span>
+                  <span>Total: {formClasses.length} Kelas</span>
                   <span>
                     Total Mahasiswa: {formClasses.reduce((sum, c) => sum + c.capacity, 0)} Mahasiswa
                   </span>
@@ -1791,7 +1787,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                       Riwayat Perubahan Kebutuhan &amp; Pembatalan Kelas
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Catatan penambahan rombel, penyesuaian kuota/SKS, dan pembatalan kelas pada sesi ini.
+                      Catatan penambahan kelas, perubahan kuota/SKS, dan pembatalan kelas.
                     </p>
                   </div>
                 </div>
@@ -1799,7 +1795,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
 
               {dbLogs.length === 0 && deptLogs.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-400">
-                  Belum ada perubahan kelas yang tercatat di database.
+                  Belum ada perubahan kelas yang tercatat.
                 </div>
               ) : dbLogs.length > 0 ? (
                 <div className="divide-y divide-slate-100">
@@ -2072,7 +2068,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 {/* Add new rombel to this MK */}
                 <div className="pt-3 border-t border-slate-100 space-y-2">
                   <div className="text-[11px] font-bold text-slate-700">
-                    Tambah Rombel Paralel Baru:
+                    Tambah Kelas Paralel Baru:
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <input
@@ -2218,7 +2214,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold text-slate-700">Daftar Rombel Saat Ini:</div>
+                  <div className="text-[11px] font-bold text-slate-700">Daftar Kelas Saat Ini:</div>
                   {classActionCourse.classes.map((cl) => (
                     <div
                       key={cl.id}
@@ -2247,7 +2243,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 </div>
 
                 <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <div className="text-[11px] font-bold text-slate-700">Tambah Rombel Paralel Baru:</div>
+                  <div className="text-[11px] font-bold text-slate-700">Tambah Kelas Paralel Baru:</div>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"

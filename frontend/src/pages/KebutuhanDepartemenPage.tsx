@@ -839,7 +839,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari kode MK, nama mata kuliah, rombel, atau dosen..."
+              placeholder="Cari kode MK, nama mata kuliah, kelas, atau dosen..."
               className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-hidden"
             />
           </div>
@@ -944,7 +944,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
                   <th className="py-3 px-3">Kode MK</th>
                   <th className="py-3 px-4">Mata Kuliah</th>
                   <th className="py-3 px-2 text-center">SKS</th>
-                  <th className="py-3 px-3">Daftar Rombel (Klik untuk Ubah)</th>
+                  <th className="py-3 px-3">Daftar Kelas (Klik untuk Ubah)</th>
                   <th className="py-3 px-2 text-center">Total Mhs</th>
                   <th className="py-3 px-4">Dosen Pengampu</th>
                 </tr>
@@ -1084,7 +1084,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
                   <th className="py-3 px-2 text-center">SKS</th>
                   <th className="py-3 px-2 text-center">Kuota</th>
                   <th className="py-3 px-3">Tipe Ruang</th>
-                  <th className="py-3 px-3">Rombel</th>
+                  <th className="py-3 px-3">Kelas</th>
                   <th className="py-3 px-4">Dosen Pengampu</th>
                   <th className="py-3 px-3 text-center">Aksi</th>
                 </tr>
@@ -1219,7 +1219,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
             <div className="space-y-3.5 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Label Kelas / Rombel</label>
+                  <label className="block font-bold text-slate-700 mb-1">Nama Kelas</label>
                   <input
                     type="text"
                     value={editForm.class_label || ''}
@@ -1269,7 +1269,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Rombel Key (Identitas Cohort)</label>
+                <label className="block font-bold text-slate-700 mb-1">Kode Kelompok Mahasiswa</label>
                 <input
                   type="text"
                   value={editForm.rombel_key || ''}
@@ -1367,7 +1367,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
                 <h3 className="font-extrabold text-sm text-slate-900">
                   Tambah Kelas Baru — Departemen {activeDeptTab}
                 </h3>
-                <p className="text-xs text-slate-500">Pilih mata kuliah dari database atau ketik kode baru.</p>
+                <p className="text-xs text-slate-500">Pilih mata kuliah yang sudah ada atau ketik kode baru.</p>
               </div>
               <button type="button" onClick={() => setIsAddClassModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
@@ -1436,7 +1436,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
                     >
                       {isDuplicateNewClassLabel
                         ? `Kelas ${newClassForm.course_code.toUpperCase()}-${newClassForm.class_label} sudah ada! Pilih huruf lain.`
-                        : `Rombel yang sudah ada: ${existingLabelsForNewCourse.join(', ')}`}
+                        : `Kelas yang sudah ada: ${existingLabelsForNewCourse.join(', ')}`}
                     </div>
                   )}
                 </div>
@@ -1539,7 +1539,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white font-bold rounded-xl"
                 >
-                  Simpan ke Database
+                  Simpan
                 </button>
               </div>
             </form>
@@ -1620,7 +1620,7 @@ export const KebutuhanDepartemenPage: React.FC = () => {
             <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
               {deptLogs.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-400">
-                  Belum ada riwayat perubahan kebutuhan tercatat di database.
+                  Belum ada riwayat perubahan yang tercatat.
                 </div>
               ) : (
                 deptLogs.map((log) => (

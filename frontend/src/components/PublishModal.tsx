@@ -10,6 +10,7 @@ export const PublishModal: React.FC = () => {
     publishOfficialSchedule,
     schedule,
     showToast,
+    latestCPSATResult,
   } = useApp();
 
   const [confirmCheck, setConfirmCheck] = useState<boolean>(false);
@@ -20,7 +21,7 @@ export const PublishModal: React.FC = () => {
 
   const handlePublish = () => {
     if (!isApprovedByWadek) {
-      showToast('Gagal: Jadwal belum mendapatkan persetujuan (approval) resmi dari Wakil Dekan I (F-11 / F-12).', 'error');
+      showToast('Jadwal belum disetujui oleh Wakil Dekan I, jadi belum bisa diterbitkan.', 'error');
       return;
     }
     if (!confirmCheck) {
@@ -40,8 +41,8 @@ export const PublishModal: React.FC = () => {
               <Globe className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-lg">Publikasi Jadwal Perkuliahan Resmi</h3>
-              <p className="text-xs text-blue-100">Portal & Informasi Akademik • Sesuai PRD F-12 & UC-12</p>
+              <h3 className="font-bold text-lg">Terbitkan Jadwal Kuliah Resmi</h3>
+              <p className="text-xs text-blue-100">Jadwal akan bisa dilihat oleh dosen dan mahasiswa</p>
             </div>
           </div>
           <button
@@ -73,7 +74,7 @@ export const PublishModal: React.FC = () => {
                 <p className="text-xs mt-1 leading-relaxed">
                   {isApprovedByWadek
                     ? 'Draf jadwal telah divalidasi 0% bentrok dan ditandatangani digital oleh Wakil Dekan I FTI. Jadwal siap disiarkan secara resmi ke seluruh sivitas akademika.'
-                    : 'Berdasarkan PRD F-11 & F-12, jadwal HANYA dapat diterbitkan ke Portal Akademik setelah status persetujuan Wakil Dekan I tercatat di sistem.'}
+                    : 'Jadwal hanya dapat diterbitkan setelah disetujui oleh Wakil Dekan I.'}
                 </p>
               </div>
             </div>
@@ -86,23 +87,23 @@ export const PublishModal: React.FC = () => {
               <div className="text-lg font-bold text-slate-800">{schedule.length} Sesi</div>
             </div>
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-              <div className="text-xs text-slate-500">Hard Conflict</div>
-              <div className="text-lg font-bold text-emerald-600">0% Bentrok</div>
+              <div className="text-xs text-slate-500">Jadwal Bentrok</div>
+              <div className="text-lg font-bold text-emerald-600">Tidak Ada</div>
             </div>
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
               <div className="text-xs text-slate-500">Semester</div>
-              <div className="text-lg font-bold text-blue-600">Ganjil 24/25</div>
+              <div className="text-lg font-bold text-blue-600">{latestCPSATResult?.semester_label || '-'}</div>
             </div>
           </div>
 
           <div className="space-y-2 text-xs text-slate-600 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
             <div className="font-semibold text-slate-800 flex items-center gap-1.5 mb-1">
               <FileText className="w-4 h-4 text-blue-600" />
-              Dampak Publikasi Jadwal Resmi:
+              Setelah jadwal diterbitkan:
             </div>
-            <p>1. Status jadwal berubah menjadi <span className="font-bold text-emerald-700">Resmi / Terpublikasi</span>.</p>
-            <p>2. Jadwal dan ruangan dapat diakses secara live oleh seluruh Dosen dan Mahasiswa.</p>
-            <p>3. Riwayat waktu publikasi dan ID Admin akan dicatat ke dalam audit trail (NF-09).</p>
+            <p>1. Status jadwal berubah menjadi <span className="font-bold text-emerald-700">Resmi</span>.</p>
+            <p>2. Semua dosen dan mahasiswa bisa melihat jadwal dan ruangannya.</p>
+            <p>3. Waktu penerbitan dan nama admin akan dicatat di riwayat aktivitas.</p>
           </div>
 
           {isApprovedByWadek && (
@@ -114,7 +115,7 @@ export const PublishModal: React.FC = () => {
                 className="w-4 h-4 text-blue-600 rounded-sm border-slate-300 focus:ring-blue-500"
               />
               <span className="text-xs font-medium text-blue-900">
-                Saya mengonfirmasi publikasi jadwal ini sebagai jadwal resmi perkuliahan FTI Unand.
+                Saya yakin jadwal ini sudah benar dan siap diterbitkan sebagai jadwal resmi FTI Unand.
               </span>
             </label>
           )}
@@ -138,7 +139,7 @@ export const PublishModal: React.FC = () => {
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />
-              Konfirmasi Publikasikan Sekarang
+              Terbitkan Sekarang
             </button>
           </div>
         </div>

@@ -337,7 +337,7 @@ export function evaluateManualMove(
     if (targetRombel && otherRombel && targetRombel === otherRombel) {
       categories.push('ROMBEL');
       reasons.push(
-        `Mahasiswa rombel ${targetRombel} memiliki kelas ini pada jam yang sama.`
+        `Mahasiswa kelas ${targetRombel} sudah punya kuliah lain pada jam yang sama.`
       );
     }
 

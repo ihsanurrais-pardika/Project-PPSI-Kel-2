@@ -283,7 +283,7 @@ export const JadwalTerpaduPage: React.FC = () => {
       })
       .catch((err: any) => {
         setDbClasses(null);
-        setDbPersonalError(err.message || 'Gagal memuat jadwal pribadi dari database.');
+        setDbPersonalError(err.message || 'Gagal memuat jadwal Anda. Silakan coba lagi.');
       });
   }, [isPersonalRole, backendStatus, currentUser.email]);
   useEffect(() => {
@@ -636,7 +636,7 @@ export const JadwalTerpaduPage: React.FC = () => {
     // Jadwal pribadi dosen: dokumen resmi dengan kop surat
     if (rosterView === 'dosen' && isPersonalRole) {
       if (!dbClasses) {
-        showToast('Jadwal belum termuat dari database.', 'warning');
+        showToast('Jadwal belum termuat.', 'warning');
         return;
       }
       cetakJadwalPribadi({
@@ -737,8 +737,8 @@ export const JadwalTerpaduPage: React.FC = () => {
             ? 'Jadwal perkuliahan resmi belum dipublikasikan oleh Admin Fakultas. Jadwal akan muncul otomatis setelah disetujui Wakil Dekan I dan dipublikasikan.'
             : (
               <>
-                Belum ada kelas yang terhubung dengan akun Anda di database
-                {currentRole === 'dosen' ? ' (tabel pengampu_kelas).' : ' (rombel angkatan pada prodi Anda).'}
+                Belum ada kelas yang terhubung dengan akun Anda
+                {currentRole === 'dosen' ? ' (tabel pengampu_kelas).' : ' (kelas angkatan di prodi Anda).'}
               </>
             )}
         </div>
@@ -1706,7 +1706,7 @@ export const JadwalTerpaduPage: React.FC = () => {
           <span>
             {masterMetrics.hardCount === 0
                   ? 'Master jadwal FTI telah tervalidasi 0 bentrok wajib dan siap diajukan ke Wakil Dekan I.'
-                  : `Terdapat ${masterMetrics.hardCount} bentrok wajib dan ${masterMetrics.softCount} peringatan yang perlu diselesaikan di menu Validasi & Konflik.`}
+                  : `Terdapat ${masterMetrics.hardCount} bentrok wajib dan ${masterMetrics.softCount} peringatan yang perlu diselesaikan di menu Cek Bentrok Jadwal.`}
           </span>
         </div>
         <button onClick={handlePrint} className="font-bold text-blue-700 hover:underline flex items-center gap-1 shrink-0">

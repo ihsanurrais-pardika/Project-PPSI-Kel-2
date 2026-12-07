@@ -75,7 +75,7 @@ async function fetchWithFallback(path: string, init?: RequestInit): Promise<Resp
     }
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(
-      `Tidak dapat terhubung ke server backend di port 8000 (${reason}). Pastikan uvicorn backend & MySQL sedang berjalan.`
+      `Tidak dapat terhubung ke server (${reason}). Silakan coba lagi beberapa saat lagi.`
     );
   }
 }
@@ -526,7 +526,7 @@ export const apiService = {
         body: JSON.stringify(payload),
       }
     );
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyesuaikan jumlah rombel'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyesuaikan jumlah kelas'));
     return res.json();
   },
 
@@ -748,7 +748,7 @@ export const apiService = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal menjalankan solver CP-SAT'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyusun jadwal'));
     return res.json();
   },
 
@@ -1040,7 +1040,7 @@ export const apiService = {
   // ── Genetic Algorithm (GA) Optimization Endpoints ───────────────────────────
   async getGAParams(): Promise<GAParamsDTO> {
     const res = await fetch(`${API_BASE_URL}/api/ga/params`);
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat parameter GA'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat pengaturan penyempurnaan jadwal'));
     return res.json();
   },
 
@@ -1051,7 +1051,7 @@ export const apiService = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan parameter GA'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan pengaturan penyempurnaan jadwal'));
     return res.json();
   },
 
@@ -1071,28 +1071,28 @@ export const apiService = {
         actor_email: payload.actor_email || null,
       }),
     });
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal memulai optimasi GA'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memulai penyempurnaan jadwal'));
     return res.json();
   },
 
   async getGARunStatus(runId: number, actorEmail?: string): Promise<GARunStatusDTO> {
     const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
     const res = await fetch(`${API_BASE_URL}/api/ga/runs/${runId}${qs}`);
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal membaca status run GA'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal membaca status penyempurnaan jadwal'));
     return res.json();
   },
 
   async getGARunReport(runId: number, actorEmail?: string): Promise<GARunReportDTO> {
     const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
     const res = await fetch(`${API_BASE_URL}/api/ga/runs/${runId}/report${qs}`);
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal membaca laporan GA'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal membaca hasil penyempurnaan jadwal'));
     return res.json();
   },
 
   async listGARuns(actorEmail?: string): Promise<GARunSummaryDTO[]> {
     const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
     const res = await fetch(`${API_BASE_URL}/api/ga/runs${qs}`);
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat riwayat run GA'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat riwayat percobaan'));
     return res.json();
   },
 
@@ -1101,7 +1101,7 @@ export const apiService = {
     const res = await fetch(`${API_BASE_URL}/api/ga/runs/${runId}/cancel${qs}`, {
       method: 'POST',
     });
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal membatalkan run GA'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menghentikan penyempurnaan jadwal'));
     return res.json();
   },
 
@@ -1110,7 +1110,7 @@ export const apiService = {
     const res = await fetch(`${API_BASE_URL}/api/ga/runs/${runId}/apply${qs}`, {
       method: 'POST',
     });
-    if (!res.ok) throw new Error(await parseError(res, 'Gagal menerapkan hasil GA'));
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan hasil penyempurnaan jadwal'));
     return res.json();
   },
 

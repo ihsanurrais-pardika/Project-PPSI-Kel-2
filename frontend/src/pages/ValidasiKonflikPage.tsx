@@ -245,20 +245,20 @@ export const ValidasiKonflikPage: React.FC = () => {
       ? `Versi #${validationReport.version_number} (${validationReport.semester_label})`
       : 'Jadwal Aktif';
     const lines = [
-      `BERITA ACARA VALIDASI JADWAL - SIPRAMA FTI UNAND`,
+      `BERITA ACARA PENGECEKAN JADWAL - SIPRAMA FTI UNAND`,
       `Jadwal       : ${verText}`,
       `Status       : ${validationReport?.approval_status || scheduleApprovalStatus}`,
       `Kelas        : ${summary.scheduled_classes} / ${summary.total_active_classes} terjadwal`,
       `Bentrok Wajib: ${summary.hard_conflicts_count}`,
       `Peringatan   : ${summary.soft_warnings_count}`,
-      `Penalti      : ${summary.total_penalty}`,
+      `Skor Ketidaksesuaian: ${summary.total_penalty}`,
       '',
-      'DAFTAR CATATAN VALIDASI:',
+      'DAFTAR CATATAN PENGECEKAN:',
       ...(issues.length === 0
         ? ['- Tidak ada bentrok atau peringatan ditemukan.']
         : issues.map(
             (it, idx) =>
-              `${idx + 1}. [${it.status_bentrok}] ${it.type_label} - ${it.title}\n   ${it.description}`
+              `${idx + 1}. ${it.type_label} - ${it.title}\n   ${it.description}`
           )),
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
@@ -268,7 +268,7 @@ export const ValidasiKonflikPage: React.FC = () => {
     a.download = `berita-acara-validasi-v${validationReport?.version_number || 1}.txt`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Ringkasan berita acara validasi berhasil diunduh.', 'success');
+    showToast('Berita acara pengecekan jadwal berhasil diunduh.', 'success');
   };
 
   if (currentRole !== 'admin') {
@@ -277,7 +277,7 @@ export const ValidasiKonflikPage: React.FC = () => {
         <ShieldAlert className="w-8 h-8 text-rose-600 mx-auto" />
         <h2 className="text-base font-bold text-slate-900">Halaman Khusus Admin</h2>
         <p className="text-xs text-slate-500">
-          Validasi dan penyelesaian bentrok jadwal hanya dapat diakses oleh Admin Fakultas.
+          Pengecekan dan perbaikan bentrok jadwal hanya dapat diakses oleh Admin Fakultas.
         </p>
       </div>
     );
@@ -285,7 +285,7 @@ export const ValidasiKonflikPage: React.FC = () => {
 
   const versionTitle = validationReport?.version_number
     ? `Versi #${validationReport.version_number} · ${validationReport.semester_label}`
-    : 'Belum ada jadwal di database';
+    : 'Belum ada jadwal';
   const hasHardConflicts = summary.hard_conflicts_count > 0;
   const isAlreadySentToWadek =
     scheduleApprovalStatus === 'Disetujui' || scheduleApprovalStatus === 'Resmi';
@@ -311,7 +311,7 @@ export const ValidasiKonflikPage: React.FC = () => {
             <RefreshCw
               className={`w-3.5 h-3.5 ${isValidationLoading ? 'animate-spin text-blue-700' : 'text-slate-500'}`}
             />
-            <span>{isValidationLoading ? 'Memeriksa...' : 'Validasi Ulang'}</span>
+            <span>{isValidationLoading ? 'Memeriksa...' : 'Cek Ulang'}</span>
           </button>
 
           <button
@@ -320,7 +320,7 @@ export const ValidasiKonflikPage: React.FC = () => {
             disabled={hasHardConflicts || submittingWadek || summary.scheduled_classes === 0}
             title={
               hasHardConflicts
-                ? 'Selesaikan seluruh bentrok wajib FTI terlebih dahulu'
+                ? 'Perbaiki semua jadwal yang bentrok terlebih dahulu'
                 : 'Ajukan jadwal bebas bentrok ke Wakil Dekan I'
             }
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[#082c78] hover:bg-blue-900 rounded-xl shadow-xs transition-colors disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed"
@@ -328,9 +328,9 @@ export const ValidasiKonflikPage: React.FC = () => {
             <Send className="w-3.5 h-3.5" />
             <span>
               {hasHardConflicts
-                ? 'Selesaikan Bentrok FTI'
+                ? 'Perbaiki Bentrok Dulu'
                 : isAlreadySentToWadek
-                  ? 'Lihat di Approval Wadek I'
+                  ? 'Lihat Status Persetujuan'
                   : submittingWadek
                     ? 'Mengirim...'
                     : 'Kirim ke Wadek I'}
@@ -370,7 +370,7 @@ export const ValidasiKonflikPage: React.FC = () => {
             >
               {hasHardConflicts
                 ? 'Selesaikan sebelum kirim ke Wadek I'
-                : 'Semua aturan mutlak FTI terpenuhi'}
+                : 'Semua aturan wajib terpenuhi'}
             </div>
           </div>
           <div
@@ -404,7 +404,7 @@ export const ValidasiKonflikPage: React.FC = () => {
               {summary.scheduled_classes} / {summary.total_active_classes}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
-              <span className="tabular-nums">Penalti: {summary.total_penalty}</span>
+              <span className="tabular-nums">Skor ketidaksesuaian: {summary.total_penalty}</span>
               <span>·</span>
               <button
                 type="button"
@@ -451,7 +451,7 @@ export const ValidasiKonflikPage: React.FC = () => {
             className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[#082c78] hover:bg-blue-900 rounded-xl shadow-xs transition-colors disabled:opacity-60"
           >
             <Wand2 className="w-3.5 h-3.5" />
-            <span>{isValidationLoading ? 'Memperbaiki...' : 'Auto-Fix Bentrok'}</span>
+            <span>{isValidationLoading ? 'Memperbaiki...' : 'Perbaiki Otomatis'}</span>
           </button>
         </div>
       )}
@@ -550,7 +550,7 @@ export const ValidasiKonflikPage: React.FC = () => {
           </div>
           <h3 className="text-base font-extrabold text-slate-900">
             {activeTab === 'unresolved' && summary.unresolved_total === 0
-              ? 'Seluruh bentrok FTI telah teratasi'
+              ? 'Semua bentrok sudah teratasi'
               : activeTab === 'unresolved' && deptFilter !== 'ALL' && scopedCounts.unresolved === 0
                 ? `Catatan ${activeDeptMeta.label} sudah bersih`
                 : 'Tidak ada catatan di filter ini'}
@@ -580,7 +580,7 @@ export const ValidasiKonflikPage: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#082c78] hover:bg-blue-900 rounded-xl transition-colors"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{isAlreadySentToWadek ? 'Buka Approval Wadek I' : 'Kirim ke Approval Wadek I'}</span>
+                <span>{isAlreadySentToWadek ? 'Lihat Status Persetujuan' : 'Kirim ke Wadek I'}</span>
               </button>
             )}
             <button
@@ -588,7 +588,7 @@ export const ValidasiKonflikPage: React.FC = () => {
               onClick={() => setActivePage('jadwal_kuliah')}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
             >
-              <span>Buka Jadwal Terpadu</span>
+              <span>Buka Jadwal Perkuliahan</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -631,7 +631,7 @@ export const ValidasiKonflikPage: React.FC = () => {
                     <span className="text-[11px] font-semibold text-slate-500">
                       {issue.is_resolved
                         ? issue.status_bentrok === 'TOLERANSI_DITERIMA'
-                          ? 'Diterima sebagai toleransi'
+                          ? 'Diterima apa adanya'
                           : 'Sudah teratasi'
                         : isHard
                           ? 'Wajib diperbaiki'
@@ -719,7 +719,7 @@ export const ValidasiKonflikPage: React.FC = () => {
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#082c78] hover:bg-blue-900 rounded-xl transition-colors"
                         >
                           <ArrowLeftRight className="w-3.5 h-3.5" />
-                          <span>Atur / Tukar Manual</span>
+                          <span>Ubah / Tukar Jadwal</span>
                         </button>
                       )}
 
@@ -731,7 +731,7 @@ export const ValidasiKonflikPage: React.FC = () => {
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors disabled:opacity-50"
                         >
                           <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>{isBusy ? 'Menyimpan...' : 'Terima Toleransi'}</span>
+                          <span>{isBusy ? 'Menyimpan...' : 'Terima Apa Adanya'}</span>
                         </button>
                       )}
                     </div>

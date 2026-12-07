@@ -127,7 +127,7 @@ export const DashboardAdminPage: React.FC = () => {
         new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
       if (showFeedback) {
-        showToast('Data dashboard diperbarui secara real-time dari backend.', 'success');
+        showToast('Data dashboard sudah diperbarui.', 'success');
       }
     } finally {
       setIsRefreshing(false);
@@ -242,9 +242,9 @@ export const DashboardAdminPage: React.FC = () => {
       items.push({
         id: 'hard-conflict',
         tone: 'rose',
-        title: `Ditemukan ${hardConflictCount} Bentrok Mutlak (Hard Constraint)`,
-        badge: 'Validasi Wajib',
-        description: 'Terdapat jadwal dosen/ruang/rombel yang bertabrakan dan wajib diselesaikan sebelum diajukan ke Wadek I.',
+        title: `Ditemukan ${hardConflictCount} Jadwal Bentrok`,
+        badge: 'Wajib Diperbaiki',
+        description: 'Ada jadwal dosen, ruang, atau kelas yang bertabrakan. Perbaiki dulu sebelum diajukan ke Wadek I.',
         buttonLabel: 'Selesaikan',
         targetPage: 'validasi_konflik',
         icon: 'alert',
@@ -254,9 +254,9 @@ export const DashboardAdminPage: React.FC = () => {
         id: 'soft-warning',
         tone: 'amber',
         title: `${softWarningCount} Peringatan Preferensi Jadwal`,
-        badge: 'Validasi Ringan',
-        description: 'Jadwal sudah bebas bentrok mutlak, namun masih ada peringatan preferensi dosen/waktu yang dapat ditinjau.',
-        buttonLabel: 'Tinjau Konflik',
+        badge: 'Saran',
+        description: 'Jadwal sudah bebas bentrok, tetapi ada beberapa waktu yang kurang sesuai keinginan dosen. Bisa ditinjau bila perlu.',
+        buttonLabel: 'Tinjau',
         targetPage: 'validasi_konflik',
         icon: 'alert',
       });
@@ -267,9 +267,9 @@ export const DashboardAdminPage: React.FC = () => {
         id: 'room-overload',
         tone: 'blue',
         title: `${overloadCount} Kelas Melebihi Kapasitas Ruang`,
-        badge: 'Manajemen Ruang',
+        badge: 'Ruangan',
         description: 'Terdapat kelas dengan jumlah peserta melebihi kapasitas fisik ruang yang dialokasikan.',
-        buttonLabel: 'Cek Utilisasi',
+        buttonLabel: 'Cek Ruang',
         targetPage: 'utilisasi_ruang',
         icon: 'laptop',
       });
@@ -279,9 +279,9 @@ export const DashboardAdminPage: React.FC = () => {
       items.push({
         id: 'no-schedule',
         tone: 'indigo',
-        title: 'Belum Ada Jadwal Terjadwal',
-        badge: 'Generator CP-SAT',
-        description: 'Jalankan penyusunan jadwal otomatis CP-SAT & optimasi GA untuk membentuk draf jadwal semester aktif.',
+        title: 'Jadwal Belum Disusun',
+        badge: 'Buat Jadwal',
+        description: 'Susun jadwal otomatis untuk membuat draf jadwal kuliah semester ini.',
         buttonLabel: 'Buat Jadwal',
         targetPage: 'generator_jadwal',
         icon: 'file',
@@ -291,7 +291,7 @@ export const DashboardAdminPage: React.FC = () => {
         id: 'wadek-revision',
         tone: 'amber',
         title: 'Draf Dikembalikan Wadek I untuk Revisi',
-        badge: 'Revisi Pimpinan',
+        badge: 'Perlu Revisi',
         description: effectiveRevisionNote || 'Wakil Dekan I meminta penyesuaian jadwal sebelum disahkan.',
         buttonLabel: 'Perbaiki Jadwal',
         targetPage: 'jadwal_kuliah',
@@ -302,8 +302,8 @@ export const DashboardAdminPage: React.FC = () => {
         id: 'ready-publish',
         tone: 'emerald',
         title: 'Jadwal Disetujui Wadek I — Siap Dipublikasikan',
-        badge: 'Publikasi Resmi',
-        description: 'Persetujuan Wakil Dekan I telah tercatat. Terbitkan jadwal ke Portal Dosen & Mahasiswa sekarang.',
+        badge: 'Siap Terbit',
+        description: 'Wakil Dekan I sudah menyetujui jadwal. Terbitkan sekarang agar bisa dilihat dosen dan mahasiswa.',
         buttonLabel: 'Publikasikan',
         targetPage: 'approval_wadek',
         icon: 'file',
@@ -313,8 +313,8 @@ export const DashboardAdminPage: React.FC = () => {
         id: 'awaiting-wadek',
         tone: 'indigo',
         title: 'Draf Jadwal Menunggu Pengesahan Wadek I',
-        badge: 'Otorisasi SK',
-        description: `${scheduledCount} dari ${activeRoomClassesCount} kelas telah terjadwal dan menunggu keputusan persetujuan Wakil Dekan I.`,
+        badge: 'Menunggu Persetujuan',
+        description: `${scheduledCount} dari ${activeRoomClassesCount} kelas sudah terjadwal dan menunggu persetujuan Wakil Dekan I.`,
         buttonLabel: 'Tinjau',
         targetPage: 'approval_wadek',
         icon: 'file',
@@ -324,8 +324,8 @@ export const DashboardAdminPage: React.FC = () => {
         id: 'published-ok',
         tone: 'emerald',
         title: 'Jadwal Perkuliahan Resmi Sudah Dipublikasikan',
-        badge: 'Status Resmi',
-        description: `Seluruh ${scheduledCount} kelas resmi telah tayang di Portal Akademik Dosen & Mahasiswa.`,
+        badge: 'Sudah Terbit',
+        description: `Jadwal ${scheduledCount} kelas sudah bisa dilihat oleh dosen dan mahasiswa.`,
         buttonLabel: 'Lihat Jadwal',
         targetPage: 'jadwal_kuliah',
         icon: 'check',
@@ -388,10 +388,10 @@ export const DashboardAdminPage: React.FC = () => {
             <span className="text-slate-800 font-semibold">Dashboard Utama</span>
           </div>
           <h2 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-            Dashboard Pengelolaan Akademik & Jadwal FTI
+            Dashboard Jadwal Kuliah FTI
           </h2>
           <p className="text-xs text-slate-500 mt-1 max-w-3xl leading-relaxed">
-            Pusat koordinasi kebutuhan perkuliahan departemen, optimasi alokasi ruang dan waktu, serta pengesahan jadwal perkuliahan terpadu Fakultas Teknologi Informasi Universitas Andalas.
+            Pantau usulan mata kuliah dari departemen, susun jadwal kuliah dan ruang, lalu ajukan ke Wakil Dekan I untuk disetujui.
           </p>
         </div>
 
@@ -409,7 +409,7 @@ export const DashboardAdminPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:bg-slate-50 shadow-xs transition-colors disabled:opacity-60"
           >
             <RotateCcw className={`w-3.5 h-3.5 text-slate-500 ${isRefreshing ? 'animate-spin' : ''}`} />
-            {isRefreshing ? 'Menyinkronkan...' : 'Perbarui Data'}
+            {isRefreshing ? 'Memperbarui...' : 'Perbarui Data'}
           </button>
           <button
             onClick={() => setActivePage('generator_jadwal')}
@@ -432,23 +432,21 @@ export const DashboardAdminPage: React.FC = () => {
           </span>
           <span className="text-slate-300 hidden sm:inline">•</span>
           <span className="text-slate-600">
-            Cakupan: <strong className="text-slate-800 font-semibold">3 Departemen (Sistem Informasi, Informatika, Teknik Komputer)</strong>
+            Departemen: <strong className="text-slate-800 font-semibold">Sistem Informasi, Informatika, Teknik Komputer</strong>
           </span>
           <span className="text-slate-300 hidden sm:inline">•</span>
           <span className="text-slate-600">
-            Status SK: <strong className="text-blue-800 font-semibold">{effectiveApprovalStatus}</strong>
+            Status Jadwal: <strong className="text-blue-800 font-semibold">{effectiveApprovalStatus}</strong>
           </span>
         </div>
 
         <div className="flex items-center gap-2 ml-auto">
-          <span className={`px-3 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1.5 ${
-            backendStatus === 'connected'
-              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-              : 'bg-amber-50 text-amber-800 border-amber-200'
-          }`}>
-            <span className={`w-2 h-2 rounded-full animate-pulse ${backendStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-            {backendStatus === 'connected' ? 'Terhubung Database MySQL & CP-SAT' : 'Mode Offline'}
-          </span>
+          {backendStatus !== 'connected' && (
+            <span className="px-3 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1.5 bg-amber-50 text-amber-800 border-amber-200">
+              <span className="w-2 h-2 rounded-full animate-pulse bg-amber-500" />
+              Tidak terhubung ke server, data mungkin belum terbaru
+            </span>
+          )}
           <button
             onClick={() => setIsGAConfigModalOpen(true)}
             className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
@@ -470,7 +468,7 @@ export const DashboardAdminPage: React.FC = () => {
           </div>
           <div className="text-2xl font-black text-slate-900 tracking-tight">{totalCoursesCount}</div>
           <div className="text-[11px] text-blue-700 font-semibold mt-1">
-            {backendStatus === 'connected' ? 'Database MySQL Aktif' : 'Data Lokal'}
+            Ditawarkan semester ini
           </div>
         </div>
 
@@ -509,7 +507,7 @@ export const DashboardAdminPage: React.FC = () => {
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs hover:border-emerald-300 hover:shadow-sm transition-all group">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Keterpenuhan Jadwal</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Kelas Terjadwal</span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700 group-hover:scale-105 transition-transform">
               <CheckCircle2 className="w-3.5 h-3.5" />
             </div>
@@ -538,7 +536,7 @@ export const DashboardAdminPage: React.FC = () => {
                 hardConflictCount > 0 ? 'text-rose-800' : unresolvedCount > 0 ? 'text-amber-800' : 'text-emerald-800'
               }`}
             >
-              Validasi & Konflik
+              Cek Bentrok
             </span>
             <div
               className={`w-7 h-7 rounded-lg flex items-center justify-center group-hover:scale-105 transition-transform ${
@@ -557,7 +555,7 @@ export const DashboardAdminPage: React.FC = () => {
               hardConflictCount > 0 ? 'text-rose-900' : unresolvedCount > 0 ? 'text-amber-900' : 'text-emerald-900'
             }`}
           >
-            {unresolvedCount} <span className="text-xs font-semibold">{hardConflictCount > 0 ? 'Bentrok' : 'Isu'}</span>
+            {unresolvedCount} <span className="text-xs font-semibold">{hardConflictCount > 0 ? 'Bentrok' : 'Masalah'}</span>
           </div>
           <div
             className={`text-[11px] font-medium mt-1 flex items-center gap-1 ${
@@ -585,7 +583,7 @@ export const DashboardAdminPage: React.FC = () => {
           <div>
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h4 className="font-bold text-slate-900 text-xs">Distribusi Rombel Departemen</h4>
+                <h4 className="font-bold text-slate-900 text-xs">Jumlah Kelas per Departemen</h4>
                 <p className="text-[10px] text-slate-400">Proporsi kelas aktif {effectiveSemesterLabel}</p>
               </div>
               <span className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-md">
@@ -613,7 +611,7 @@ export const DashboardAdminPage: React.FC = () => {
           </div>
 
           <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 mt-4">
-            <span>Rata-rata mahasiswa per rombel:</span>
+            <span>Rata-rata mahasiswa per kelas:</span>
             <strong className="text-slate-900 font-bold">{avgStudentsPerClass} Mahasiswa/Kelas</strong>
           </div>
         </div>
@@ -654,7 +652,7 @@ export const DashboardAdminPage: React.FC = () => {
                 })
               ) : (
                 <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-100 text-xs text-slate-500">
-                  Belum ada data utilisasi ruang terjadwal.
+                  Belum ada ruang yang dipakai karena jadwal belum disusun.
                 </div>
               )}
             </div>
@@ -665,7 +663,7 @@ export const DashboardAdminPage: React.FC = () => {
             className="w-full mt-3 py-2.5 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-100 rounded-xl transition-colors flex items-center justify-center gap-2"
           >
             <Calendar className="w-3.5 h-3.5" />
-            Cek Ketersediaan Ruangan Terkini
+            Cek Ketersediaan Ruang
           </button>
         </div>
 
@@ -674,8 +672,8 @@ export const DashboardAdminPage: React.FC = () => {
           <div>
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h4 className="font-bold text-slate-900 text-xs">Kepatuhan Aturan & Kenyamanan</h4>
-                <p className="text-[10px] text-slate-400">Aturan pokok akademik dan preferensi mengajar</p>
+                <h4 className="font-bold text-slate-900 text-xs">Aturan & Kenyamanan Jadwal</h4>
+                <p className="text-[10px] text-slate-400">Aturan wajib dan keinginan waktu mengajar dosen</p>
               </div>
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
             </div>
@@ -683,7 +681,7 @@ export const DashboardAdminPage: React.FC = () => {
             <div className="space-y-3">
               <div className={`p-3 rounded-xl border ${hardConflictCount === 0 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'}`}>
                 <div className={`flex items-center justify-between text-xs font-bold mb-1 ${hardConflictCount === 0 ? 'text-emerald-900' : 'text-rose-900'}`}>
-                  <span>Aturan Pokok (Ruang & Dosen)</span>
+                  <span>Aturan Wajib (Ruang & Dosen)</span>
                   <span className={`px-2 py-0.5 rounded text-[10px] font-black text-white ${hardConflictCount === 0 ? 'bg-emerald-600' : 'bg-rose-600'}`}>
                     {hardConflictCount === 0 ? '100% TERPENUHI' : `${hardConflictCount} BENTROK`}
                   </span>
@@ -704,7 +702,7 @@ export const DashboardAdminPage: React.FC = () => {
                 </div>
                 <div className="text-[11px] text-blue-800 leading-relaxed">
                   {softWarningCount === 0
-                    ? 'Tidak ada peringatan preferensi dosen maupun distribusi jam belajar.'
+                    ? 'Tidak ada jadwal yang kurang sesuai dengan keinginan dosen atau jam belajar mahasiswa.'
                     : `Terdapat ${softWarningCount} catatan preferensi ringan yang dapat ditinjau di panel validasi.`}
                 </div>
               </div>
@@ -716,19 +714,19 @@ export const DashboardAdminPage: React.FC = () => {
             className="w-full mt-3 py-2.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors flex items-center justify-center gap-2"
           >
             <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-            Buka Panel Validasi & Konflik
+            Buka Cek Bentrok Jadwal
           </button>
         </div>
       </div>
 
       {/* Action Center (8 cols) + Timeline Semester (4 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Side: Perhatian & Tindakan Mendesak (8 cols) */}
+        {/* Left Side: Yang Perlu Dikerjakan (8 cols) */}
         <div className="lg:col-span-8 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3.5">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
               <span className={`w-2.5 h-2.5 rounded-full ${urgentActionCount > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`} />
-              <h3 className="font-bold text-xs text-slate-900">Perhatian & Tindakan Mendesak</h3>
+              <h3 className="font-bold text-xs text-slate-900">Yang Perlu Dikerjakan</h3>
             </div>
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
               urgentActionCount > 0
@@ -842,7 +840,7 @@ export const DashboardAdminPage: React.FC = () => {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className={`text-xs font-bold ${isApproved || isPublished ? 'text-slate-800' : 'text-blue-900'}`}>
-                    3. Pengesahan Wadek I
+                    3. Persetujuan Wadek I
                   </span>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                     isApproved || isPublished
@@ -859,7 +857,7 @@ export const DashboardAdminPage: React.FC = () => {
                     ? `Disahkan ${liveApproval?.decided_by || 'Wakil Dekan I'}`
                     : isRevision
                       ? (effectiveRevisionNote || 'Perlu revisi Admin')
-                      : 'Menunggu verifikasi dan persetujuan WD1'}
+                      : 'Menunggu persetujuan Wakil Dekan I'}
                 </p>
               </div>
 
@@ -876,14 +874,14 @@ export const DashboardAdminPage: React.FC = () => {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className={`text-xs font-semibold ${isPublished ? 'font-bold text-slate-900' : 'text-slate-500'}`}>
-                    4. Publikasi Portal
+                    4. Terbit ke Dosen & Mahasiswa
                   </span>
                   <span className={`text-[10px] font-bold ${isPublished ? 'text-emerald-600' : isApproved ? 'text-blue-700' : 'text-slate-400'}`}>
-                    {isPublished ? 'Resmi Tayang' : isApproved ? 'Siap Publikasi' : 'Tahap Akhir'}
+                    {isPublished ? 'Sudah Terbit' : isApproved ? 'Siap Terbit' : 'Tahap Akhir'}
                   </span>
                 </div>
                 <p className="text-[10px] text-slate-500 truncate">
-                  {isPublished ? 'Sudah dibuka ke portal dosen & mahasiswa' : 'Akan dibuka ke portal dosen & mahasiswa'}
+                  {isPublished ? 'Sudah bisa dilihat dosen & mahasiswa' : 'Akan bisa dilihat dosen & mahasiswa'}
                 </p>
               </div>
             </div>
@@ -894,7 +892,7 @@ export const DashboardAdminPage: React.FC = () => {
               onClick={() => setActivePage(isPublished ? 'jadwal_kuliah' : 'approval_wadek')}
               className="w-full py-2.5 rounded-xl text-xs font-bold text-white bg-[#082c78] hover:bg-[#0c3999] transition-colors flex items-center justify-center gap-2 shadow-xs"
             >
-              <span>{isPublished ? 'Lihat Jadwal Resmi Terpublikasi' : 'Buka Review & Pengesahan Wadek I'}</span>
+              <span>{isPublished ? 'Lihat Jadwal Resmi' : 'Lihat Status Persetujuan Wadek I'}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -908,15 +906,15 @@ export const DashboardAdminPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-blue-700" />
               <h3 className="font-bold text-xs text-slate-900">
-                Riwayat Aktivitas & Perubahan Sistem
+                Aktivitas Terbaru
               </h3>
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Catatan pembaruan jadwal perkuliahan, penyesuaian usulan prodi, dan otorisasi pimpinan.
+              Perubahan jadwal, usulan departemen, dan keputusan pimpinan.
             </p>
           </div>
           <span className="text-[10px] text-slate-400 font-mono">
-            Pembaruan Terkini: {lastUpdatedAt || 'Realtime'}
+            Diperbarui: {lastUpdatedAt || '-'}
           </span>
         </div>
 
@@ -935,7 +933,7 @@ export const DashboardAdminPage: React.FC = () => {
               {displayAuditRows.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-slate-400 text-xs">
-                    Belum ada aktivitas perubahan yang tercatat di database.
+                    Belum ada aktivitas yang tercatat.
                   </td>
                 </tr>
               ) : (
@@ -943,7 +941,7 @@ export const DashboardAdminPage: React.FC = () => {
                   const getCategoryInfo = (cat: string) => {
                     const c = cat.toUpperCase();
                     if (c === 'APPROVAL' || c.includes('WADEK') || c.includes('WD1')) {
-                      return { label: 'Pengesahan Pimpinan', color: 'bg-emerald-100 text-emerald-800' };
+                      return { label: 'Persetujuan Pimpinan', color: 'bg-emerald-100 text-emerald-800' };
                     }
                     if (c === 'SCHEDULE' || c.includes('PENJADWALAN') || c.includes('CP-SAT')) {
                       return { label: 'Perubahan Jadwal', color: 'bg-blue-100 text-blue-700' };
@@ -952,7 +950,7 @@ export const DashboardAdminPage: React.FC = () => {
                       return { label: 'Usulan Departemen', color: 'bg-sky-100 text-sky-800' };
                     }
                     if (c === 'VALIDATION' || c.includes('OPTIMASI')) {
-                      return { label: 'Validasi & Optimasi', color: 'bg-purple-100 text-purple-700' };
+                      return { label: 'Pengecekan Jadwal', color: 'bg-purple-100 text-purple-700' };
                     }
                     return { label: 'Administrasi', color: 'bg-slate-100 text-slate-700' };
                   };

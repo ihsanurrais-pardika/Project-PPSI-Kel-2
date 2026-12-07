@@ -234,13 +234,13 @@ export const GeneratorJadwalPage: React.FC = () => {
         setGaReport(null);
         setGaAppliedRunId(null);
         showToast(
-          `Jadwal awal Versi #${res.version_number || nextVersionNumber} berhasil disusun (${res.scheduled_classes}/${res.total_classes} kelas dalam ${res.wall_time_seconds}s).`,
+          `Jadwal Versi #${res.version_number || nextVersionNumber} berhasil disusun: ${res.scheduled_classes} dari ${res.total_classes} kelas terjadwal.`,
           'success'
         );
       } else if (res) {
         const reason =
           res.diagnostics?.conflict_notes?.[0] ||
-          `Solver berhenti dengan status ${res.status}.`;
+          'Jadwal belum berhasil disusun. Coba periksa data kelas dan ruang, lalu ulangi.';
         showToast(reason, 'warning');
       }
     } catch (e: any) {
@@ -274,7 +274,7 @@ export const GeneratorJadwalPage: React.FC = () => {
               resolve(report);
             } else if (status.status === 'FAILED') {
               stopGaPolling();
-              reject(new Error(status.error || 'Terjadi kesalahan pada proses GA di server.'));
+              reject(new Error(status.error || 'Terjadi kesalahan saat menyempurnakan jadwal.'));
             }
           } catch (pollErr) {
             stopGaPolling();
@@ -322,7 +322,7 @@ export const GeneratorJadwalPage: React.FC = () => {
 
         if (attempt < maxAttempts) {
           showToast(
-            `Putaran ${attempt}/${maxAttempts} belum menurunkan penalti (${report.before.weighted}). Mencoba seed baru...`,
+            `Percobaan ${attempt}/${maxAttempts} belum menemukan jadwal yang lebih baik. Mencoba lagi...`,
             'info'
           );
         }
@@ -330,21 +330,21 @@ export const GeneratorJadwalPage: React.FC = () => {
 
       await loadGaData();
       if (gaCancelledRef.current) {
-        showToast('Optimasi otomatis dihentikan oleh pengguna.', 'warning');
+        showToast('Penyempurnaan jadwal dihentikan.', 'warning');
       } else if (bestReport && bestReport.improvement_pct > 0) {
         showToast(
-          `Optimasi berhasil menurunkan penalti ${bestReport.improvement_pct}% (${bestReport.before.weighted} ke ${bestReport.after.weighted}).`,
+          `Jadwal berhasil disempurnakan, ${bestReport.improvement_pct}% lebih baik dari draf awal.`,
           'success'
         );
       } else if (bestReport) {
         showToast(
-          'Draf CP-SAT saat ini sudah sangat baik (belum ditemukan kombinasi lebih rendah dalam percobaan ini).',
+          'Draf jadwal saat ini sudah sangat baik. Belum ditemukan susunan yang lebih nyaman.',
           'info'
         );
       }
     } catch (e: any) {
       await loadGaData();
-      showToast(`Optimasi GA gagal: ${e.message}`, 'error');
+      showToast(`Penyempurnaan jadwal gagal: ${e.message}`, 'error');
     } finally {
       stopGaPolling();
       setIsRunningGa(false);
@@ -356,20 +356,20 @@ export const GeneratorJadwalPage: React.FC = () => {
     if (!activeGaRunId) return;
     try {
       await apiService.cancelGARun(activeGaRunId, actorEmail);
-      showToast('Menghentikan optimasi GA...', 'warning');
+      showToast('Menghentikan penyempurnaan jadwal...', 'warning');
     } catch (e: any) {
-      showToast(`Gagal menghentikan GA: ${e.message}`, 'error');
+      showToast(`Gagal menghentikan penyempurnaan: ${e.message}`, 'error');
     }
   };
 
   const handleSaveGaParams = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (gaParams.elite_count >= gaParams.population_size) {
-      showToast('Jumlah Elitisme harus lebih kecil dari Ukuran Populasi.', 'warning');
+      showToast('Jumlah jadwal terbaik yang dipertahankan harus lebih kecil dari jumlah variasi jadwal.', 'warning');
       return;
     }
     if (gaParams.tournament_size > gaParams.population_size) {
-      showToast('Ukuran Turnamen tidak boleh melebihi Ukuran Populasi.', 'warning');
+      showToast('Jumlah pembanding tidak boleh melebihi jumlah variasi jadwal.', 'warning');
       return;
     }
     setIsSavingGaParams(true);
@@ -377,9 +377,9 @@ export const GeneratorJadwalPage: React.FC = () => {
       const saved = await apiService.saveGAParams(gaParams, actorEmail);
       setGaParams(saved);
       setShowGaParamsEditor(false);
-      showToast('Parameter Genetic Algorithm berhasil disimpan.', 'success');
+      showToast('Pengaturan penyempurnaan jadwal berhasil disimpan.', 'success');
     } catch (e: any) {
-      showToast(`Gagal menyimpan parameter GA: ${e.message}`, 'error');
+      showToast(`Gagal menyimpan pengaturan: ${e.message}`, 'error');
     } finally {
       setIsSavingGaParams(false);
     }
@@ -394,11 +394,11 @@ export const GeneratorJadwalPage: React.FC = () => {
       await fetchBackendClasses();
       void loadGaData();
       showToast(
-        `Hasil optimasi (Run #${gaReport.run_id}) diterapkan sebagai versi jadwal baru.`,
+        'Jadwal yang sudah disempurnakan disimpan sebagai versi jadwal baru.',
         'success'
       );
     } catch (e: any) {
-      showToast(`Gagal menerapkan hasil GA: ${e.message}`, 'error');
+      showToast(`Gagal menyimpan hasil penyempurnaan: ${e.message}`, 'error');
     } finally {
       setIsApplyingGa(false);
     }
@@ -408,9 +408,9 @@ export const GeneratorJadwalPage: React.FC = () => {
     try {
       const report = await apiService.getGARunReport(runId, actorEmail);
       setGaReport(report);
-      showToast(`Menampilkan laporan Run #${runId} (Seed: ${report.seed ?? '-'}).`, 'info');
+      showToast(`Menampilkan hasil percobaan #${runId}.`, 'info');
     } catch (e: any) {
-      showToast(`Tidak dapat membuka laporan Run #${runId}: ${e.message}`, 'warning');
+      showToast(`Tidak dapat membuka hasil percobaan #${runId}: ${e.message}`, 'warning');
     }
   };
 
@@ -521,7 +521,7 @@ export const GeneratorJadwalPage: React.FC = () => {
           {
             step: 1 as WizardStep,
             title: '1. Susun Jadwal Awal',
-            desc: 'Susun jadwal bebas bentrok (CP-SAT)',
+            desc: 'Susun jadwal otomatis tanpa bentrok',
             enabled: true,
             done: canEnterPreview,
           },
@@ -536,11 +536,11 @@ export const GeneratorJadwalPage: React.FC = () => {
           },
           {
             step: 3 as WizardStep,
-            title: '3. Optimasi & Ajukan',
+            title: '3. Sempurnakan & Ajukan',
             desc:
               gaReport && gaReport.improvement_pct > 0
-                ? `Penalti membaik ${gaReport.improvement_pct}%`
-                : 'Optimasi lanjutan (GA) opsional',
+                ? `Jadwal ${gaReport.improvement_pct}% lebih nyaman`
+                : 'Sempurnakan jadwal (opsional)',
             enabled: canEnterPreview,
             done: gaAppliedRunId !== null,
           },
@@ -610,10 +610,10 @@ export const GeneratorJadwalPage: React.FC = () => {
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                Penyusunan Jadwal Awal (CP-SAT)
+                Susun Jadwal Awal
               </h3>
               <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-                Menempatkan seluruh kelas aktif ke ruang dan jam kuliah tanpa bentrok ruang, dosen, rombel mahasiswa, maupun jeda Sholat Jumat.
+                Sistem menempatkan semua kelas ke ruang dan jam kuliah secara otomatis, tanpa bentrok ruang, dosen, maupun kelas mahasiswa, dan tidak memakai waktu Sholat Jumat.
               </p>
             </div>
 
@@ -647,19 +647,16 @@ export const GeneratorJadwalPage: React.FC = () => {
               </div>
             </div>
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
-              <div className="text-[11px] font-medium text-slate-500">Inventaris Ruang</div>
+              <div className="text-[11px] font-medium text-slate-500">Ruang Tersedia</div>
               <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
                 {totalRoomsCount} Ruangan
               </div>
               <div className="text-[11px] text-slate-500">{roomBreakdownLabel}</div>
             </div>
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
-              <div className="text-[11px] font-medium text-slate-500">Batas Waktu Solver</div>
+              <div className="text-[11px] font-medium text-slate-500">Batas Waktu Penyusunan</div>
               <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
                 {cpsatParams.timeoutSeconds} Detik
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {cpsatParams.numWorkers} thread paralel
               </div>
             </div>
           </div>
@@ -696,7 +693,7 @@ export const GeneratorJadwalPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-all active:scale-[0.98]"
             >
               <Settings className="w-4 h-4 text-slate-500" />
-              <span>Atur Parameter CP-SAT</span>
+              <span>Atur Preferensi Jadwal</span>
             </button>
 
             <button
@@ -731,8 +728,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                   </h4>
                   <p className="text-xs text-emerald-800 mt-0.5 tabular-nums">
                     {scheduledCount} dari {totalTargetCount} kelas terjadwal •{' '}
-                    {hardConflictsCount ?? 0} bentrok keras • Penalti Z ={' '}
-                    {penalties.total_weighted_penalty} ({wallTime})
+                    {hardConflictsCount ?? 0} bentrok
                   </p>
                 </div>
               </div>
@@ -744,7 +740,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 rounded-lg hover:bg-emerald-50 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Log</span>
+                  <span>Unduh Laporan</span>
                 </button>
                 <button
                   type="button"
@@ -773,12 +769,12 @@ export const GeneratorJadwalPage: React.FC = () => {
                 {scheduledCount} / {totalTargetCount}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Durasi komputasi {wallTime}
+                Disusun dalam {wallTime}
               </div>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <div className="text-xs font-medium text-slate-500">Validasi Bentrok</div>
+              <div className="text-xs font-medium text-slate-500">Jadwal Bentrok</div>
               <div
                 className={`text-2xl font-bold mt-1 tabular-nums ${
                   isConstraintHealthy ? 'text-emerald-700' : 'text-rose-600'
@@ -788,13 +784,13 @@ export const GeneratorJadwalPage: React.FC = () => {
               </div>
               <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
                 {softWarningsCount !== null
-                  ? `${softWarningsCount} catatan transit/kapasitas`
-                  : 'Bebas tabrakan ruang, dosen & rombel'}
+                  ? `${softWarningsCount} catatan perpindahan ruang/kapasitas`
+                  : 'Tidak ada bentrok ruang, dosen & kelas'}
               </div>
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <div className="text-xs font-medium text-slate-500">Kapasitas Ruangan</div>
+              <div className="text-xs font-medium text-slate-500">Ruang Dipakai</div>
               <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                 {totalRoomsCount} Ruang
               </div>
@@ -802,12 +798,12 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <div className="text-xs font-medium text-slate-500">Skor Penalti Jadwal</div>
+              <div className="text-xs font-medium text-slate-500">Skor Ketidaksesuaian</div>
               <div className="text-2xl font-bold text-blue-700 mt-1 tabular-nums">
-                Z = {penalties.total_weighted_penalty}
+                {penalties.total_weighted_penalty}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Semakin kecil semakin efisien
+                Semakin kecil, jadwal semakin nyaman
               </div>
             </div>
           </div>
@@ -820,7 +816,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                   Pratinjau Hasil Penyusunan Jadwal ({displayVersionLabel})
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Periksa pembagian hari, jam kuliah, ruangan, dan dosen sebelum mengoptimalkan atau mengajukan jadwal.
+                  Periksa hari, jam kuliah, ruangan, dan dosen sebelum menyempurnakan atau mengajukan jadwal.
                 </p>
               </div>
 
@@ -830,7 +826,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors self-start"
               >
                 <Calendar className="w-3.5 h-3.5" />
-                <span>Buka Kalender Grid Lengkap</span>
+                <span>Lihat Kalender Lengkap</span>
               </button>
             </div>
 
@@ -949,10 +945,10 @@ export const GeneratorJadwalPage: React.FC = () => {
               </div>
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  Ingin mengoptimalkan jadwal ini lebih lanjut?
+                  Ingin membuat jadwal ini lebih nyaman?
                 </h4>
                 <p className="text-xs text-slate-500 mt-0.5 max-w-xl">
-                  Anda dapat melanjutkan ke optimasi otomatis (Genetic Algorithm) untuk menekan jeda mahasiswa dan pemborosan ruang, atau langsung mengajukan jadwal saat ini ke Wakil Dekan I.
+                  Sistem bisa menyempurnakan jadwal agar jam kosong mahasiswa berkurang dan ruang dipakai sesuai kapasitas. Anda juga bisa langsung mengajukan jadwal ini ke Wakil Dekan I.
                 </p>
               </div>
             </div>
@@ -981,7 +977,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                 onClick={() => setWizardStep(3)}
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-all active:scale-[0.98]"
               >
-                <span>Lanjut: Optimasi Otomatis (GA)</span>
+                <span>Lanjut: Sempurnakan Jadwal</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -1003,10 +999,10 @@ export const GeneratorJadwalPage: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Optimasi Kualitas Jadwal (Genetic Algorithm)
+                    Sempurnakan Jadwal
                   </h3>
                   <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-                    Mengatur ulang jadwal tanpa menimbulkan bentrok baru hingga menemukan skor penalti (Z) lebih rendah dari draf awal ({penalties.total_weighted_penalty}).
+                    Sistem mencoba menggeser jadwal agar lebih nyaman bagi dosen dan mahasiswa, tanpa menimbulkan bentrok baru. Skor ketidaksesuaian draf saat ini: {penalties.total_weighted_penalty}.
                   </p>
                 </div>
               </div>
@@ -1018,7 +1014,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
                 >
                   <Sliders className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Atur Parameter GA</span>
+                  <span>Pengaturan Lanjutan</span>
                 </button>
 
                 {isRunningGa ? (
@@ -1038,7 +1034,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                     className="inline-flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-all active:scale-[0.98] disabled:opacity-50"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>Mulai Optimasi Otomatis</span>
+                    <span>Mulai Sempurnakan</span>
                   </button>
                 )}
               </div>
@@ -1055,10 +1051,10 @@ export const GeneratorJadwalPage: React.FC = () => {
               />
               <div>
                 <div className="text-xs font-semibold text-slate-900">
-                  Ulangi otomatis sampai menemukan jadwal lebih baik (maks. 3 putaran)
+                  Ulangi otomatis sampai menemukan jadwal lebih baik (maks. 3 kali)
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Jika putaran pertama belum menurunkan penalti, sistem otomatis menguji variasi seed baru dan langsung berhenti begitu mendapatkan peningkatan.
+                  Jika percobaan pertama belum menemukan jadwal yang lebih nyaman, sistem akan mencoba lagi dan berhenti begitu menemukannya.
                 </p>
               </div>
             </label>
@@ -1068,7 +1064,7 @@ export const GeneratorJadwalPage: React.FC = () => {
               <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-blue-950">
                   <span className="tabular-nums">
-                    Putaran {gaAttemptInfo.current} dari {gaAttemptInfo.max} • Run #{activeGaRunId ?? '...'} • Generasi {gaGeneration} / {gaParams.generations}
+                    Percobaan {gaAttemptInfo.current} dari {gaAttemptInfo.max} • Sedang menyempurnakan jadwal...
                   </span>
                   <span className="font-mono tabular-nums">{gaProgress}%</span>
                 </div>
@@ -1091,11 +1087,11 @@ export const GeneratorJadwalPage: React.FC = () => {
                     <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                     <div>
                       <h4 className="text-sm font-bold text-emerald-950">
-                        Ditemukan jadwal lebih optimal ({gaReport.improvement_pct}% lebih baik)
+                        Ditemukan jadwal yang lebih nyaman ({gaReport.improvement_pct}% lebih baik)
                       </h4>
                       <p className="text-xs text-emerald-800 mt-0.5 tabular-nums">
-                        Total penalti turun dari {gaReport.before.weighted} menjadi{' '}
-                        <strong>{gaReport.after.weighted}</strong> tanpa bentrok tambahan.
+                        Skor ketidaksesuaian turun dari {gaReport.before.weighted} menjadi{' '}
+                        <strong>{gaReport.after.weighted}</strong>, tanpa bentrok baru.
                       </p>
                     </div>
                   </div>
@@ -1112,7 +1108,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                         ? 'Sudah Diterapkan ke Jadwal'
                         : isApplyingGa
                         ? 'Menyimpan Versi Baru...'
-                        : 'Terapkan Hasil Optimasi'}
+                        : 'Gunakan Jadwal Ini'}
                     </span>
                   </button>
                 </div>
@@ -1121,10 +1117,10 @@ export const GeneratorJadwalPage: React.FC = () => {
                   <AlertCircle className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
                   <div>
                     <h4 className="text-sm font-bold text-slate-900">
-                      Draf CP-SAT saat ini sudah sangat efisien
+                      Draf jadwal saat ini sudah sangat baik
                     </h4>
                     <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                      Pada percobaan ini belum ditemukan kombinasi lebih rendah dari skor {gaReport.before.weighted}. Anda bisa mencoba menaikkan Generasi di Parameter GA atau langsung mengajukan jadwal saat ini.
+                      Belum ditemukan susunan yang lebih nyaman dari draf saat ini. Anda bisa mencoba lagi atau langsung mengajukan jadwal ini.
                     </p>
                   </div>
                 </div>
@@ -1142,18 +1138,16 @@ export const GeneratorJadwalPage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
                   <History className="w-4 h-4 text-slate-500" />
-                  <span>Riwayat Percobaan Optimasi ({gaRuns.length})</span>
+                  <span>Riwayat Percobaan ({gaRuns.length})</span>
                 </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="text-[10px] uppercase text-slate-400 border-b border-slate-100">
                     <tr>
-                      <th className="py-2 pr-3">Run</th>
+                      <th className="py-2 pr-3">Percobaan</th>
                       <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Generasi</th>
-                      <th className="py-2 pr-3">Seed</th>
-                      <th className="py-2 pr-3">Perbaikan</th>
+                      <th className="py-2 pr-3">Lebih Baik</th>
                       <th className="py-2 text-right">Aksi</th>
                     </tr>
                   </thead>
@@ -1173,14 +1167,8 @@ export const GeneratorJadwalPage: React.FC = () => {
                                 : 'bg-rose-50 text-rose-700'
                             }`}
                           >
-                            {r.status}
+                            {r.status === 'COMPLETED' ? 'Selesai' : r.status === 'RUNNING' ? 'Berjalan' : r.status === 'CANCELLED' ? 'Dihentikan' : 'Gagal'}
                           </span>
-                        </td>
-                        <td className="py-2 pr-3 text-slate-600 tabular-nums">
-                          {r.generation ?? '-'}
-                        </td>
-                        <td className="py-2 pr-3 font-mono text-slate-600 tabular-nums">
-                          {r.seed ?? '-'}
                         </td>
                         <td className="py-2 pr-3 font-semibold text-emerald-700 tabular-nums">
                           {r.improvement_pct != null ? `${r.improvement_pct}%` : '-'}
@@ -1222,7 +1210,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
               >
                 <Download className="w-3.5 h-3.5 text-slate-500" />
-                <span>Unduh Log</span>
+                <span>Unduh Laporan</span>
               </button>
 
               <button
@@ -1257,9 +1245,9 @@ export const GeneratorJadwalPage: React.FC = () => {
                   <Dna className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-base">Pengaturan Parameter Genetic Algorithm</h3>
+                  <h3 className="font-bold text-base">Pengaturan Lanjutan Penyempurnaan Jadwal</h3>
                   <p className="text-xs text-slate-300">
-                    Konfigurasi ukuran populasi, iterasi, crossover, dan mutasi
+                    Biasanya tidak perlu diubah. Gunakan nilai standar bila ragu.
                   </p>
                 </div>
               </div>
@@ -1276,12 +1264,12 @@ export const GeneratorJadwalPage: React.FC = () => {
               <div>
                 <h4 className="text-xs font-bold text-slate-900 mb-2 flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-blue-600" />
-                  Populasi &amp; Operator Evolusi
+                  Seberapa Banyak Sistem Mencoba
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Ukuran Populasi
+                      Jumlah Variasi Jadwal
                     </label>
                     <input
                       type="number"
@@ -1297,13 +1285,13 @@ export const GeneratorJadwalPage: React.FC = () => {
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
                     <p className="text-[10px] text-slate-500 mt-0.5">
-                      Standar: 40 kandidat per generasi
+                      Jumlah susunan jadwal yang dibandingkan sekaligus. Standar: 40
                     </p>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Maksimal Generasi
+                      Jumlah Putaran
                     </label>
                     <input
                       type="number"
@@ -1319,13 +1307,13 @@ export const GeneratorJadwalPage: React.FC = () => {
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
                     <p className="text-[10px] text-slate-500 mt-0.5">
-                      Standar: 80 iterasi evolusi
+                      Makin banyak, makin lama tapi bisa lebih baik. Standar: 80
                     </p>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Peluang Crossover (Cr)
+                      Tingkat Penggabungan Jadwal
                     </label>
                     <input
                       type="number"
@@ -1341,12 +1329,12 @@ export const GeneratorJadwalPage: React.FC = () => {
                       }
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 0.85 (0.0 – 1.0)</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Peluang dua jadwal bagus digabung. Standar: 0.85 (0 – 1)</p>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Peluang Mutasi (Mr)
+                      Tingkat Perubahan Acak
                     </label>
                     <input
                       type="number"
@@ -1362,7 +1350,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                       }
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
-                    <p className="text-[10px] text-slate-500 mt-0.5">Standar: 0.03 (0.0 – 1.0)</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Peluang jadwal digeser secara acak. Standar: 0.03 (0 – 1)</p>
                   </div>
                 </div>
               </div>
@@ -1370,12 +1358,12 @@ export const GeneratorJadwalPage: React.FC = () => {
               <div className="pt-2 border-t border-slate-100">
                 <h4 className="text-xs font-bold text-slate-900 mb-2 flex items-center gap-1.5">
                   <Sliders className="w-3.5 h-3.5 text-blue-600" />
-                  Seleksi, Konvergensi &amp; Seed
+                  Pemilihan &amp; Kapan Berhenti
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Ukuran Turnamen
+                      Jumlah Pembanding
                     </label>
                     <input
                       type="number"
@@ -1394,7 +1382,7 @@ export const GeneratorJadwalPage: React.FC = () => {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Jumlah Elitisme
+                      Jadwal Terbaik yang Dipertahankan
                     </label>
                     <input
                       type="number"
@@ -1413,7 +1401,7 @@ export const GeneratorJadwalPage: React.FC = () => {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Batas Stagnasi (Early Stop)
+                      Berhenti Jika Tidak Ada Kemajuan Setelah (Putaran)
                     </label>
                     <input
                       type="number"
@@ -1432,7 +1420,7 @@ export const GeneratorJadwalPage: React.FC = () => {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Random Seed (Opsional)
+                      Kode Percobaan (Opsional)
                     </label>
                     <input
                       type="number"
@@ -1454,7 +1442,7 @@ export const GeneratorJadwalPage: React.FC = () => {
               {gaParams.elite_count >= gaParams.population_size && (
                 <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>Jumlah Elitisme harus lebih kecil daripada Ukuran Populasi.</span>
+                  <span>Jadwal terbaik yang dipertahankan harus lebih sedikit dari jumlah variasi jadwal.</span>
                 </div>
               )}
 
@@ -1482,7 +1470,7 @@ export const GeneratorJadwalPage: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 transition-colors disabled:opacity-50"
                   >
                     <Check className="w-4 h-4" />
-                    <span>{isSavingGaParams ? 'Menyimpan...' : 'Simpan Parameter'}</span>
+                    <span>{isSavingGaParams ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
                   </button>
                 </div>
               </div>

@@ -49,7 +49,7 @@ export const Sidebar: React.FC = () => {
         { id: 'generator_jadwal', label: 'Buat Jadwal Otomatis', icon: Cpu },
         {
           id: 'validasi_konflik',
-          label: 'Validasi & Konflik',
+          label: 'Cek Bentrok Jadwal',
           icon: ShieldAlert,
           alertBadge: unresolvedConflictsCount > 0 ? `${unresolvedConflictsCount}` : undefined,
         },
@@ -58,9 +58,9 @@ export const Sidebar: React.FC = () => {
     {
       title: 'MANAJEMEN RUANGAN',
       items: [
-        { id: 'inventaris_ruang', label: 'Inventaris & Spek Ruang', icon: Boxes },
+        { id: 'inventaris_ruang', label: 'Data Ruang Kuliah', icon: Boxes },
         { id: 'ketersediaan_ruang', label: 'Ketersediaan Ruang', icon: CalendarCheck },
-        { id: 'utilisasi_heatmap', label: 'Utilisasi Ruang', icon: Grid3X3 },
+        { id: 'utilisasi_heatmap', label: 'Pemakaian Ruang', icon: Grid3X3 },
       ],
     },
     {
@@ -70,15 +70,15 @@ export const Sidebar: React.FC = () => {
       ],
     },
     {
-      title: 'TATA KELOLA & EKSEKUTIF',
+      title: 'PERSETUJUAN & PENGATURAN',
       items: [
         {
           id: 'approval_wadek',
-          label: 'Approval Wakil Dekan I',
+          label: 'Persetujuan Wadek I',
           icon: CheckCircle2,
-          statusBadge: scheduleApprovalStatus === 'Disetujui' ? 'Disetujui' : 'Review',
+          statusBadge: scheduleApprovalStatus === 'Disetujui' ? 'Disetujui' : 'Menunggu',
         },
-        { id: 'audit_log', label: 'Riwayat Versi & Log', icon: History },
+        { id: 'audit_log', label: 'Riwayat Jadwal & Aktivitas', icon: History },
         { id: 'pengaturan', label: 'Pengaturan Sistem', icon: Settings },
       ],
     },
@@ -111,8 +111,8 @@ export const Sidebar: React.FC = () => {
     {
       title: 'TINJAUAN AKADEMIK',
       items: [
-        { id: 'approval_wadek', label: 'Persetujuan Jadwal', icon: CheckCircle2, statusBadge: scheduleApprovalStatus === 'Disetujui' || scheduleApprovalStatus === 'Resmi' ? scheduleApprovalStatus : 'Review' },
-        { id: 'jadwal_kuliah', label: 'Jadwal Hasil Optimasi', icon: Calendar },
+        { id: 'approval_wadek', label: 'Persetujuan Jadwal', icon: CheckCircle2, statusBadge: scheduleApprovalStatus === 'Disetujui' || scheduleApprovalStatus === 'Resmi' ? scheduleApprovalStatus : 'Menunggu' },
+        { id: 'jadwal_kuliah', label: 'Jadwal Kuliah', icon: Calendar },
       ],
     },
   ];
@@ -256,7 +256,7 @@ export const Sidebar: React.FC = () => {
           </div>
           <button
             onClick={logout}
-            title="Keluar / Logout SSO"
+            title="Keluar"
             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
           >
             <LogOut className="w-4 h-4" />
