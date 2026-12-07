@@ -66,7 +66,7 @@ export const FormUsulanMKPage: React.FC = () => {
       enrolled: 40,
     };
     setClasses([...classes, newClass]);
-    showToast(`Rombel Kelas ${nextChar} ditambahkan.`, 'info');
+    showToast(`Kelas ${nextChar} ditambahkan.`, 'info');
   };
 
   const handleRemoveClass = (index: number) => {
@@ -172,7 +172,7 @@ export const FormUsulanMKPage: React.FC = () => {
             Formulir Usulan Kebutuhan Perkuliahan
           </h2>
           <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-            Kelola alokasi rombel kelas, tim dosen pengampu, serta pembatasan preferensi jadwal semester aktif.
+            Atur jumlah kelas, dosen pengampu, dan waktu kuliah yang diinginkan untuk semester ini.
           </p>
         </div>
 
@@ -328,7 +328,7 @@ export const FormUsulanMKPage: React.FC = () => {
                 </button>
               </div>
               <p className="text-[11px] text-slate-500 mt-1">
-                Mata kuliah ini harus memiliki slot wajib tanpa tumpang tindih angkatan (Hard Constraint PRD 5.1).
+                Mata kuliah ini wajib dijadwalkan tanpa bertabrakan dengan mata kuliah lain di angkatan yang sama.
               </p>
             </div>
           </div>
@@ -342,10 +342,10 @@ export const FormUsulanMKPage: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-extrabold text-sm text-slate-900">
-                    2. Pembagian Rombel & Estimasi Kapasitas
+                    2. Pembagian Kelas & Perkiraan Jumlah Mahasiswa
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Definisi rombongan belajar (rombel) dan kebutuhan spesifik fasilitas fisik
+                    Jumlah kelas paralel dan fasilitas ruang yang dibutuhkan
                   </p>
                 </div>
               </div>
@@ -551,7 +551,7 @@ export const FormUsulanMKPage: React.FC = () => {
                     4. Preferensi Jadwal & Batasan Waktu
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Parameter soft-constraints untuk solver penjadwalan otomatis
+                    Hari dan jam yang diinginkan. Sistem akan mengusahakannya bila memungkinkan.
                   </p>
                 </div>
               </div>
@@ -744,8 +744,8 @@ export const FormUsulanMKPage: React.FC = () => {
                   <Check className="w-3 h-3" />
                 </div>
                 <div>
-                  <div className="font-bold text-slate-800">Rombel & kuota mahasiswa terisi</div>
-                  <div className="text-[11px] text-slate-500">{classes.length} rombel • total {totalCapacity} kapasitas</div>
+                  <div className="font-bold text-slate-800">Kelas & kuota mahasiswa terisi</div>
+                  <div className="text-[11px] text-slate-500">{classes.length} kelas • total {totalCapacity} kursi</div>
                 </div>
               </div>
 
@@ -787,10 +787,10 @@ export const FormUsulanMKPage: React.FC = () => {
           <div className="bg-gradient-to-br from-blue-900 to-indigo-950 text-white p-5 rounded-2xl shadow-sm space-y-3">
             <div className="flex items-center gap-2">
               <Cpu className="w-4 h-4 text-blue-300" />
-              <h5 className="font-bold text-xs">Integrasi Solver CP-SAT</h5>
+              <h5 className="font-bold text-xs">Setelah Diajukan</h5>
             </div>
             <p className="text-[11px] text-blue-100/90 leading-relaxed">
-              Usulan yang telah diajukan akan langsung diagregasi oleh Admin Fakultas ke dalam model optimasi solver CP-SAT untuk komputasi global matriks ruangan.
+              Admin Fakultas akan menggabungkan usulan dari semua departemen, lalu menyusun jadwal kuliah dan ruang secara otomatis.
             </p>
 
             <div className="pt-2 border-t border-white/10 text-[10px] text-blue-200 space-y-1">
@@ -816,7 +816,7 @@ export const FormUsulanMKPage: React.FC = () => {
           >
             <div className="flex items-center gap-2.5">
               <Calendar className="w-4 h-4 text-blue-600" />
-              <span>Preview Matriks Waktu</span>
+              <span>Lihat Pratinjau Jadwal</span>
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" />
           </button>

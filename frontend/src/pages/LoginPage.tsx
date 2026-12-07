@@ -200,7 +200,7 @@ export const LoginPage: React.FC = () => {
         }
       } else {
         // Jika server backend belum dijalankan
-        const failMsg = 'Tidak dapat membaca database. Pastikan server backend aktif (uvicorn app.main:app --reload --port 8000 di folder backend) dan database Laragon berjalan.';
+        const failMsg = 'Sistem sedang tidak dapat diakses. Silakan coba beberapa saat lagi atau hubungi admin fakultas.';
         setErrorMsg(failMsg);
         setShowErrorPopup(true);
         showToast(failMsg, 'error');
@@ -208,7 +208,7 @@ export const LoginPage: React.FC = () => {
       }
     } catch (err) {
       setIsLoading(false);
-      const failMsg = 'Terjadi kesalahan saat memeriksa data pengguna di database.';
+      const failMsg = 'Terjadi kesalahan saat memeriksa akun Anda. Silakan coba lagi.';
       setErrorMsg(failMsg);
       setShowErrorPopup(true);
       showToast(failMsg, 'error');
@@ -290,16 +290,13 @@ export const LoginPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="inline-block px-2.5 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase bg-[#172554] text-blue-200 border border-blue-400/20 mb-3 font-mono">
-              OPTIMIZED ENGINE V4.2 • CP-SAT &amp; GA
-            </div>
 
             <h2 className="text-2xl md:text-[26px] font-bold text-white leading-snug mb-3 tracking-tight">
               Sistem Informasi Penjadwalan Perkuliahan &amp; Manajemen Ruang Terintegrasi
             </h2>
 
             <p className="text-xs text-blue-100/90 leading-relaxed font-normal">
-              Portal cerdas sintesis jadwal otomatis berbasis multi-constraint solver, eliminasi bentrok dosen, distribusi kapasitas ruang kuliah, dan sinkronisasi kurikulum berbasis luaran (OBE).
+              Susun jadwal kuliah secara otomatis tanpa bentrok, pantau ketersediaan ruang, dan kelola usulan mata kuliah dari setiap departemen dalam satu tempat.
             </p>
           </div>
 
@@ -315,19 +312,16 @@ export const LoginPage: React.FC = () => {
                   <MapPin className="w-3.5 h-3.5 text-blue-400" />
                   Kampus Limau Manis, Padang
                 </span>
-                <span className="text-[10px] font-mono font-bold text-blue-200">
-                  FTI-CORE-NODE #01
-                </span>
               </div>
             </div>
 
             {/* 3 Metric Sub-boxes */}
             <div className="grid grid-cols-3 gap-2 pt-3 text-center border-t border-white/10 mt-3">
               <div className="bg-white/5 rounded-lg p-2">
-                <div className="text-[10px] text-blue-200">Tahun Akademik</div>
-                <div className="text-xs font-bold text-white mt-0.5">2024/2025</div>
+                <div className="text-[10px] text-blue-200">Jadwal Kuliah</div>
+                <div className="text-xs font-bold text-white mt-0.5">Otomatis</div>
                 <div className="text-[10px] text-emerald-300 flex items-center justify-center gap-1 mt-0.5">
-                  <CheckCircle2 className="w-2.5 h-2.5" /> Ganjil
+                  <CheckCircle2 className="w-2.5 h-2.5" /> Tanpa Bentrok
                 </div>
               </div>
 
@@ -335,15 +329,15 @@ export const LoginPage: React.FC = () => {
                 <div className="text-[10px] text-blue-200">Departemen FTI</div>
                 <div className="text-xs font-bold text-white mt-0.5">SI • IF • TK</div>
                 <div className="text-[10px] text-blue-300 flex items-center justify-center gap-1 mt-0.5">
-                  <Layers className="w-2.5 h-2.5" /> 3 Terhubung
+                  <Layers className="w-2.5 h-2.5" /> 3 Departemen
                 </div>
               </div>
 
               <div className="bg-white/5 rounded-lg p-2">
-                <div className="text-[10px] text-blue-200">Kondisi Server</div>
-                <div className="text-xs font-bold text-white mt-0.5">100% Sync</div>
+                <div className="text-[10px] text-blue-200">Ruang Kuliah</div>
+                <div className="text-xs font-bold text-white mt-0.5">Gedung G &amp; H</div>
                 <div className="text-[10px] text-emerald-300 flex items-center justify-center gap-1 mt-0.5">
-                  <Cloud className="w-2.5 h-2.5" /> Terkoneksi
+                  <Cloud className="w-2.5 h-2.5" /> Cek Ketersediaan
                 </div>
               </div>
             </div>
@@ -351,8 +345,8 @@ export const LoginPage: React.FC = () => {
 
           {/* Bottom Footer */}
           <div className="relative z-10 flex items-center justify-between text-[11px] text-blue-200/80 pt-2 border-t border-white/10">
-            <span>© 2025 Universitas Andalas</span>
-            <span className="font-mono text-[10px]">Python API • SSO v2.8</span>
+            <span>© {new Date().getFullYear()} Universitas Andalas</span>
+            <span className="text-[10px]">Fakultas Teknologi Informasi</span>
           </div>
         </div>
 
@@ -361,13 +355,13 @@ export const LoginPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 mb-1">
               <ShieldCheck className="w-4 h-4 text-blue-700" />
-              <span>Autentikasi Terpusat SSO UNAND</span>
+              <span>Masuk ke SIPRAMA</span>
             </div>
             <h3 className="text-2xl font-bold text-slate-800 tracking-tight">
               Selamat Datang Kembali
             </h3>
             <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-              Gunakan akun resmi single sign-on untuk mengakses konsol penjadwalan akademik sesuai peran Anda.
+              Masuk dengan akun Anda untuk melihat dan mengelola jadwal sesuai peran Anda.
             </p>
 
             {/* Quick Role Switcher Buttons Sesuai Daftar User */}
@@ -412,7 +406,7 @@ export const LoginPage: React.FC = () => {
             <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Email Institusi / NIP / NIM SSO
+                  Email / NIP / NIM
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -429,7 +423,7 @@ export const LoginPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-semibold text-slate-700">
-                    Kata Sandi SSO
+                    Kata Sandi
                   </label>
                   <a
                     href="#lupa-password"
@@ -474,10 +468,6 @@ export const LoginPage: React.FC = () => {
                   </span>
                 </label>
 
-                <span className="text-[11px] text-slate-400 flex items-center gap-1 font-mono">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  TLS 1.3
-                </span>
               </div>
 
               <button
@@ -488,11 +478,11 @@ export const LoginPage: React.FC = () => {
                 {isLoading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Memverifikasi ke Backend Python...</span>
+                    <span>Memeriksa akun...</span>
                   </>
                 ) : (
                   <>
-                    <span>Masuk ke Konsol Sistem</span>
+                    <span>Masuk</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -503,7 +493,7 @@ export const LoginPage: React.FC = () => {
           {/* Bottom Help */}
           <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
             <span>UPT TIK UNAND &bull; FTI Kampus Limau Manis</span>
-            <span className="text-slate-400 font-mono">Backend Python: Port 8000</span>
+            <span className="text-slate-400">Butuh bantuan? Hubungi admin fakultas</span>
           </div>
         </div>
       </div>

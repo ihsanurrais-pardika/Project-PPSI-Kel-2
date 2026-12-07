@@ -12,38 +12,38 @@ export const Navbar: React.FC = () => {
   const getPageInfo = (page: string) => {
     switch (page) {
       case 'dashboard_admin':
-        return { title: 'Dashboard Utama', category: 'Ringkasan Operasional' };
+        return { title: 'Dashboard Utama', category: 'Ringkasan' };
       case 'jadwal_kuliah':
         return {
-          title: currentUser.role === 'dosen' ? 'Jadwal Mengajar' : 'Jadwal Perkuliahan Terpadu',
-          category: currentUser.role === 'dosen' ? 'Portal Akademik Pribadi' : 'Penjadwalan Terpadu'
+          title: currentUser.role === 'dosen' ? 'Jadwal Mengajar' : 'Jadwal Perkuliahan',
+          category: currentUser.role === 'dosen' ? 'Jadwal Saya' : 'Penjadwalan'
         };
       case 'generator_jadwal':
       case 'optimasi_ga':
-        return { title: 'Buat Jadwal Otomatis', category: 'Penjadwalan Terpadu' };
+        return { title: 'Buat Jadwal Otomatis', category: 'Penjadwalan' };
       case 'validasi_konflik':
-        return { title: 'Validasi & Konflik', category: 'Penjadwalan Terpadu' };
+        return { title: 'Cek Bentrok Jadwal', category: 'Penjadwalan' };
       case 'inventaris_ruang':
-        return { title: 'Inventaris & Spek Ruang', category: 'Manajemen Ruangan' };
+        return { title: 'Data Ruang Kuliah', category: 'Ruangan' };
       case 'ketersediaan_ruang':
-        return { title: 'Ketersediaan Ruang', category: 'Manajemen Ruangan' };
+        return { title: 'Ketersediaan Ruang', category: 'Ruangan' };
       case 'utilisasi_heatmap':
-        return { title: 'Utilisasi Ruang', category: 'Manajemen Ruangan' };
+        return { title: 'Pemakaian Ruang', category: 'Ruangan' };
       case 'kebutuhan_departemen':
       case 'form_usulan_mk':
       case 'kebutuhan_si':
       case 'kebutuhan_if':
       case 'kebutuhan_tk':
-        return { title: 'Tawaran Mata Kuliah', category: 'Kebutuhan Departemen' };
+        return { title: 'Tawaran Mata Kuliah', category: 'Usulan Departemen' };
       case 'approval_wadek':
-        return { title: 'Approval Wakil Dekan I', category: 'Tata Kelola' };
+        return { title: 'Persetujuan Wakil Dekan I', category: 'Persetujuan' };
       case 'pengaturan':
-        return { title: 'Pengaturan Sistem', category: 'Tata Kelola' };
+        return { title: 'Pengaturan Sistem', category: 'Pengaturan' };
       case 'audit_log':
       case 'riwayat_versi':
-        return { title: 'Riwayat Versi Jadwal & Log Sistem', category: 'Tata Kelola' };
+        return { title: 'Riwayat Jadwal & Aktivitas', category: 'Riwayat' };
       default:
-        return { title: 'Dashboard Utama', category: 'Konsol Operasional' };
+        return { title: 'Dashboard Utama', category: 'Ringkasan' };
     }
   };
 
@@ -125,7 +125,7 @@ export const Navbar: React.FC = () => {
                 {currentUser.name}
               </div>
               <div className="text-[10px] text-slate-500 leading-tight truncate">
-                {currentUser.department || 'Konsol Akademik FTI'}
+                {currentUser.department || 'Fakultas Teknologi Informasi'}
               </div>
             </div>
 
@@ -155,7 +155,7 @@ export const Navbar: React.FC = () => {
                 </div>
                 <div className="px-3 py-1 text-slate-600 text-xs flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Autentikasi SSO Aktif</span>
+                  <span>Sesi Aktif</span>
                 </div>
               </div>
 

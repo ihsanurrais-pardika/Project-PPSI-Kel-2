@@ -246,7 +246,7 @@ export const PengaturanSistemPage: React.FC = () => {
         setLastUpdatedBy(res.updated_by);
       } catch (err: any) {
         if (mounted) {
-          showToast(`Gagal memuat pengaturan dari database: ${err.message}`, 'warning');
+          showToast(`Gagal memuat pengaturan: ${err.message}`, 'warning');
         }
       } finally {
         if (mounted) setIsLoadingSettings(false);
@@ -261,9 +261,9 @@ export const PengaturanSistemPage: React.FC = () => {
     { id: 'umum', label: 'Umum', icon: Settings },
     { id: 'keamanan', label: 'Keamanan', icon: Shield },
     { id: 'notifikasi', label: 'Notifikasi', icon: Bell },
-    { id: 'integrasi', label: 'Integrasi', icon: Globe },
+    { id: 'integrasi', label: 'Layanan Terhubung', icon: Globe },
     { id: 'manajemen_pengguna', label: 'Pengguna', icon: Users },
-    { id: 'backup', label: 'Backup & Data', icon: Database },
+    { id: 'backup', label: 'Cadangan Data', icon: Database },
   ];
 
   const buildPayload = () => ({
@@ -307,7 +307,7 @@ export const PengaturanSistemPage: React.FC = () => {
       const res = await apiService.saveSystemSettings(buildPayload(), actorEmail);
       setLastUpdatedAt(res.updated_at);
       setLastUpdatedBy(res.updated_by);
-      showToast('Pengaturan sistem berhasil disimpan ke database (pengaturan_sistem & semester_akademik).', 'success');
+      showToast('Pengaturan sistem berhasil disimpan.', 'success');
     } catch (err: any) {
       showToast(`Gagal menyimpan pengaturan: ${err.message}`, 'error');
     } finally {
@@ -356,7 +356,7 @@ export const PengaturanSistemPage: React.FC = () => {
       const res = await apiService.saveSystemSettings(defaults, actorEmail);
       setLastUpdatedAt(res.updated_at);
       setLastUpdatedBy(res.updated_by);
-      showToast('Pengaturan dikembalikan ke nilai default dan disimpan ke database.', 'warning');
+      showToast('Pengaturan dikembalikan ke nilai awal dan sudah disimpan.', 'warning');
     } catch (err: any) {
       showToast(`Reset lokal berhasil, namun gagal menyimpan ke DB: ${err.message}`, 'error');
     } finally {
@@ -375,7 +375,7 @@ export const PengaturanSistemPage: React.FC = () => {
         current_password: currentPass,
         new_password: newPass,
       });
-      showToast(res.message || 'Password berhasil diperbarui di database.', 'success');
+      showToast(res.message || 'Kata sandi berhasil diperbarui.', 'success');
       setCurrentPass('');
       setNewPass('');
       setConfirmPass('');
@@ -394,7 +394,7 @@ export const PengaturanSistemPage: React.FC = () => {
         prev.map((item) => (item.id === u.id ? { ...item, status_aktif: nextStatus } : item))
       );
       showToast(
-        `Status ${u.name} berhasil diubah menjadi ${nextStatus ? 'Aktif' : 'Nonaktif'} di database.`,
+        `Status ${u.name} berhasil diubah menjadi ${nextStatus ? 'Aktif' : 'Nonaktif'}.`,
         'success'
       );
     } catch (err: any) {
@@ -493,14 +493,14 @@ export const PengaturanSistemPage: React.FC = () => {
   // ─── Tab Content: Keamanan ───────────────────────────────────────────────────
   const renderKeamanan = () => (
     <div className="space-y-5">
-      <Section title="Autentikasi & SSO" description="Pengaturan masuk terpusat dan keamanan akun.">
-        <FieldRow label="SSO UNAND" hint="Login terpadu via portal UNAND">
+      <Section title="Cara Masuk" description="Pengaturan login dan keamanan akun.">
+        <FieldRow label="Login dengan Akun UNAND" hint="Masuk memakai akun portal UNAND">
           <Toggle checked={ssoEnabled} onChange={setSsoEnabled} label={ssoEnabled ? 'Aktif' : 'Nonaktif'} />
         </FieldRow>
-        <FieldRow label="Verifikasi Dua Langkah (2FA)" hint="OTP via email untuk admin">
+        <FieldRow label="Verifikasi Dua Langkah" hint="Kode verifikasi dikirim ke email admin">
           <Toggle checked={twoFactor} onChange={setTwoFactor} label={twoFactor ? 'Aktif' : 'Nonaktif'} />
         </FieldRow>
-        <FieldRow label="Timeout Sesi (menit)" hint="Otomatis logout jika tidak aktif">
+        <FieldRow label="Keluar Otomatis Setelah (menit)" hint="Jika tidak ada aktivitas">
           <Input
             type="number"
             icon={Clock}
@@ -571,8 +571,8 @@ export const PengaturanSistemPage: React.FC = () => {
         </div>
       </Section>
 
-      <Section title="Audit & Jejak Aktivitas" description="Pencatatan aktivitas pengguna untuk keamanan sistem.">
-        <FieldRow label="Aktifkan Audit Log" hint="Rekam seluruh aksi pengguna di sistem">
+      <Section title="Catatan Aktivitas" description="Mencatat siapa melakukan apa di sistem.">
+        <FieldRow label="Catat Aktivitas Pengguna" hint="Simpan riwayat setiap perubahan oleh pengguna">
           <Toggle checked={auditEnabled} onChange={setAuditEnabled} label={auditEnabled ? 'Aktif' : 'Nonaktif'} />
         </FieldRow>
         {auditEnabled && (
@@ -611,11 +611,11 @@ export const PengaturanSistemPage: React.FC = () => {
         )}
       </Section>
 
-      <Section title="Konfigurasi SMTP" description="Server email yang digunakan untuk pengiriman notifikasi.">
-        <FieldRow label="Host SMTP" hint="Alamat server email outgoing">
+      <Section title="Pengirim Email" description="Akun email yang dipakai untuk mengirim notifikasi.">
+        <FieldRow label="Alamat Server Email" hint="Diisi oleh tim TI">
           <Input icon={Server} value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} placeholder="smtp.unand.ac.id" />
         </FieldRow>
-        <FieldRow label="Port SMTP">
+        <FieldRow label="Port Server Email" hint="Diisi oleh tim TI">
           <Input type="number" icon={Globe} value={smtpPort} onChange={(e) => setSmtpPort(e.target.value)} />
         </FieldRow>
         <FieldRow label="Username Email Pengirim">
@@ -623,16 +623,16 @@ export const PengaturanSistemPage: React.FC = () => {
         </FieldRow>
         <div className="flex justify-end">
           <button
-            onClick={() => showToast('Koneksi SMTP berhasil diuji!', 'success')}
+            onClick={() => showToast('Pengiriman email berhasil diuji!', 'success')}
             className="px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors"
           >
-            Uji Koneksi SMTP
+            Uji Kirim Email
           </button>
         </div>
       </Section>
 
       <Section title="Notifikasi Dalam Aplikasi" description="Pemberitahuan langsung di dalam antarmuka SIPRAMA.">
-        <FieldRow label="Aktifkan In-App Notification">
+        <FieldRow label="Tampilkan Notifikasi">
           <Toggle checked={inAppNotif} onChange={setInAppNotif} label={inAppNotif ? 'Aktif' : 'Nonaktif'} />
         </FieldRow>
         <FieldRow label="Efek Suara Notifikasi">
@@ -645,23 +645,23 @@ export const PengaturanSistemPage: React.FC = () => {
   // ─── Tab Content: Integrasi ──────────────────────────────────────────────────
   const renderIntegrasi = () => (
     <div className="space-y-5">
-      <Section title="Integrasi SIAK UNAND" description="Sinkronisasi data mahasiswa, dosen, dan kurikulum dengan SIAK.">
-        <FieldRow label="Aktifkan Integrasi SIAK" hint="Sinkronisasi data secara periodik">
+      <Section title="SIAK UNAND" description="Ambil data mahasiswa, dosen, dan kurikulum dari SIAK.">
+        <FieldRow label="Hubungkan ke SIAK" hint="Data diperbarui secara berkala">
           <Toggle checked={siakEnabled} onChange={setSiakEnabled} label={siakEnabled ? 'Terhubung' : 'Nonaktif'} />
         </FieldRow>
-        <FieldRow label="URL API SIAK" hint="Endpoint REST API SIAK">
+        <FieldRow label="Alamat Layanan SIAK" hint="Diisi oleh tim TI">
           <Input icon={Globe} value={siakUrl} onChange={(e) => setSiakUrl(e.target.value)} />
         </FieldRow>
         {siakEnabled && (
           <div className="flex items-center justify-between p-3 rounded-lg bg-blue-50 border border-blue-200">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-              <span className="text-xs font-semibold text-blue-800">Status: Terhubung — Sinkronisasi Terakhir: 10 menit lalu</span>
+              <span className="text-xs font-semibold text-blue-800">Status: Terhubung</span>
             </div>
             <button
-              onClick={() => showToast('Sinkronisasi SIAK dimulai...', 'info')}
+              onClick={() => showToast('Memperbarui data dari SIAK...', 'info')}
               className="p-1.5 rounded-lg text-blue-700 hover:bg-blue-100 transition-colors"
-              title="Sync sekarang"
+              title="Perbarui sekarang"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
@@ -669,57 +669,37 @@ export const PengaturanSistemPage: React.FC = () => {
         )}
       </Section>
 
-      <Section title="Tanda Tangan Digital BSrE" description="Integrasi layanan penandatanganan elektronik resmi BSSN.">
-        <FieldRow label="Aktifkan BSrE e-Sign" hint="Penandatanganan SK oleh Wakil Dekan">
+      <Section title="Tanda Tangan Digital" description="Tanda tangan elektronik resmi untuk dokumen jadwal.">
+        <FieldRow label="Aktifkan Tanda Tangan Digital" hint="Dipakai Wakil Dekan saat menyetujui jadwal">
           <Toggle checked={bsreEnabled} onChange={setBsreEnabled} label={bsreEnabled ? 'Aktif' : 'Nonaktif'} />
         </FieldRow>
-        <FieldRow label="URL API BSrE" hint="Endpoint layanan BSSN">
+        <FieldRow label="Alamat Layanan Tanda Tangan" hint="Diisi oleh tim TI">
           <Input icon={Globe} value={bsreUrl} onChange={(e) => setBsreUrl(e.target.value)} />
         </FieldRow>
         {bsreEnabled && (
           <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-start gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
             <p className="text-[11px] text-emerald-800">
-              Layanan BSrE aktif dan terautentikasi. Sertifikat digital valid hingga 31 Desember 2025.
+              Tanda tangan digital aktif.
             </p>
           </div>
         )}
       </Section>
 
-      <Section title="Sinkronisasi Kalender" description="Ekspor jadwal ke Google Calendar atau MS Outlook.">
-        <FieldRow label="Aktifkan Calendar Sync" hint="Jadwal diekspor ke kalender eksternal">
+      <Section title="Kalender Pribadi" description="Dosen dan mahasiswa bisa memasukkan jadwal ke Google Calendar atau Outlook.">
+        <FieldRow label="Izinkan Ekspor ke Kalender" hint="Jadwal bisa ditambahkan ke kalender pribadi">
           <Toggle checked={calendarSync} onChange={setCalendarSync} label={calendarSync ? 'Aktif' : 'Nonaktif'} />
         </FieldRow>
         {!calendarSync && (
           <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-start gap-2">
             <Info className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
             <p className="text-[11px] text-amber-800">
-              Sinkronisasi kalender dinonaktifkan. Aktifkan untuk memungkinkan dosen & mahasiswa mengekspor jadwal.
+              Ekspor ke kalender sedang nonaktif. Aktifkan agar dosen dan mahasiswa bisa memasukkan jadwal ke kalender mereka.
             </p>
           </div>
         )}
       </Section>
 
-      <Section title="Mesin Penjadwalan" description="Konfigurasi solver yang digunakan oleh SIPRAMA.">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/60">
-            <div className="flex items-center gap-2 mb-1">
-              <Cpu className="w-4 h-4 text-blue-700" />
-              <span className="text-xs font-bold text-blue-900">CP-SAT Solver</span>
-              <span className="ml-auto px-1.5 py-0.5 text-[9px] font-bold rounded bg-blue-700 text-white">AKTIF</span>
-            </div>
-            <p className="text-[10px] text-blue-800">Google OR-Tools CP-SAT — Penjadwalan awal bebas bentrok (hard constraint).</p>
-          </div>
-          <div className="p-3 rounded-xl border border-purple-200 bg-purple-50/60">
-            <div className="flex items-center gap-2 mb-1">
-              <Sliders className="w-4 h-4 text-purple-700" />
-              <span className="text-xs font-bold text-purple-900">GA Optimizer</span>
-              <span className="ml-auto px-1.5 py-0.5 text-[9px] font-bold rounded bg-purple-700 text-white">AKTIF</span>
-            </div>
-            <p className="text-[10px] text-purple-800">Genetic Algorithm — Optimasi preferensi dosen & kenyamanan jadwal (soft constraint).</p>
-          </div>
-        </div>
-      </Section>
     </div>
   );
 
@@ -742,7 +722,7 @@ export const PengaturanSistemPage: React.FC = () => {
               {users.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-slate-400">
-                    {isLoadingSettings ? 'Memuat daftar pengguna dari database...' : 'Belum ada data pengguna di tabel pengguna.'}
+                    {isLoadingSettings ? 'Memuat daftar pengguna...' : 'Belum ada data pengguna di tabel pengguna.'}
                   </td>
                 </tr>
               ) : (
@@ -829,18 +809,18 @@ export const PengaturanSistemPage: React.FC = () => {
   // ─── Tab Content: Backup & Data ──────────────────────────────────────────────
   const renderBackup = () => (
     <div className="space-y-5">
-      <Section title="Pencadangan Otomatis" description="Jadwal backup database dan konfigurasi sistem.">
-        <FieldRow label="Aktifkan Backup Otomatis" hint="Database di-backup secara periodik">
+      <Section title="Pencadangan Otomatis" description="Sistem menyimpan salinan data secara berkala.">
+        <FieldRow label="Aktifkan Pencadangan Otomatis" hint="Salinan data dibuat secara berkala">
           <Toggle checked={autoBackup} onChange={setAutoBackup} label={autoBackup ? 'Aktif' : 'Nonaktif'} />
         </FieldRow>
-        <FieldRow label="Frekuensi Backup">
+        <FieldRow label="Seberapa Sering Dicadangkan">
           <Select
             options={['Harian', 'Mingguan', 'Bulanan']}
             value={backupFrekuensi}
             onChange={(e) => setBackupFrekuensi(e.target.value)}
           />
         </FieldRow>
-        <FieldRow label="Retensi Backup (hari)" hint="Berapa lama backup disimpan">
+        <FieldRow label="Simpan Cadangan Selama (hari)" hint="Cadangan lama dihapus otomatis">
           <Input
             type="number"
             icon={Database}
@@ -852,26 +832,26 @@ export const PengaturanSistemPage: React.FC = () => {
         </FieldRow>
       </Section>
 
-      <Section title="Backup & Restore Manual" description="Ekspor data atau pulihkan dari file backup.">
+      <Section title="Cadangan Data" description="Simpan salinan data atau pulihkan dari salinan sebelumnya.">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
-            onClick={() => showToast('Memulai backup database... File akan tersedia dalam beberapa detik.', 'info')}
+            onClick={() => showToast('Menyiapkan salinan data... File akan tersedia dalam beberapa detik.', 'info')}
             className="flex items-center gap-2 px-4 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
           >
             <Download className="w-4 h-4 text-blue-600" />
             <div className="text-left">
-              <div className="font-bold text-slate-800">Ekspor Backup</div>
-              <div className="text-[10px] text-slate-500">Unduh snapshot database saat ini</div>
+              <div className="font-bold text-slate-800">Unduh Salinan Data</div>
+              <div className="text-[10px] text-slate-500">Simpan salinan data saat ini</div>
             </div>
           </button>
           <button
-            onClick={() => showToast('Fungsi restore: pilih file backup (.sql / .json).', 'info')}
+            onClick={() => showToast('Pilih file salinan data yang ingin dipulihkan.', 'info')}
             className="flex items-center gap-2 px-4 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
           >
             <Upload className="w-4 h-4 text-emerald-600" />
             <div className="text-left">
-              <div className="font-bold text-slate-800">Restore Data</div>
-              <div className="text-[10px] text-slate-500">Pulihkan dari file backup sebelumnya</div>
+              <div className="font-bold text-slate-800">Pulihkan Data</div>
+              <div className="text-[10px] text-slate-500">Kembalikan data dari salinan sebelumnya</div>
             </div>
           </button>
         </div>
@@ -879,7 +859,7 @@ export const PengaturanSistemPage: React.FC = () => {
         <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-start gap-2 mt-1">
           <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
           <p className="text-[11px] text-amber-800">
-            Proses restore akan <strong>menimpa data saat ini</strong>. Pastikan backup target sudah diverifikasi sebelum melanjutkan.
+            Memulihkan data akan <strong>menimpa data saat ini</strong>. Pastikan file salinannya benar sebelum melanjutkan.
           </p>
         </div>
       </Section>
@@ -887,11 +867,11 @@ export const PengaturanSistemPage: React.FC = () => {
       <Section title="Reset & Pembersihan Data" description="Hapus data sementara atau reset konfigurasi sistem.">
         <div className="space-y-2">
           <button
-            onClick={() => showToast('Cache sistem berhasil dibersihkan.', 'success')}
+            onClick={() => showToast('Data sementara berhasil dibersihkan.', 'success')}
             className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
           >
             <RefreshCw className="w-4 h-4 text-slate-500" />
-            Bersihkan Cache Sistem
+            Bersihkan Data Sementara
           </button>
           <button
             onClick={() => showToast('Log lama (>90 hari) berhasil dihapus.', 'success')}
@@ -938,7 +918,7 @@ export const PengaturanSistemPage: React.FC = () => {
             Pengaturan Sistem
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 max-w-2xl leading-relaxed">
-            Konfigurasi periode akademik, keamanan, notifikasi, integrasi layanan, dan manajemen pengguna SIPRAMA FTI UNAND.
+            Atur semester, jam kuliah, keamanan, notifikasi, dan akun pengguna SIPRAMA.
           </p>
         </div>
 
@@ -1030,7 +1010,7 @@ export const PengaturanSistemPage: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm">Tambah Pengguna Baru</h3>
-                  <p className="text-[11px] text-slate-300">Data disimpan langsung ke tabel pengguna (MySQL)</p>
+                  <p className="text-[11px] text-slate-300">Akun baru bisa langsung dipakai untuk masuk</p>
                 </div>
               </div>
               <button

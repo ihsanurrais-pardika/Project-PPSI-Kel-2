@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { User, UserRole, CourseOffering, Room, ScheduleItem, ConflictItem, AuditLogItem, GAParameters, CPSATParameters, ClassRombel } from '../types';
-import { mockCourses, mockRooms, mockScheduleGrid, mockConflicts, mockAuditLogs, initialGAParams, mockLecturers } from '../data/mockData';
+import { mockCourses, mockRooms, mockScheduleGrid, mockConflicts, initialGAParams, mockLecturers } from '../data/mockData';
 import {
   apiService,
   BackendClassItem,
@@ -227,7 +227,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [rooms, setRooms] = useState<Room[]>(mockRooms);
   const [schedule, setSchedule] = useState<ScheduleItem[]>(mockScheduleGrid);
   const [conflicts, setConflicts] = useState<ConflictItem[]>(mockConflicts);
-  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(mockAuditLogs);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [gaParams, setGaParams] = useState<GAParameters>(initialGAParams);
   const [cpsatParams, setCpsatParams] = useState<CPSATParameters>(initialCPSATParams);
   
@@ -372,7 +372,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       handleRoleChange(role, customUser);
     } else {
       setActivePage('dashboard_admin');
-      showToast('Autentikasi SSO Berhasil. Selamat datang di SIPRAMA FTI UNAND', 'success');
+      showToast('Berhasil masuk. Selamat datang di SIPRAMA FTI UNAND', 'success');
     }
     void fetchBackendClasses();
   };
@@ -428,7 +428,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       id: `log-${Date.now()}`,
       timestamp: 'Baru saja',
       activity: `Pengajuan Kebutuhan MK ${newCourse.code} - ${newCourse.name}`,
-      description: `Disimpan dengan ${newCourse.classes.length} rombel kelas, SKS: ${newCourse.sks}`,
+      description: `Disimpan dengan ${newCourse.classes.length} kelas, SKS: ${newCourse.sks}`,
       category: 'Usulan Prodi',
       actorName: currentUser.name,
       actorRole: currentUser.role,
@@ -531,7 +531,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           id: `log-${Date.now()}`,
           timestamp: 'Baru saja',
           activity: `Tindak Lanjut Validasi Konflik (#${conflictId})`,
-          description: rep.message || 'Peringatan ringan ditandai sudah ditinjau di database.',
+          description: rep.message || 'Catatan ringan ditandai sudah ditinjau.',
           category: 'Penjadwalan',
           actorName: currentUser.name,
           actorRole: currentUser.role,
@@ -541,7 +541,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         showToast(rep.message || 'Peringatan berhasil ditandai selesai.', 'success');
         return true;
       } catch (err: any) {
-        showToast(err?.message || 'Gagal menyimpan tindak lanjut ke database.', 'error');
+        showToast(err?.message || 'Gagal menyimpan tindak lanjut.', 'error');
         return false;
       }
     }
@@ -589,7 +589,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
     if (backendStatus !== 'connected') {
       setConflicts((prev) => prev.map((c) => ({ ...c, isResolved: true })));
-      showToast('Auto-Fix Solver Berhasil (Mode Offline).', 'success');
+      showToast('Perbaikan otomatis berhasil.', 'success');
       return true;
     }
     setIsValidationLoading(true);
@@ -640,15 +640,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const log: AuditLogItem = {
       id: `log-${Date.now()}`,
       timestamp: 'Baru saja',
-      activity: 'Konfigurasi Parameter Algoritma diperbarui',
-      description: `Populasi: ${params.populationSize}, Cr: ${params.crossoverRate}, Mr: ${params.mutationRate}`,
-      category: 'Optimasi Jadwal',
+      activity: 'Pengaturan penyempurnaan jadwal diperbarui',
+      description: 'Pengaturan lanjutan penyempurnaan jadwal diubah oleh admin.',
+      category: 'Penyusunan Jadwal',
       actorName: currentUser.name,
       actorRole: currentUser.role,
       status: 'info',
     };
     setAuditLogs([log, ...auditLogs]);
-    showToast('Parameter GA berhasil disimpan dan siap diterapkan pada iterasi berikutnya.', 'success');
+    showToast('Pengaturan berhasil disimpan dan akan dipakai saat jadwal disempurnakan berikutnya.', 'success');
   };
 
   const wadekApprove = () => {
@@ -657,8 +657,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const log: AuditLogItem = {
       id: `log-${Date.now()}`,
       timestamp: 'Baru saja',
-      activity: 'Persetujuan & Pengesahan Draf SK Jadwal oleh Wakil Dekan I',
-      description: 'Draf jadwal resmi FTI Ganjil disahkan dan disimpan ke database.',
+      activity: 'Jadwal disetujui oleh Wakil Dekan I',
+      description: 'Draf jadwal kuliah FTI sudah disetujui.',
       category: 'Pengesahan WD1',
       actorName: currentUser.name,
       actorRole: 'Wakil Dekan I',
@@ -670,7 +670,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         .then((wf) => {
           setLatestCPSATResult((prev) => prev ? { ...prev, tahap: wf.tahap, status_versi: wf.status_versi, approval_status: wf.approval_status, revision_note: '' } : prev);
         })
-        .catch((err) => showToast(`Peringatan sinkronisasi database: ${err.message}`, 'warning'));
+        .catch((err) => showToast(`Persetujuan belum tersimpan: ${err.message}`, 'warning'));
     }
     showToast('Jadwal berhasil DISETUJUI oleh Wakil Dekan I! Status siap dipublikasikan oleh Admin.', 'success');
   };
@@ -694,7 +694,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         .then((wf) => {
           setLatestCPSATResult((prev) => prev ? { ...prev, tahap: wf.tahap, status_versi: wf.status_versi, approval_status: wf.approval_status, revision_note: note } : prev);
         })
-        .catch((err) => showToast(`Peringatan sinkronisasi revisi ke database: ${err.message}`, 'warning'));
+        .catch((err) => showToast(`Catatan revisi belum tersimpan: ${err.message}`, 'warning'));
     }
     showToast(`Draf jadwal dikembalikan ke Admin Fakultas untuk revisi: "${note}"`, 'warning');
   };
@@ -733,7 +733,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       id: `log-${Date.now()}`,
       timestamp: 'Baru saja',
       activity: 'Publikasi Jadwal Resmi Perkuliahan FTI Semester Ganjil',
-      description: 'Jadwal resmi diterbitkan secara live ke database dan dapat diakses Dosen & Mahasiswa.',
+      description: 'Jadwal resmi sudah terbit dan bisa dilihat dosen dan mahasiswa.',
       category: 'Admin',
       actorName: currentUser.name,
       actorRole: currentUser.role,
@@ -747,7 +747,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         })
         .catch((err) => showToast(`Peringatan sinkronisasi publikasi DB: ${err.message}`, 'warning'));
     }
-    showToast('Sukses! Jadwal Perkuliahan Resmi Berhasil Dipublikasikan ke Portal Akademik.', 'success');
+    showToast('Jadwal kuliah resmi berhasil diterbitkan.', 'success');
     setIsPublishModalOpen(false);
   };
 
@@ -865,7 +865,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           actor_email: currentUser.email,
         });
       } catch (err: any) {
-        showToast(err?.message || 'Jadwal bentrok dan ditolak oleh server.', 'error');
+        showToast(err?.message || 'Jadwal tidak bisa disimpan karena bentrok.', 'error');
         return false;
       }
     }
@@ -952,7 +952,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           actor_email: currentUser.email,
         });
       } catch (err: any) {
-        showToast(err?.message || 'Gagal menukar jadwal di database.', 'error');
+        showToast(err?.message || 'Gagal menukar jadwal.', 'error');
         return false;
       }
     }
@@ -1067,7 +1067,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       const created = await apiService.addClass(classItem);
       setBackendClasses((prev) => [...prev, created]);
-      showToast(`Kelas ${created.course_code} (${created.class_label}) berhasil disimpan ke database!`, 'success');
+      showToast(`Kelas ${created.course_code} (${created.class_label}) berhasil disimpan!`, 'success');
       return true;
     } catch (err: any) {
       showToast(`Gagal menambah kelas: ${err.message}`, 'error');
@@ -1176,7 +1176,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       const created = await apiService.createRoom(payload);
       setRooms((prev) => [...prev, mapBackendRoomToRoom(created)]);
-      showToast(`Ruang ${created.code || created.name} berhasil ditambahkan ke database!`, 'success');
+      showToast(`Ruang ${created.code || created.name} berhasil ditambahkan!`, 'success');
       return true;
     } catch (err: any) {
       showToast(`Gagal menambah ruang: ${err.message}`, 'error');
@@ -1200,7 +1200,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     try {
       await apiService.deleteRoom(roomId);
       setRooms((prev) => prev.filter((r) => r.id !== roomId));
-      showToast('Ruang berhasil dihapus dari database.', 'info');
+      showToast('Ruang berhasil dihapus.', 'info');
       return true;
     } catch (err: any) {
       showToast(`Gagal menghapus ruang: ${err.message}`, 'error');
@@ -1256,7 +1256,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const updateCPSATParams = (params: CPSATParameters) => {
     setCpsatParams(params);
-    showToast('Parameter solver CP-SAT berhasil disimpan.', 'success');
+    showToast('Preferensi jadwal berhasil disimpan.', 'success');
   };
 
   const runCPSATSolver = async (params?: GenerateScheduleParams): Promise<SolverResultResponse | null> => {
@@ -1279,7 +1279,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setScheduleApprovalStatus(res.approval_status || 'Menunggu Persetujuan');
         setWadekRevisionNote('');
         void fetchValidationReport(true);
-        showToast(`Penjadwalan CP-SAT tersimpan ke DB (Versi #${res.version_number || 1}): ${res.scheduled_classes} kelas dalam ${res.wall_time_seconds} detik!`, 'success');
+        showToast(`Jadwal Versi #${res.version_number || 1} berhasil disusun: ${res.scheduled_classes} kelas terjadwal.`, 'success');
       } else {
         showToast(`Penyusunan jadwal memerlukan penyesuaian batasan atau kapasitas ruang (Status: ${res.status}).`, 'warning');
       }

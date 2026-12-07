@@ -214,9 +214,9 @@ export const RiwayatVersiPage: React.FC = () => {
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px] font-semibold">
                     <tr>
                       <th className="py-3 px-4">Versi</th>
-                      <th className="py-3 px-3">Metode</th>
+                      <th className="py-3 px-3">Cara Dibuat</th>
                       <th className="py-3 px-3">Kelas</th>
-                      <th className="py-3 px-3">Penalti (Z)</th>
+                      <th className="py-3 px-3">Skor Ketidaksesuaian</th>
                       <th className="py-3 px-3">Status Persetujuan</th>
                       <th className="py-3 px-3">Waktu Dibuat</th>
                       <th className="py-3 px-4 text-right">Aksi</th>
@@ -267,11 +267,10 @@ export const RiwayatVersiPage: React.FC = () => {
                               ) : (
                                 <Cpu className="w-3.5 h-3.5 text-slate-500" />
                               )}
-                              <span>{isGA ? 'Genetic Algorithm' : 'CP-SAT'}</span>
+                              <span>{isGA ? 'Disempurnakan' : 'Disusun Otomatis'}</span>
                             </span>
                             <span className="block text-[10px] text-slate-500 tabular-nums">
-                              {v.solver_status}
-                              {v.duration_seconds != null ? ` • ${v.duration_seconds}s` : ''}
+                              {v.duration_seconds != null ? `Selesai dalam ${v.duration_seconds} detik` : ''}
                             </span>
                           </td>
 
@@ -379,7 +378,7 @@ export const RiwayatVersiPage: React.FC = () => {
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
                       >
                         <Cpu className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Muat ke Generator / Optimasi</span>
+                        <span>Buka di Buat Jadwal</span>
                       </button>
 
                       <button

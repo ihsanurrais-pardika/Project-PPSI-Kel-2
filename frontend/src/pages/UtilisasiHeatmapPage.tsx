@@ -264,7 +264,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
       if (isStale()) return;
       // UC-16 EF-1: Pertahankan tampilan terakhir & tampilkan pesan galat
       lastFetchFailedRef.current = true;
-      setApiError('Gagal mengambil data utilisasi terbaru dari server. Menampilkan data terakhir dan mencoba ulang otomatis.');
+      setApiError('Gagal mengambil data pemakaian ruang terbaru. Menampilkan data terakhir dan mencoba lagi otomatis.');
     } finally {
       // Indikator muat dimatikan oleh permintaan terbaru saja
       if (!isStale()) setIsLoadingApi(false);
@@ -307,9 +307,9 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     setIsDownloadingReport(true);
     try {
       const filename = await apiService.exportUtilizationPdf({ day: selectedDay, tanggal: selectedDate });
-      showToast(`Laporan utilisasi ${selectedDay} ${formatDdMmYyyy(selectedDate)} berhasil diunduh (${filename}).`, 'success');
+      showToast(`Laporan pemakaian ruang ${selectedDay} ${formatDdMmYyyy(selectedDate)} berhasil diunduh (${filename}).`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Gagal mengunduh laporan utilisasi.', 'error');
+      showToast(err instanceof Error ? err.message : 'Gagal mengunduh laporan pemakaian ruang.', 'error');
     } finally {
       setIsDownloadingReport(false);
     }
@@ -365,7 +365,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
     const col = TIME_COLS[colIdx];
 
     if (slot.type === 'break') {
-      showToast('Slot 12:30 merupakan jeda istirahat, shalat, dan buffer pemeliharaan ruangan.', 'info');
+      showToast('Pukul 12:30 adalah waktu istirahat, shalat, dan persiapan ruangan.', 'info');
       return;
     }
 
@@ -402,7 +402,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
 
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Slot Kosong Siap Pakai</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Sesi Kosong Siap Pakai</span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <CheckCircle2 className="w-3.5 h-3.5" />
             </div>
@@ -458,7 +458,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
         download={{
           label: 'Unduh PDF',
           busy: isDownloadingReport,
-          title: `Unduh laporan utilisasi ${selectedDay} ${formatDdMmYyyy(selectedDate)}`,
+          title: `Unduh laporan pemakaian ruang ${selectedDay} ${formatDdMmYyyy(selectedDate)}`,
           onClick: () => void handleDownloadReport(),
         }}
       />
@@ -486,7 +486,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
           <div>
             <h2 className="flex items-center gap-2 text-sm font-bold text-[#082c78]">
               <Grid3X3 className="w-4 h-4" />
-              <span>Utilisasi Ruang FTI</span>
+              <span>Pemakaian Ruang FTI</span>
             </h2>
           </div>
           <div className="flex items-center gap-2">
@@ -509,22 +509,22 @@ export const UtilisasiHeatmapPage: React.FC = () => {
             {apiError ? (
               <>
                 <AlertTriangle className="w-6 h-6 text-amber-400 mx-auto" />
-                <div className="text-xs font-bold text-slate-700">Data utilisasi belum bisa dimuat dari database</div>
+                <div className="text-xs font-bold text-slate-700">Data pemakaian ruang belum bisa dimuat</div>
                 <p className="text-[11px] text-slate-500">
-                  Pastikan server backend berjalan. Halaman akan mencoba lagi otomatis, atau tekan Coba Lagi di atas.
+                  Halaman akan mencoba lagi otomatis, atau tekan Coba Lagi di atas.
                 </p>
               </>
             ) : (
               <>
                 <RefreshCw className="w-6 h-6 text-slate-300 mx-auto animate-spin" />
-                <div className="text-xs font-bold text-slate-700">Memuat data utilisasi dari database...</div>
+                <div className="text-xs font-bold text-slate-700">Memuat data pemakaian ruang...</div>
               </>
             )}
           </div>
         ) : rooms.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center space-y-2">
             <Search className="w-6 h-6 text-slate-300 mx-auto" />
-            <div className="text-xs font-bold text-slate-700">Belum ada ruang terdaftar di database</div>
+            <div className="text-xs font-bold text-slate-700">Belum ada ruang yang terdaftar</div>
             <p className="text-[11px] text-slate-500">
               Tambahkan ruang lewat halaman Inventaris &amp; Spek Ruang, lalu data utilisasinya akan muncul di sini.
             </p>
@@ -532,7 +532,7 @@ export const UtilisasiHeatmapPage: React.FC = () => {
         ) : filteredRooms.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center space-y-2">
             <Search className="w-6 h-6 text-slate-300 mx-auto" />
-            <div className="text-xs font-bold text-slate-700">Tidak ada data utilisasi untuk filter yang dipilih</div>
+            <div className="text-xs font-bold text-slate-700">Tidak ada data pemakaian ruang untuk filter yang dipilih</div>
             <p className="text-[11px] text-slate-500">
               Ubah hari atau kata kunci pencarian untuk menampilkan data.
             </p>
@@ -650,13 +650,13 @@ export const UtilisasiHeatmapPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-100 px-4 py-2.5 text-[10px] text-slate-600">
           <div className="flex flex-wrap items-center gap-4">
-            <span className="font-bold text-slate-800">Keterangan Slot:</span>
+            <span className="font-bold text-slate-800">Keterangan:</span>
             <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-blue-500" />Biru: Terisi Kuliah (Occupied)</span>
             <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-rose-500" />Merah: Overload (Melebihi Kapasitas)</span>
             <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-slate-100 border border-slate-200" />Abu-abu: Kosong (Tersedia)</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-bold text-slate-800">Tingkat Utilisasi:</span>
+            <span className="font-bold text-slate-800">Tingkat Pemakaian:</span>
             <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" />≥ 60%</span>
             <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-blue-400" />40–59%</span>
             <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-blue-200" />20–39%</span>
