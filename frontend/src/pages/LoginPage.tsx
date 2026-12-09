@@ -47,35 +47,35 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     icon: '🎓',
   },
   {
-    id: 'usr-kadep-si',
-    email: 'kadepsi@it.unand.ac.id',
+    id: 'usr-admin-si',
+    email: 'adminsi@it.unand.ac.id',
     nipOrNim: '19840915 200812 1 002',
-    password: 'kadepsiftiunand',
+    password: 'adminsiftiunand',
     name: 'Ricky Akbar, M.Kom.',
     role: 'departemen_si',
-    roleLabel: 'Ketua Departemen Sistem Informasi',
+    roleLabel: 'Admin Departemen Sistem Informasi',
     department: 'Departemen Sistem Informasi',
     icon: '💻',
   },
   {
-    id: 'usr-kadep-if',
-    email: 'kadepif@it.unand.ac.id',
+    id: 'usr-admin-if',
+    email: 'adminif@it.unand.ac.id',
     nipOrNim: '19760724 200212 1 001',
-    password: 'kadepifftiunand',
+    password: 'adminifftiunand',
     name: 'Dr. Ir. Wahyudi, S.T., M.T.',
     role: 'departemen_if',
-    roleLabel: 'Ketua Departemen Informatika',
+    roleLabel: 'Admin Departemen Informatika',
     department: 'Departemen Informatika',
     icon: '🖥️',
   },
   {
-    id: 'usr-kadep-tekkom',
-    email: 'kadeptekkom@it.unand.ac.id',
+    id: 'usr-admin-tekkom',
+    email: 'admintekkom@it.unand.ac.id',
     nipOrNim: '19790412 200604 2 001',
-    password: 'kadeptekkomftiunand',
+    password: 'admintekkomftiunand',
     name: 'Dr. Eng. Tati Erlina, M.IT.',
     role: 'departemen_tk',
-    roleLabel: 'Ketua Departemen Teknik Komputer',
+    roleLabel: 'Admin Departemen Teknik Komputer',
     department: 'Departemen Teknik Komputer',
     icon: '🔌',
   },
@@ -386,7 +386,7 @@ export const LoginPage: React.FC = () => {
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                     >
-                      <div className="truncate">{acc.icon} {acc.role === 'wadek1' ? 'Wadek 1' : acc.role === 'departemen_si' ? 'Kadep SI' : acc.role === 'departemen_if' ? 'Kadep IF' : acc.role === 'departemen_tk' ? 'Kadep TK' : acc.role === 'dosen' ? 'Dosen' : acc.role === 'mahasiswa' ? 'Mahasiswa' : 'Admin'}</div>
+                      <div className="truncate">{acc.icon} {acc.role === 'wadek1' ? 'Wadek 1' : acc.role === 'departemen_si' ? 'Admin SI' : acc.role === 'departemen_if' ? 'Admin IF' : acc.role === 'departemen_tk' ? 'Admin Tekkom' : acc.role === 'dosen' ? 'Dosen' : acc.role === 'mahasiswa' ? 'Mahasiswa' : 'Admin'}</div>
                       <div className="text-[9px] opacity-80 font-normal truncate">{acc.email.split('@')[0]}</div>
                     </button>
                   );
