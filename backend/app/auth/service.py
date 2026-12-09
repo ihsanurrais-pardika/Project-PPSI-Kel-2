@@ -260,9 +260,9 @@ def authenticate_from_database(identifier: str, password: str):
 
         role_labels = {
             "wadek1": "Wakil Dekan I (Bidang Akademik)",
-            "departemen_si": "Ketua Departemen Sistem Informasi",
-            "departemen_if": "Ketua Departemen Informatika",
-            "departemen_tk": "Ketua Departemen Teknik Komputer",
+            "departemen_si": "Admin Departemen Sistem Informasi",
+            "departemen_if": "Admin Departemen Informatika",
+            "departemen_tk": "Admin Departemen Teknik Komputer",
             "dosen": "Dosen Pengampu",
             "mahasiswa": "Mahasiswa Aktif",
             "admin": "Administrator Sistem FTI",
