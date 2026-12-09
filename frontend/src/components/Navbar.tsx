@@ -37,8 +37,6 @@ export const Navbar: React.FC = () => {
         return { title: 'Tawaran Mata Kuliah', category: 'Usulan Departemen' };
       case 'approval_wadek':
         return { title: 'Persetujuan Wakil Dekan I', category: 'Persetujuan' };
-      case 'pengaturan':
-        return { title: 'Pengaturan Sistem', category: 'Pengaturan' };
       case 'audit_log':
       case 'riwayat_versi':
         return { title: 'Riwayat Jadwal & Aktivitas', category: 'Riwayat' };
