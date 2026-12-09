@@ -5,7 +5,6 @@ import { tahapLabel } from '../utils/statusLabels';
 import {
   CheckCircle2,
   FileText,
-  Printer,
   RotateCcw,
   BookOpen,
   Users,
@@ -60,11 +59,6 @@ export const ApprovalWadekPage: React.FC = () => {
     wadekReject(revisionNote);
     setShowRevisionModal(false);
     showToast('Catatan revisi sudah dikirim ke admin.', 'info');
-  };
-
-  const handlePrint = () => {
-    showToast('Menyiapkan lembar persetujuan untuk dicetak...', 'info');
-    window.print();
   };
 
   const statusMessage =
@@ -204,13 +198,6 @@ export const ApprovalWadekPage: React.FC = () => {
                 </button>
               )}
 
-              <button
-                onClick={handlePrint}
-                className="w-full py-2 px-4 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-lg border border-slate-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5 text-slate-500" />
-                <span>Cetak Lembar Persetujuan (PDF)</span>
-              </button>
             </div>
           </div>
         </div>
