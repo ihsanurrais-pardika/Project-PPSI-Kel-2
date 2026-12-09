@@ -72,7 +72,6 @@ frontend\src\pages\InventarisRuangPage.tsx
 frontend\src\pages\JadwalTerpaduPage.tsx
 frontend\src\pages\KebutuhanDepartemenPage.tsx
 frontend\src\pages\LoginPage.tsx
-frontend\src\pages\PengaturanSistemPage.tsx
 frontend\src\pages\PortalAkademikPage.tsx
 frontend\src\pages\UtilisasiHeatmapPage.tsx
 frontend\src\pages\ValidasiKonflikPage.tsx
