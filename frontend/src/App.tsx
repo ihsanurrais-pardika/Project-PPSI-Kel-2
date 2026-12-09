@@ -16,7 +16,6 @@ import { JadwalTerpaduPage } from './pages/JadwalTerpaduPage';
 import { UtilisasiHeatmapPage } from './pages/UtilisasiHeatmapPage';
 import { WadekWorkspacePage } from './pages/WadekWorkspacePage';
 import { DepartemenWorkspacePage } from './pages/DepartemenWorkspacePage';
-import { PengaturanSistemPage } from './pages/PengaturanSistemPage';
 import { RiwayatVersiPage } from './pages/RiwayatVersiPage';
 
 const AppContent: React.FC = () => {
@@ -72,8 +71,6 @@ const AppContent: React.FC = () => {
       case 'audit_log':
       case 'riwayat_versi':
         return <RiwayatVersiPage />;
-      case 'pengaturan':
-        return <PengaturanSistemPage />;
       default:
         return <DashboardAdminPage />;
     }

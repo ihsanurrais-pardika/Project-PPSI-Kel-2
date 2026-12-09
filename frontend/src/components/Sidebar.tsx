@@ -11,7 +11,6 @@ import {
   GitBranch,
   CheckCircle2,
   History,
-  Settings,
   LogOut,
 } from 'lucide-react';
 
@@ -70,7 +69,7 @@ export const Sidebar: React.FC = () => {
       ],
     },
     {
-      title: 'PERSETUJUAN & PENGATURAN',
+      title: 'TATA KELOLA',
       items: [
         {
           id: 'approval_wadek',
@@ -79,7 +78,6 @@ export const Sidebar: React.FC = () => {
           statusBadge: scheduleApprovalStatus === 'Disetujui' ? 'Disetujui' : 'Menunggu',
         },
         { id: 'audit_log', label: 'Riwayat Jadwal & Aktivitas', icon: History },
-        { id: 'pengaturan', label: 'Pengaturan Sistem', icon: Settings },
       ],
     },
   ];
