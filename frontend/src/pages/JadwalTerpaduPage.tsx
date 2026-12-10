@@ -31,6 +31,8 @@ import {
   GripVertical,
   Sparkles,
   X,
+  Send,
+  Loader2,
 } from 'lucide-react';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -127,6 +129,9 @@ export const JadwalTerpaduPage: React.FC = () => {
     validationReport,
     scheduleApprovalStatus,
     backendClasses,
+    latestCPSATResult,
+    submitScheduleToWadek,
+    setActivePage,
     createManualScheduleItem,
     updateScheduleClassSksAndTime,
     swapScheduleItems,
@@ -194,6 +199,7 @@ export const JadwalTerpaduPage: React.FC = () => {
     classItem: BackendClassItem;
   } | null>(null);
   const [isPlacingManual, setIsPlacingManual] = useState(false);
+  const [isSubmittingWadek, setIsSubmittingWadek] = useState(false);
   const [isAdjustSksModalOpen, setIsAdjustSksModalOpen] = useState(false);
   const [adjustTargetId, setAdjustTargetId] = useState<string | null>(null);
   const [pickedOpponentId, setPickedOpponentId] = useState<string | null>(null);
@@ -743,6 +749,29 @@ export const JadwalTerpaduPage: React.FC = () => {
       authTone,
     };
   }, [validationReport, conflicts, masterSchedule.length, rooms, scheduleApprovalStatus]);
+
+  const isAlreadySubmittedToWadek = latestCPSATResult?.tahap === 'VERIFIKASI_WD1';
+  const isApprovedOrPublished =
+    scheduleApprovalStatus === 'Disetujui' || scheduleApprovalStatus === 'Resmi';
+  const showSubmitWadekAction =
+    canAdminEditMaster && masterSchedule.length > 0 && !isApprovedOrPublished;
+
+  const handleSubmitToWadek = async () => {
+    if (isSubmittingWadek) return;
+    if (masterMetrics.hardCount > 0) {
+      showToast(
+        'Masih terdapat bentrok wajib. Selesaikan terlebih dahulu di menu Cek Bentrok Jadwal.',
+        'warning'
+      );
+      return;
+    }
+    setIsSubmittingWadek(true);
+    const ok = await submitScheduleToWadek();
+    setIsSubmittingWadek(false);
+    if (ok) {
+      setActivePage('approval_wadek');
+    }
+  };
 
   // Ringkasan jadwal pribadi dihitung dari kelas di database (bukan per minggu)
   const isPersonalView = rosterView === 'dosen';
@@ -1307,6 +1336,36 @@ export const JadwalTerpaduPage: React.FC = () => {
                   <ArrowLeftRight className="w-3.5 h-3.5" />
                   <span>Ubah / Tukar Jadwal</span>
                 </button>
+                {showSubmitWadekAction && (
+                  isAlreadySubmittedToWadek ? (
+                    <button
+                      onClick={() => setActivePage('approval_wadek')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition-all shadow-2xs shrink-0"
+                      title="Jadwal sudah diajukan dan menunggu persetujuan Wakil Dekan I"
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Menunggu Review Wadek I</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => void handleSubmitToWadek()}
+                      disabled={isSubmittingWadek || masterMetrics.hardCount > 0}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-all shadow-xs shrink-0"
+                      title={
+                        masterMetrics.hardCount > 0
+                          ? 'Selesaikan bentrok wajib terlebih dahulu sebelum mengajukan ke Wadek I'
+                          : 'Ajukan susunan jadwal ini ke Wakil Dekan I untuk disetujui'
+                      }
+                    >
+                      {isSubmittingWadek ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isSubmittingWadek ? 'Mengajukan...' : 'Ajukan ke Wadek I'}</span>
+                    </button>
+                  )
+                )}
               </>
             )}
           </div>
@@ -2201,10 +2260,26 @@ export const JadwalTerpaduPage: React.FC = () => {
                 : `Terdapat ${masterMetrics.hardCount} bentrok wajib dan ${masterMetrics.softCount} peringatan yang perlu diselesaikan di menu Cek Bentrok Jadwal.`}
           </span>
         </div>
-        <button onClick={handlePrint} className="font-bold text-blue-700 hover:underline flex items-center gap-1 shrink-0">
-          <Printer className="w-3.5 h-3.5" />
-          <span>Cetak Salinan Resmi</span>
-        </button>
+        <div className="flex items-center gap-3 shrink-0">
+          {showSubmitWadekAction && !isAlreadySubmittedToWadek && (
+            <button
+              onClick={() => void handleSubmitToWadek()}
+              disabled={isSubmittingWadek || masterMetrics.hardCount > 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-all shadow-xs shrink-0"
+            >
+              {isSubmittingWadek ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              <span>{isSubmittingWadek ? 'Mengajukan...' : 'Ajukan ke Wadek I'}</span>
+            </button>
+          )}
+          <button onClick={handlePrint} className="font-bold text-blue-700 hover:underline flex items-center gap-1 shrink-0">
+            <Printer className="w-3.5 h-3.5" />
+            <span>Cetak Salinan Resmi</span>
+          </button>
+        </div>
       </div>
       )}
     </div>
