@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { apiService, RoomUtilizationResponse } from '../services/api';
 import {
@@ -86,7 +86,7 @@ export const DashboardAdminPage: React.FC = () => {
   const [roomUtil, setRoomUtil] = useState<RoomUtilizationResponse | null>(null);
   const [liveApproval, setLiveApproval] = useState<LiveApprovalStatus | null>(null);
   const [liveAuditItems, setLiveAuditItems] = useState<LiveAuditItem[]>([]);
-  const [submittedDeptCount, setSubmittedDeptCount] = useState<number>(3);
+  const [submittedDeptCount, setSubmittedDeptCount] = useState<number>(0);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
 
@@ -118,7 +118,7 @@ export const DashboardAdminPage: React.FC = () => {
       if (results[6].status === 'fulfilled') {
         const statuses = results[6].value;
         const doneCount = statuses.filter(
-          (s) => s.status_pengajuan === 'TERKIRIM' || s.total_classes > 0
+          (s) => s.status_pengajuan === 'DIAJUKAN'
         ).length;
         setSubmittedDeptCount(doneCount);
       }
@@ -134,13 +134,16 @@ export const DashboardAdminPage: React.FC = () => {
     }
   }, [fetchBackendClasses, fetchValidationReport, showToast]);
 
+  const loadRealtimeDashboardRef = useRef(loadRealtimeDashboard);
+  loadRealtimeDashboardRef.current = loadRealtimeDashboard;
+
   useEffect(() => {
-    void loadRealtimeDashboard(false);
+    void loadRealtimeDashboardRef.current(false);
     const timer = window.setInterval(() => {
-      void loadRealtimeDashboard(false);
+      void loadRealtimeDashboardRef.current(false);
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [loadRealtimeDashboard]);
+  }, []);
 
   // Core counts from live data
   const hardConflictCount = validationReport?.summary?.hard_conflicts_count ?? conflicts.filter((c) => !c.isResolved && c.severity === 'hard').length;

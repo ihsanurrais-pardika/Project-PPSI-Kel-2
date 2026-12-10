@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { User, UserRole, CourseOffering, Room, ScheduleItem, ConflictItem, AuditLogItem, GAParameters, CPSATParameters, ClassRombel } from '../types';
-import { mockCourses, mockRooms, mockScheduleGrid, mockConflicts, initialGAParams, mockLecturers } from '../data/mockData';
+import { mockCourses, mockRooms, initialGAParams, mockLecturers } from '../data/mockData';
 import {
   apiService,
   BackendClassItem,
@@ -191,6 +191,15 @@ interface AppContextType {
   reviewScheduleClass: (scheduleId: string, decision: 'Disetujui' | 'Revisi', note?: string) => void;
   publishOfficialSchedule: () => void;
   reassignRoomSchedule: (scheduleId: string, newRoomId: string, isPermanent: boolean) => void;
+  createManualScheduleItem: (params: {
+    classId: string;
+    day: string;
+    startTime: string;
+    endTime?: string;
+    roomId: string;
+    sks?: number;
+    reason?: string;
+  }) => Promise<boolean>;
   updateScheduleClassSksAndTime: (
     scheduleId: string,
     params: {
@@ -225,8 +234,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [courses, setCourses] = useState<CourseOffering[]>(mockCourses);
   const [rooms, setRooms] = useState<Room[]>(mockRooms);
-  const [schedule, setSchedule] = useState<ScheduleItem[]>(mockScheduleGrid);
-  const [conflicts, setConflicts] = useState<ConflictItem[]>(mockConflicts);
+  const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
+  const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [gaParams, setGaParams] = useState<GAParameters>(initialGAParams);
   const [cpsatParams, setCpsatParams] = useState<CPSATParameters>(initialCPSATParams);
@@ -286,9 +295,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return {
           id: 'u-dept-si',
           name: 'Ricky Akbar, M.Kom.',
-          email: 'kadepsi@it.unand.ac.id',
+          email: 'adminsi@it.unand.ac.id',
           role: 'departemen_si',
-          roleLabel: 'Ketua Departemen Sistem Informasi',
+          roleLabel: 'Admin Departemen Sistem Informasi',
           nipOrNim: '19840915 200812 1 002',
           department: 'Departemen Sistem Informasi',
         };
@@ -296,9 +305,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return {
           id: 'u-dept-if',
           name: 'Dr. Ir. Wahyudi, S.T., M.T.',
-          email: 'kadepif@it.unand.ac.id',
+          email: 'adminif@it.unand.ac.id',
           role: 'departemen_if',
-          roleLabel: 'Ketua Departemen Informatika',
+          roleLabel: 'Admin Departemen Informatika',
           nipOrNim: '19760724 200212 1 001',
           department: 'Departemen Informatika',
         };
@@ -306,9 +315,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return {
           id: 'u-dept-tk',
           name: 'Dr. Eng. Tati Erlina, M.IT.',
-          email: 'kadeptekkom@it.unand.ac.id',
+          email: 'admintekkom@it.unand.ac.id',
           role: 'departemen_tk',
-          roleLabel: 'Ketua Departemen Teknik Komputer',
+          roleLabel: 'Admin Departemen Teknik Komputer',
           nipOrNim: '19790412 200604 2 001',
           department: 'Departemen Teknik Komputer',
         };
@@ -788,6 +797,54 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     showToast(`Ruang pengganti berhasil dialokasikan ke ${targetRoom.name}!`, 'success');
   };
 
+  const createManualScheduleItem = async (params: {
+    classId: string;
+    day: string;
+    startTime: string;
+    endTime?: string;
+    roomId: string;
+    sks?: number;
+    reason?: string;
+  }): Promise<boolean> => {
+    if (currentRole !== 'admin') {
+      showToast('Hanya Admin yang dapat menambahkan jadwal secara manual.', 'error');
+      return false;
+    }
+    try {
+      const res = await apiService.createScheduleItem({
+        class_id: params.classId,
+        day: params.day,
+        start_time: params.startTime,
+        end_time: params.endTime,
+        room_id: params.roomId,
+        sks: params.sks,
+        version_id: latestCPSATResult?.version_id,
+        reason: params.reason,
+        actor_role: currentRole,
+        actor_email: currentUser.email,
+      });
+      await fetchBackendClasses();
+      void fetchValidationReport(true);
+      const targetClass = backendClasses.find((c) => c.id === params.classId);
+      const log: AuditLogItem = {
+        id: `log-${Date.now()}`,
+        timestamp: 'Baru saja',
+        activity: `Tambah Jadwal Manual — ${targetClass ? `${targetClass.name} (${targetClass.class_label})` : params.classId}`,
+        description: `Ditempatkan ke ${res.day} ${res.start_time}-${res.end_time} di ${res.room_name}.${params.reason ? ` Alasan: ${params.reason}` : ''}`,
+        category: 'Admin',
+        actorName: currentUser.name,
+        actorRole: currentUser.role,
+        status: 'success',
+      };
+      setAuditLogs((prev) => [log, ...prev]);
+      showToast(res.message || 'Jadwal kelas berhasil ditambahkan secara manual.', 'success');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal menambahkan jadwal secara manual.', 'error');
+      return false;
+    }
+  };
+
   const updateScheduleClassSksAndTime = async (
     scheduleId: string,
     params: {
@@ -1034,7 +1091,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         apiService.getValidationReport(false).catch(() => null),
       ]);
       setBackendClasses(classesData);
-      if (coursesData.length > 0) setBackendCourses(coursesData);
+      setBackendCourses(coursesData);
       if (lecturersData.length > 0) setBackendLecturers(lecturersData);
       if (semInfo) setActiveSemesterInfo(semInfo);
       if (roomsData.length > 0) {
@@ -1049,10 +1106,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (typeof latestRes.revision_note === 'string') {
           setWadekRevisionNote(latestRes.revision_note);
         }
+      } else {
+        setLatestCPSATResult(null);
+        setSchedule([]);
+        setScheduleApprovalStatus('Menunggu Persetujuan');
+        setWadekRevisionNote('');
       }
       if (valRep) {
         setValidationReport(valRep);
         setConflicts(mapValidationToConflictItems(valRep));
+      } else {
+        setValidationReport(null);
+        setConflicts([]);
       }
       setBackendStatus('connected');
     } catch (err) {
@@ -1362,6 +1427,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         reviewScheduleClass,
         publishOfficialSchedule,
         reassignRoomSchedule,
+        createManualScheduleItem,
         updateScheduleClassSksAndTime,
         swapScheduleItems,
         cancelClassOffering,

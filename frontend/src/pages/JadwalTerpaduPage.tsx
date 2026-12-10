@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { apiService, type PertemuanItem, type JadwalSayaKelas } from '../services/api';
+import { apiService, type PertemuanItem, type JadwalSayaKelas, type BackendClassItem } from '../services/api';
 import { PenyesuaianSksModal } from '../components/PenyesuaianSksModal';
 import { JadwalPenggantiModal, type PertemuanTarget } from '../components/JadwalPenggantiModal';
 import { addDaysIso, buildSemesterWeeks, buildWeekDateMapping, formatDdMmYyyy } from '../utils/weekDates';
@@ -28,6 +28,9 @@ import {
   ArrowLeftRight,
   FileSpreadsheet,
   ArrowUpDown,
+  GripVertical,
+  Sparkles,
+  X,
 } from 'lucide-react';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -123,6 +126,8 @@ export const JadwalTerpaduPage: React.FC = () => {
     conflicts,
     validationReport,
     scheduleApprovalStatus,
+    backendClasses,
+    createManualScheduleItem,
     updateScheduleClassSksAndTime,
     swapScheduleItems,
     pendingManualEditScheduleId,
@@ -176,6 +181,19 @@ export const JadwalTerpaduPage: React.FC = () => {
   };
 
   // Penyesuaian & Tukar Jadwal Manual (khusus Admin)
+  const [manualTrayToggle, setManualTrayToggle] = useState<boolean | null>(null);
+  const [selectedTrayClassId, setSelectedTrayClassId] = useState<string | null>(null);
+  const [dragPayload, setDragPayload] = useState<
+    { kind: 'new'; classId: string } | { kind: 'move'; scheduleId: string } | null
+  >(null);
+  const [dragOverCell, setDragOverCell] = useState<string | null>(null);
+  const [quickPlacePending, setQuickPlacePending] = useState<{
+    day: string;
+    sessionId: number;
+    startTime: string;
+    classItem: BackendClassItem;
+  } | null>(null);
+  const [isPlacingManual, setIsPlacingManual] = useState(false);
   const [isAdjustSksModalOpen, setIsAdjustSksModalOpen] = useState(false);
   const [adjustTargetId, setAdjustTargetId] = useState<string | null>(null);
   const [pickedOpponentId, setPickedOpponentId] = useState<string | null>(null);
@@ -189,7 +207,164 @@ export const JadwalTerpaduPage: React.FC = () => {
       setPickedOpponentId(null);
       setPreviewOpponentId(null);
     }
+    if (!canAdminEditMaster) {
+      setSelectedTrayClassId(null);
+      setDragPayload(null);
+      setDragOverCell(null);
+      setQuickPlacePending(null);
+    }
   }, [canAdminEditMaster, isAdjustSksModalOpen]);
+
+  const unscheduledClasses = useMemo(() => {
+    const normClassLabel = (lbl?: string) =>
+      (lbl || '').replace(/^kelas\s+/i, '').trim().toUpperCase();
+    const scheduledKeys = new Set(
+      masterSchedule.map(
+        (s) => `${(s.courseCode || '').trim().toUpperCase()}|${normClassLabel(s.classLabel || s.className)}`
+      )
+    );
+    return backendClasses.filter((c) => {
+      const status = (c.status_kelas || 'TERBUKA').toUpperCase();
+      if (!c.requires_room || status === 'DIBATALKAN' || status === 'DRAFT') return false;
+      const key = `${(c.course_code || '').trim().toUpperCase()}|${normClassLabel(c.class_label)}`;
+      return !scheduledKeys.has(key);
+    });
+  }, [backendClasses, masterSchedule]);
+
+  const isManualTrayOpen =
+    manualTrayToggle !== null ? manualTrayToggle : unscheduledClasses.length > 0;
+
+  const deptUnscheduledClasses = useMemo(
+    () => unscheduledClasses.filter((c) => c.department.toUpperCase() === selectedDept),
+    [unscheduledClasses, selectedDept]
+  );
+
+  const activeRoomsList = useMemo(
+    () =>
+      rooms
+        .filter((r) => r.status !== 'Pemeliharaan' && r.status !== 'Pemeliharaan Berkala')
+        .slice()
+        .sort((a, b) => a.capacity - b.capacity || a.code.localeCompare(b.code)),
+    [rooms]
+  );
+
+  const toDayTitle = (dayUpper: string) =>
+    dayUpper.charAt(0).toUpperCase() + dayUpper.slice(1).toLowerCase();
+
+  const findFreeRoomsForSlot = (
+    dayUpper: string,
+    startTime: string,
+    endTime: string,
+    enrolledCount: number,
+    ignoreScheduleId?: string
+  ) => {
+    const sMin = toMinutesJt(startTime);
+    const eMin = toMinutesJt(endTime);
+    const busyRoomKeys = new Set<string>();
+
+    masterSchedule.forEach((item) => {
+      if (ignoreScheduleId && item.id === ignoreScheduleId) return;
+      if ((item.day || '').toUpperCase() !== dayUpper.toUpperCase()) return;
+      const parts = (item.timeLabel || item.time || '')
+        .split(' - ')
+        .map((x) => x.trim())
+        .filter(Boolean);
+      const oStart = toMinutesJt(parts[0] || getSessionDefaultStartTime(item.sessionIndex || 1));
+      const oEnd = toMinutesJt(parts[1] || calculateEndTime(parts[0] || '07:30', item.sks || 2));
+      if (sMin < oEnd && eMin > oStart) {
+        if (item.dbRuangId) busyRoomKeys.add(String(item.dbRuangId));
+        if (item.roomId) busyRoomKeys.add(String(item.roomId));
+        if (item.roomName) busyRoomKeys.add(item.roomName.split('(')[0].trim().toUpperCase());
+      }
+    });
+
+    const isBusy = (r: typeof activeRoomsList[number]) =>
+      busyRoomKeys.has(String(r.id)) || busyRoomKeys.has(r.code.trim().toUpperCase());
+
+    const allFreeRooms = activeRoomsList.filter((r) => !isBusy(r));
+    const fitFreeRooms = allFreeRooms.filter((r) => r.capacity >= enrolledCount);
+    return { fitFreeRooms, allFreeRooms, isBusy };
+  };
+
+  const placeUnscheduledClassAtSlot = async (
+    classItem: BackendClassItem,
+    dayUpper: string,
+    sessionId: number,
+    startTime: string,
+    forcedRoomId?: string
+  ) => {
+    if (!canAdminEditMaster || isPlacingManual) return;
+    const sksVal = classItem.sks || 2;
+    const endTime = calculateEndTime(startTime, sksVal);
+
+    if (!forcedRoomId) {
+      setQuickPlacePending({ day: dayUpper, sessionId, startTime, classItem });
+      return;
+    }
+
+    setIsPlacingManual(true);
+    const ok = await createManualScheduleItem({
+      classId: classItem.id,
+      day: toDayTitle(dayUpper),
+      startTime,
+      endTime,
+      roomId: forcedRoomId,
+      sks: sksVal,
+    });
+    setIsPlacingManual(false);
+    if (ok) {
+      setSelectedTrayClassId(null);
+      setQuickPlacePending(null);
+    }
+  };
+
+  const moveExistingCardToSlot = async (
+    scheduleId: string,
+    dayUpper: string,
+    sessionId: number,
+    startTime: string
+  ) => {
+    if (!canAdminEditMaster || isPlacingManual) return;
+    const item = masterSchedule.find((s) => s.id === scheduleId);
+    if (!item) return;
+
+    const sksVal = item.sks || 2;
+    const endTime = calculateEndTime(startTime, sksVal);
+    const parts = (item.timeLabel || item.time || '').split(' - ').map((x) => x.trim());
+    const currentStart = parts[0] || getSessionDefaultStartTime(item.sessionIndex || 1);
+    if ((item.day || '').toUpperCase() === dayUpper.toUpperCase() && currentStart === startTime) {
+      return;
+    }
+
+    const { fitFreeRooms, isBusy } = findFreeRoomsForSlot(
+      dayUpper,
+      startTime,
+      endTime,
+      item.studentCount || 0,
+      scheduleId
+    );
+    const currentRoom = activeRoomsList.find(
+      (r) =>
+        String(r.id) === String(item.dbRuangId ?? item.roomId) ||
+        r.code.trim().toUpperCase() === (item.roomName || '').split('(')[0].trim().toUpperCase()
+    );
+    let targetRoom = currentRoom;
+    if ((!currentRoom || isBusy(currentRoom)) && fitFreeRooms.length > 0) {
+      targetRoom = fitFreeRooms[0];
+    }
+
+    setIsPlacingManual(true);
+    await updateScheduleClassSksAndTime(scheduleId, {
+      sks: sksVal,
+      day: toDayTitle(dayUpper),
+      sessionIndex: sessionId,
+      startTime,
+      endTime,
+      roomId: targetRoom ? String(targetRoom.id) : item.roomId,
+      roomName: targetRoom?.code || item.roomName,
+    });
+    setIsPlacingManual(false);
+  };
 
   // Buka panel edit/tukar otomatis jika Admin melompat dari halaman Validasi & Konflik
   useEffect(() => {
@@ -744,6 +919,109 @@ export const JadwalTerpaduPage: React.FC = () => {
         </div>
       )}
 
+      {/* ── Popup Pilihan Ruang Ringkas (Otomatis atau Pilih Manual) ── */}
+      {quickPlacePending && canAdminEditMaster && (() => {
+        const endT = calculateEndTime(quickPlacePending.startTime, quickPlacePending.classItem.sks || 2);
+        const { fitFreeRooms, isBusy } = findFreeRoomsForSlot(
+          quickPlacePending.day,
+          quickPlacePending.startTime,
+          endT,
+          quickPlacePending.classItem.enrolled_count
+        );
+        const bestRoom = fitFreeRooms[0] || null;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-5 space-y-3.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">Pilih Ruang Kuliah</h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    <strong>{quickPlacePending.classItem.course_code}</strong> ({quickPlacePending.classItem.class_label}) •{' '}
+                    {toDayTitle(quickPlacePending.day)} {quickPlacePending.startTime}–{endT} ({quickPlacePending.classItem.enrolled_count} Mhs)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickPlacePending(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {bestRoom ? (
+                <button
+                  type="button"
+                  disabled={isPlacingManual}
+                  onClick={() =>
+                    void placeUnscheduledClassAtSlot(
+                      quickPlacePending.classItem,
+                      quickPlacePending.day,
+                      quickPlacePending.sessionId,
+                      quickPlacePending.startTime,
+                      String(bestRoom.id)
+                    )
+                  }
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-white bg-[#082c78] hover:bg-blue-900 shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-blue-200" />
+                  <span>
+                    Pilih Ruang Otomatis ({bestRoom.code} · {bestRoom.capacity} kursi)
+                  </span>
+                </button>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
+                  Tidak ada ruang kosong yang kapasitasnya mencukupi di slot ini.
+                </div>
+              )}
+
+              <div className="text-[11px] font-semibold text-slate-500 pt-0.5">
+                Atau pilih ruang secara manual:
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
+                {activeRoomsList.map((r) => {
+                  const busy = isBusy(r);
+                  const tooSmall = r.capacity < quickPlacePending.classItem.enrolled_count;
+                  const disabled = busy || tooSmall || isPlacingManual;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() =>
+                        void placeUnscheduledClassAtSlot(
+                          quickPlacePending.classItem,
+                          quickPlacePending.day,
+                          quickPlacePending.sessionId,
+                          quickPlacePending.startTime,
+                          String(r.id)
+                        )
+                      }
+                      className={`p-2.5 rounded-xl border text-left transition-all ${
+                        disabled
+                          ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+                          : 'bg-white border-slate-200 hover:border-blue-600 hover:bg-blue-50/70 text-slate-800 cursor-pointer'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-bold">
+                        <span>{r.code}</span>
+                        <span className="text-[10px] font-semibold">
+                          {busy ? 'Dipakai' : tooSmall ? 'Kurang' : `${r.capacity} kursi`}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {r.building} · Lt. {r.floor}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ── Panel Edit & Tukar Jadwal Manual (Khusus Admin) ── */}
       <PenyesuaianSksModal
         isOpen={isAdjustSksModalOpen && canAdminEditMaster}
@@ -1003,14 +1281,33 @@ export const JadwalTerpaduPage: React.FC = () => {
             </button>
 
             {canAdminEditMaster && (
-              <button
-                onClick={() => handleOpenAdjustSksModal(null)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#082c78] hover:bg-blue-900 rounded-xl transition-all shadow-xs shrink-0"
-                title="Ubah jadwal secara manual atau tukar jadwal antar kelas tanpa bentrok"
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5" />
-                <span>Ubah / Tukar Jadwal</span>
-              </button>
+              <>
+                <button
+                  onClick={() => setManualTrayToggle(!isManualTrayOpen)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border transition-all shadow-2xs shrink-0 ${
+                    isManualTrayOpen
+                      ? 'text-blue-900 bg-blue-100 border-blue-300'
+                      : 'text-[#082c78] bg-blue-50 hover:bg-blue-100 border-blue-200'
+                  }`}
+                  title="Tampilkan atau sembunyikan papan seret & lepas (drag and drop) kelas ke kalender"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Susun Manual</span>
+                  {unscheduledClasses.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#082c78] text-white tabular-nums">
+                      {unscheduledClasses.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  onClick={() => handleOpenAdjustSksModal(null)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#082c78] hover:bg-blue-900 rounded-xl transition-all shadow-xs shrink-0"
+                  title="Ubah jadwal secara manual atau tukar jadwal antar kelas tanpa bentrok"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  <span>Ubah / Tukar Jadwal</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1106,6 +1403,118 @@ export const JadwalTerpaduPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* ── Papan Drag & Drop Susun Manual (Inline di atas Kalender, Khusus Admin) ── */}
+      {canAdminEditMaster && viewMode === 'calendar' && isManualTrayOpen && (
+        <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-3.5 space-y-2.5 shadow-2xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#082c78] text-white text-[11px] font-bold">
+                <GripVertical className="w-3.5 h-3.5" />
+                Susun Manual
+              </span>
+              {selectedTrayClassId ? (
+                <span className="text-xs font-semibold text-blue-900">
+                  Klik kotak jadwal di bawah untuk menempatkan kelas terpilih, atau{' '}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTrayClassId(null)}
+                    className="underline font-bold"
+                  >
+                    batalkan pilihan
+                  </button>
+                  .
+                </span>
+              ) : (
+                <span className="text-xs text-slate-600">
+                  Seret kartu kelas ajuan ke kotak <strong>Hari × Sesi</strong> di kalender (atau klik kartu lalu klik kotak tujuan).
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setManualTrayToggle(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/80"
+                title="Sembunyikan papan susun manual"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {deptUnscheduledClasses.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-emerald-200 rounded-xl px-3.5 py-2 text-xs text-emerald-800">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                Semua kelas ajuan departemen {selectedDept} sudah masuk jadwal. Anda masih bisa menggeser kartu langsung di kalender.
+              </span>
+              {unscheduledClasses.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-slate-500">Prodi lain menunggu:</span>
+                  {(['SI', 'IF', 'TK'] as const)
+                    .filter((d) => d !== selectedDept && unscheduledClasses.some((c) => c.department.toUpperCase() === d))
+                    .map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => handleSelectDept(d)}
+                        className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 font-bold text-[11px] hover:bg-blue-200"
+                      >
+                        {d} ({unscheduledClasses.filter((c) => c.department.toUpperCase() === d).length})
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
+              {deptUnscheduledClasses.map((cls) => {
+                const isSelected = selectedTrayClassId === cls.id;
+                return (
+                  <div
+                    key={cls.id}
+                    draggable={!isPlacingManual}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/plain', `new:${cls.id}`);
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDragPayload({ kind: 'new', classId: cls.id });
+                    }}
+                    onDragEnd={() => {
+                      setDragPayload(null);
+                      setDragOverCell(null);
+                    }}
+                    onClick={() => setSelectedTrayClassId(isSelected ? null : cls.id)}
+                    className={`min-w-[205px] max-w-[225px] shrink-0 p-2.5 rounded-xl border bg-white shadow-2xs cursor-grab active:cursor-grabbing select-none transition-all ${
+                      isSelected
+                        ? 'ring-2 ring-blue-600 border-blue-500 bg-blue-50/40'
+                        : 'border-slate-200 hover:border-blue-400 hover:shadow-xs'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10px]">
+                      <span className="inline-flex items-center gap-1 font-mono font-black text-blue-700">
+                        <GripVertical className="w-3 h-3 text-slate-400" />
+                        {cls.course_code}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
+                        Kls {cls.class_label} · {cls.sks} SKS
+                      </span>
+                    </div>
+                    <div className="font-bold text-slate-900 text-xs truncate mt-1" title={cls.name}>
+                      {cls.name}
+                    </div>
+                    <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                      {cls.enrolled_count} Mhs · Sem {cls.semester}
+                      {cls.lecturer_names.length > 0 ? ` · ${cls.lecturer_names[0]}` : ''}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
       </>
       )}
 
@@ -1164,9 +1573,56 @@ export const JadwalTerpaduPage: React.FC = () => {
                       </td>
                       {sessionColumns.map((session) => {
                         const classesInSlot = dayItems.filter((item) => item.sessionIndex === session.id);
+                        const cellKey = `${day}|${session.id}`;
+                        const isDropHovered = canAdminEditMaster && dragOverCell === cellKey;
+                        const isClickReady =
+                          canAdminEditMaster && Boolean(selectedTrayClassId) && !isPickingFromGrid;
 
                         return (
-                          <td key={session.id} className="p-2 border-r border-slate-200 align-top min-h-[110px]">
+                          <td
+                            key={session.id}
+                            onDragOver={(e) => {
+                              if (!canAdminEditMaster || !dragPayload) return;
+                              e.preventDefault();
+                              if (dragOverCell !== cellKey) setDragOverCell(cellKey);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverCell === cellKey) setDragOverCell(null);
+                            }}
+                            onDrop={(e) => {
+                              if (!canAdminEditMaster) return;
+                              e.preventDefault();
+                              setDragOverCell(null);
+                              const raw = e.dataTransfer.getData('text/plain');
+                              const payload = dragPayload;
+                              setDragPayload(null);
+
+                              if (payload?.kind === 'new' || raw.startsWith('new:')) {
+                                const cid = payload?.kind === 'new' ? payload.classId : raw.slice(4);
+                                const targetCls = unscheduledClasses.find((c) => c.id === cid);
+                                if (targetCls) {
+                                  void placeUnscheduledClassAtSlot(targetCls, day, session.id, session.startTime);
+                                }
+                              } else if (payload?.kind === 'move' || raw.startsWith('move:')) {
+                                const sid = payload?.kind === 'move' ? payload.scheduleId : raw.slice(5);
+                                void moveExistingCardToSlot(sid, day, session.id, session.startTime);
+                              }
+                            }}
+                            onClick={() => {
+                              if (!isClickReady || !selectedTrayClassId) return;
+                              const targetCls = unscheduledClasses.find((c) => c.id === selectedTrayClassId);
+                              if (targetCls) {
+                                void placeUnscheduledClassAtSlot(targetCls, day, session.id, session.startTime);
+                              }
+                            }}
+                            className={`p-2 border-r border-slate-200 align-top min-h-[110px] transition-colors ${
+                              isDropHovered
+                                ? 'bg-blue-100/70 ring-2 ring-inset ring-blue-500'
+                                : isClickReady
+                                  ? 'cursor-pointer hover:bg-blue-50/60'
+                                  : ''
+                            }`}
+                          >
                             {isPersonalView ? (
                               classesInSlot.length > 0 ? (
                                 <div className="space-y-2">
@@ -1213,10 +1669,27 @@ export const JadwalTerpaduPage: React.FC = () => {
                                   const isEditingTarget = isAdjustSksModalOpen && adjustTargetId === classInSlot.id;
                                   const isSwapCandidate = isAdjustSksModalOpen && previewOpponentId === classInSlot.id;
                                   const canPickClick = canAdminEditMaster && isAdjustSksModalOpen && isPickingFromGrid && !isEditingTarget;
+                                  const canDragCard = canAdminEditMaster && !isPickingFromGrid && !isPlacingManual;
                                   return (
                                   <div
                                     key={classInSlot.id}
-                                    onClick={canPickClick ? () => handleOpenAdjustSksModal(classInSlot) : undefined}
+                                    draggable={canDragCard}
+                                    onDragStart={(e) => {
+                                      if (!canDragCard) return;
+                                      e.dataTransfer.setData('text/plain', `move:${classInSlot.id}`);
+                                      e.dataTransfer.effectAllowed = 'move';
+                                      setDragPayload({ kind: 'move', scheduleId: classInSlot.id });
+                                    }}
+                                    onDragEnd={() => {
+                                      setDragPayload(null);
+                                      setDragOverCell(null);
+                                    }}
+                                    onClick={(e) => {
+                                      if (canPickClick) {
+                                        e.stopPropagation();
+                                        handleOpenAdjustSksModal(classInSlot);
+                                      }
+                                    }}
                                     className={`p-2.5 rounded-xl border bg-white shadow-2xs space-y-2 transition-all ${
                                       isEditingTarget
                                         ? 'ring-2 ring-blue-600 border-blue-500 bg-blue-50/30'
@@ -1224,7 +1697,9 @@ export const JadwalTerpaduPage: React.FC = () => {
                                           ? 'ring-2 ring-amber-500 border-amber-400 bg-amber-50/40'
                                           : canPickClick
                                             ? 'border-amber-300 cursor-pointer hover:ring-2 hover:ring-amber-400 hover:bg-amber-50/30'
-                                            : 'border-slate-200 hover:border-blue-300'
+                                            : canDragCard
+                                              ? 'border-slate-200 hover:border-blue-400 cursor-grab active:cursor-grabbing'
+                                              : 'border-slate-200 hover:border-blue-300'
                                     }`}
                                   >
                                     {(isEditingTarget || isSwapCandidate) && (
@@ -1242,7 +1717,10 @@ export const JadwalTerpaduPage: React.FC = () => {
                                     )}
                                     {/* Course header */}
                                     <div className="flex items-center justify-between gap-1">
-                                      <span className="font-mono text-[11px] font-black text-blue-700">{classInSlot.courseCode}</span>
+                                      <span className="inline-flex items-center gap-1 font-mono text-[11px] font-black text-blue-700">
+                                        {canDragCard && <GripVertical className="w-3 h-3 text-slate-300" />}
+                                        {classInSlot.courseCode}
+                                      </span>
                                     </div>
 
                                     {/* Course name */}
@@ -1321,8 +1799,18 @@ export const JadwalTerpaduPage: React.FC = () => {
                                 })}
                               </div>
                             ) : (
-                              <div className="h-full min-h-[95px] rounded-xl border border-dashed border-slate-100 flex items-center justify-center">
-                                <span className="text-[11px] text-slate-300 italic">Bebas Kuliah</span>
+                              <div
+                                className={`h-full min-h-[95px] rounded-xl border border-dashed flex items-center justify-center transition-colors ${
+                                  isDropHovered
+                                    ? 'border-blue-500 bg-blue-50 text-blue-700'
+                                    : dragPayload || isClickReady
+                                      ? 'border-blue-300 bg-blue-50/30 text-blue-600'
+                                      : 'border-slate-100 text-slate-300'
+                                }`}
+                              >
+                                <span className="text-[11px] italic font-medium">
+                                  {isDropHovered || dragPayload || isClickReady ? '+ Taruh di sini' : 'Bebas Kuliah'}
+                                </span>
                               </div>
                             )}
                           </td>
@@ -1698,15 +2186,19 @@ export const JadwalTerpaduPage: React.FC = () => {
       {!isPersonalView && (
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
         <div className="flex items-center gap-2">
-          {rosterView === 'master' && masterMetrics.hardCount > 0 ? (
+          {masterSchedule.length === 0 ? (
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+          ) : rosterView === 'master' && masterMetrics.hardCount > 0 ? (
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
           ) : (
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           )}
           <span>
-            {masterMetrics.hardCount === 0
-                  ? 'Master jadwal FTI telah tervalidasi 0 bentrok wajib dan siap diajukan ke Wakil Dekan I.'
-                  : `Terdapat ${masterMetrics.hardCount} bentrok wajib dan ${masterMetrics.softCount} peringatan yang perlu diselesaikan di menu Cek Bentrok Jadwal.`}
+            {masterSchedule.length === 0
+              ? 'Belum ada jadwal perkuliahan. Susun otomatis atau seret kelas ajuan pada papan Susun Manual ke kalender.'
+              : masterMetrics.hardCount === 0
+                ? 'Master jadwal FTI telah tervalidasi 0 bentrok wajib dan siap diajukan ke Wakil Dekan I.'
+                : `Terdapat ${masterMetrics.hardCount} bentrok wajib dan ${masterMetrics.softCount} peringatan yang perlu diselesaikan di menu Cek Bentrok Jadwal.`}
           </span>
         </div>
         <button onClick={handlePrint} className="font-bold text-blue-700 hover:underline flex items-center gap-1 shrink-0">

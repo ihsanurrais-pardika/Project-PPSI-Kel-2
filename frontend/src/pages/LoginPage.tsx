@@ -39,7 +39,7 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     id: 'usr-wadek1',
     email: 'Wadek1@it.unand.ac.id',
     nipOrNim: '19750312 200212 1 002',
-    password: 'wadek1ftiunand',
+    password: 'wadek123',
     name: 'Dr. Eng. Rahmadi, M.T.',
     role: 'wadek1',
     roleLabel: 'Wakil Dekan I (Bidang Akademik)',
@@ -50,7 +50,7 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     id: 'usr-admin-si',
     email: 'adminsi@it.unand.ac.id',
     nipOrNim: '19840915 200812 1 002',
-    password: 'adminsiftiunand',
+    password: 'adminsi123',
     name: 'Ricky Akbar, M.Kom.',
     role: 'departemen_si',
     roleLabel: 'Admin Departemen Sistem Informasi',
@@ -61,7 +61,7 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     id: 'usr-admin-if',
     email: 'adminif@it.unand.ac.id',
     nipOrNim: '19760724 200212 1 001',
-    password: 'adminifftiunand',
+    password: 'adminif123',
     name: 'Dr. Ir. Wahyudi, S.T., M.T.',
     role: 'departemen_if',
     roleLabel: 'Admin Departemen Informatika',
@@ -72,7 +72,7 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     id: 'usr-admin-tekkom',
     email: 'admintekkom@it.unand.ac.id',
     nipOrNim: '19790412 200604 2 001',
-    password: 'admintekkomftiunand',
+    password: 'admintekkom123',
     name: 'Dr. Eng. Tati Erlina, M.IT.',
     role: 'departemen_tk',
     roleLabel: 'Admin Departemen Teknik Komputer',
@@ -83,7 +83,7 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     id: 'usr-dosen',
     email: 'dosen@it.unand.ac.id',
     nipOrNim: 'SI-TBD-01',
-    password: 'dosenftiunand',
+    password: 'dosen123',
     name: 'Dosen SI 01 (Placeholder)',
     role: 'dosen',
     roleLabel: 'Dosen Pengampu',
@@ -94,7 +94,7 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     id: 'usr-mahasiswa',
     email: 'ihsan@gmail.com',
     nipOrNim: '2311522001',
-    password: 'ihsan123',
+    password: 'mhssi123',
     name: 'Ihsan',
     role: 'mahasiswa',
     roleLabel: 'Mahasiswa Aktif',
@@ -127,7 +127,7 @@ const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
     id: 'usr-admin',
     email: 'admin@it.unand.ac.id',
     nipOrNim: '12345678',
-    password: 'adminftiunand',
+    password: 'admin123',
     name: 'Admin',
     role: 'admin',
     roleLabel: 'Administrator Sistem FTI',
@@ -140,7 +140,7 @@ export const LoginPage: React.FC = () => {
   const { login, showToast } = useApp();
 
   const [username, setUsername] = useState('admin@it.unand.ac.id');
-  const [password, setPassword] = useState('adminftiunand');
+  const [password, setPassword] = useState('admin123');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
