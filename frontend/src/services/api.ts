@@ -487,7 +487,7 @@ export const apiService = {
   async createOffering(payload: CreateOfferingPayload): Promise<CreateOfferingResponse> {
     const res = await fetch(`${API_BASE_URL}/api/departemen/offerings`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan usulan mata kuliah'));
@@ -497,7 +497,7 @@ export const apiService = {
   async cancelClassSoft(classId: string, reason: string, actorEmail?: string): Promise<BackendClassItem> {
     const res = await fetch(`${API_BASE_URL}/api/classes/${encodeURIComponent(classId)}/cancel`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ reason, actor_email: actorEmail }),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal membatalkan kelas'));
@@ -507,7 +507,7 @@ export const apiService = {
   async restoreClass(classId: string, actorEmail?: string): Promise<BackendClassItem> {
     const res = await fetch(`${API_BASE_URL}/api/classes/${encodeURIComponent(classId)}/restore`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ actor_email: actorEmail }),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memulihkan kelas'));
@@ -522,7 +522,7 @@ export const apiService = {
       `${API_BASE_URL}/api/departemen/offerings/${encodeURIComponent(courseCode)}/adjust-rombels`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify(payload),
       }
     );
@@ -562,7 +562,7 @@ export const apiService = {
   ): Promise<DepartemenStatusResponse> {
     const res = await fetch(`${API_BASE_URL}/api/departemen/submit`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ department, actor_email: actorEmail, catatan }),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal mengajukan kebutuhan ke fakultas'));
@@ -600,7 +600,7 @@ export const apiService = {
   async adjustClass(classId: string, payload: AdjustClassPayload): Promise<BackendClassItem> {
     const res = await fetch(`${API_BASE_URL}/api/classes/${encodeURIComponent(classId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memperbarui kelas'));
@@ -618,7 +618,7 @@ export const apiService = {
   async addClass(classItem: BackendClassItem): Promise<BackendClassItem> {
     const res = await fetch(`${API_BASE_URL}/api/classes`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(classItem),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menambah kelas'));
@@ -642,7 +642,7 @@ export const apiService = {
   async createRoom(payload: RoomPayload): Promise<BackendRoom> {
     const res = await fetch(`${API_BASE_URL}/api/rooms`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menambah ruang'));
@@ -652,7 +652,7 @@ export const apiService = {
   async updateRoom(roomId: string, payload: RoomPayload): Promise<BackendRoom> {
     const res = await fetch(`${API_BASE_URL}/api/rooms/${encodeURIComponent(roomId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memperbarui ruang'));
@@ -745,7 +745,7 @@ export const apiService = {
   async generateScheduleCPSAT(params: GenerateScheduleParams = {}): Promise<SolverResultResponse> {
     const res = await fetchWithFallback('/api/schedule/generate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(params),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menyusun jadwal'));
@@ -773,7 +773,7 @@ export const apiService = {
   async submitScheduleToWadek(versionId?: number): Promise<WorkflowResponse> {
     const res = await fetch(`${API_BASE_URL}/api/schedule/submit-wadek`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ version_id: versionId ?? null }),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal mengirim draf ke Wadek I'));
@@ -783,7 +783,7 @@ export const apiService = {
   async sendWadekDecision(approved: boolean, note = '', versionId?: number): Promise<WorkflowResponse> {
     const res = await fetch(`${API_BASE_URL}/api/schedule/wadek-decision`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ approved, note, version_id: versionId ?? null }),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan keputusan Wadek I'));
@@ -793,7 +793,7 @@ export const apiService = {
   async publishSchedule(versionId?: number): Promise<WorkflowResponse> {
     const res = await fetch(`${API_BASE_URL}/api/schedule/publish`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ version_id: versionId ?? null }),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menerbitkan jadwal resmi'));
@@ -842,6 +842,36 @@ export const apiService = {
     return res.json();
   },
 
+  async createScheduleItem(payload: {
+    class_id: string;
+    day: string;
+    start_time: string;
+    end_time?: string;
+    room_id: number | string;
+    sks?: number;
+    version_id?: number;
+    reason?: string;
+    actor_role?: string;
+    actor_email?: string;
+  }): Promise<{
+    message: string;
+    jadwal_id: number | string;
+    version_id?: number;
+    day: string;
+    start_time: string;
+    end_time: string;
+    room_id: number | string;
+    room_name: string;
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/schedule/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menambahkan jadwal secara manual'));
+    return res.json();
+  },
+
   async updateScheduleItem(
     jadwalId: number | string,
     payload: {
@@ -865,7 +895,7 @@ export const apiService = {
   }> {
     const res = await fetch(`${API_BASE_URL}/api/schedule/items/${jadwalId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memperbarui slot jadwal'));
@@ -886,7 +916,7 @@ export const apiService = {
   }> {
     const res = await fetch(`${API_BASE_URL}/api/schedule/swap`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menukar posisi dua jadwal'));
@@ -909,7 +939,7 @@ export const apiService = {
   ): Promise<ValidationReportResponse> {
     const res = await fetch(`${API_BASE_URL}/api/schedule/validation/${conflictId}/resolve`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menandai peringatan selesai'));
@@ -923,7 +953,7 @@ export const apiService = {
   }): Promise<ValidationReportResponse> {
     const res = await fetch(`${API_BASE_URL}/api/schedule/validation/auto-fix`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menjalankan perbaikan otomatis'));
@@ -1004,7 +1034,7 @@ export const apiService = {
   }): Promise<{ message: string; tanggal: string; pertemuan_ke: number }> {
     const res = await fetch(`${API_BASE_URL}/api/pertemuan/pengganti/batal`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal membatalkan jadwal pengganti'));
@@ -1029,7 +1059,7 @@ export const apiService = {
   }): Promise<{ message: string; kode_ruang: string; tanggal: string; pertemuan_ke: number }> {
     const res = await fetch(`${API_BASE_URL}/api/pertemuan/pengganti`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan jadwal pengganti'));
@@ -1048,7 +1078,7 @@ export const apiService = {
     const qs = actorEmail ? `?actor_email=${encodeURIComponent(actorEmail)}` : '';
     const res = await fetch(`${API_BASE_URL}/api/ga/params${qs}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(params),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan pengaturan penyempurnaan jadwal'));
@@ -1063,7 +1093,7 @@ export const apiService = {
   }): Promise<{ run_id: number }> {
     const res = await fetch(`${API_BASE_URL}/api/ga/optimize`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({
         source: payload.source || 'db',
         department: payload.department || null,
