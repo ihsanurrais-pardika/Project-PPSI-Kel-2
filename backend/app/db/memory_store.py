@@ -216,10 +216,13 @@ class InMemoryDataStore:
         search: Optional[str] = None,
         room_type: Optional[str] = None,
         include_cancelled: bool = False,
+        submitted_only: bool = False,
     ) -> List[ClassItem]:
         result = list(self.classes.values())
         if not include_cancelled:
             result = [c for c in result if c.status_kelas != "DIBATALKAN"]
+        if submitted_only:
+            result = [c for c in result if (c.status_kelas or "").upper() != "DRAFT"]
 
         if department:
             dept_upper = department.upper()
@@ -308,6 +311,7 @@ class InMemoryDataStore:
         max_classes: Optional[int] = None,
         weights: Optional[ObjectiveWeights] = None,
         config: Optional[SolverConfig] = None,
+        submitted_only: bool = False,
     ) -> SolverResultOutput:
         """
         Menjalankan engine CP-SAT langsung dari data in-memory.
@@ -316,7 +320,9 @@ class InMemoryDataStore:
         # Saring kelas yang membutuhkan ruangan dan tidak dibatalkan
         filtered_classes = [
             c for c in self.classes.values()
-            if c.requires_room and c.status_kelas != "DIBATALKAN"
+            if c.requires_room
+            and c.status_kelas != "DIBATALKAN"
+            and (not submitted_only or (c.status_kelas or "").upper() != "DRAFT")
         ]
 
         if department:

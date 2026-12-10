@@ -10,7 +10,7 @@ import re
 import json
 import subprocess
 from datetime import datetime, timedelta
-from typing import List, Dict, Optional, Any, Tuple
+from typing import List, Dict, Optional, Any, Tuple, Union
 
 from app.core.config import ROOT_DIR
 from app.db.connection import get_db_connection
@@ -797,6 +797,21 @@ class MySQLDataStore:
         finally:
             conn.close()
 
+    def _get_submitted_departments(self, cursor) -> set[str]:
+        """Mengembalikan set kode_prodi yang sudah resmi diajukan pada semester aktif."""
+        sem = self._get_active_semester(cursor)
+        id_semester = int(sem["id_semester"])
+        cursor.execute(
+            """
+            SELECT ps.kode_prodi
+            FROM pengajuan_departemen pd
+            JOIN program_studi ps ON pd.id_prodi = ps.id_prodi
+            WHERE pd.id_semester = %s AND UPPER(pd.status_pengajuan) = 'DIAJUKAN';
+            """,
+            (id_semester,),
+        )
+        return {str(r["kode_prodi"]).strip().upper() for r in cursor.fetchall() if r.get("kode_prodi")}
+
     def get_classes(
         self,
         department: Optional[str] = None,
@@ -804,17 +819,27 @@ class MySQLDataStore:
         search: Optional[str] = None,
         room_type: Optional[str] = None,
         include_cancelled: bool = False,
+        submitted_only: bool = False,
     ) -> List[ClassItem]:
         conn = get_db_connection()
+        submitted_depts: Optional[set[str]] = None
         try:
             with conn.cursor() as cursor:
                 rows, db_lecturers = self._fetch_class_rows(cursor)
+                if submitted_only:
+                    submitted_depts = self._get_submitted_departments(cursor)
         finally:
             conn.close()
 
         items = [self._row_to_class_item(r, db_lecturers) for r in rows]
         if not include_cancelled:
             items = [c for c in items if c.status_kelas != "DIBATALKAN"]
+        if submitted_only and submitted_depts is not None:
+            items = [
+                c for c in items
+                if (c.status_kelas or "").upper() != "DRAFT"
+                and c.department.upper() in submitted_depts
+            ]
 
         if department:
             target = normalize_dept(department)
@@ -1598,9 +1623,10 @@ class MySQLDataStore:
         department: Optional[str] = None,
         max_classes: Optional[int] = None,
         db_class_ids: Optional[List[int]] = None,
+        submitted_only: bool = False,
     ) -> Tuple[List[CourseClass], Dict[str, int], List[Lecturer], List[StudentGroup]]:
         if db_class_ids is None:
-            all_classes = self.get_classes(department=department)
+            all_classes = self.get_classes(department=department, submitted_only=submitted_only)
         else:
             unique_ids = sorted(set(db_class_ids))
             if not unique_ids:
@@ -1789,8 +1815,14 @@ class MySQLDataStore:
                     prefs[slot.id] = max(prefs.get(slot.id, 0), weight)
         return preferences
 
-    def run_preflight(self, department: Optional[str] = None) -> DiagnosticsOutput:
-        courses, _, lecturers, groups = self._build_course_inputs(department=department)
+    def run_preflight(
+        self,
+        department: Optional[str] = None,
+        submitted_only: bool = False,
+    ) -> DiagnosticsOutput:
+        courses, _, lecturers, groups = self._build_course_inputs(
+            department=department, submitted_only=submitted_only
+        )
         return ScheduleDiagnostics.run_preflight_checks(
             courses=courses,
             rooms=self.get_rooms(),
@@ -1805,9 +1837,10 @@ class MySQLDataStore:
         max_classes: Optional[int] = None,
         weights: Optional[ObjectiveWeights] = None,
         config: Optional[SolverConfig] = None,
+        submitted_only: bool = False,
     ) -> SolverResultOutput:
         courses, db_kelas_map, lecturers, groups = self._build_course_inputs(
-            department=department, max_classes=max_classes
+            department=department, max_classes=max_classes, submitted_only=submitted_only
         )
         rooms = self.get_rooms()
 
@@ -2900,6 +2933,207 @@ class MySQLDataStore:
                 }
             )
         return snapshot
+
+    def create_schedule_item(
+        self,
+        class_id: str,
+        day: str,
+        start_time: str,
+        room_id: Union[int, str],
+        end_time: Optional[str] = None,
+        sks: Optional[int] = None,
+        version_id: Optional[int] = None,
+        reason: Optional[str] = None,
+        actor_role: Optional[str] = "admin",
+        actor_email: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if actor_role and actor_role.strip().lower() not in ("admin", "superadmin"):
+            raise PermissionError("Hanya Admin yang diizinkan menambahkan jadwal secara manual.")
+
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                raw_cid = str(class_id or "").strip()
+                if not raw_cid:
+                    raise ValueError("Kelas wajib dipilih.")
+
+                if raw_cid.isdigit():
+                    cursor.execute("SELECT * FROM kelas WHERE id_kelas = %s LIMIT 1;", (int(raw_cid),))
+                    kelas_basic = cursor.fetchone()
+                else:
+                    kelas_basic = self._find_db_kelas_row(cursor, raw_cid)
+
+                if not kelas_basic:
+                    raise ValueError(f"Kelas '{raw_cid}' tidak ditemukan di database.")
+
+                id_kelas = int(kelas_basic["id_kelas"])
+                rows, db_lecturers = self._fetch_class_rows(cursor, "WHERE k.id_kelas = %s", (id_kelas,))
+                if not rows:
+                    raise ValueError(f"Detail kelas '{raw_cid}' tidak ditemukan.")
+
+                krow = rows[0]
+                status_kelas = (krow.get("status_kelas") or "TERBUKA").upper()
+                if status_kelas == "DIBATALKAN":
+                    raise ValueError("Kelas yang sudah dibatalkan tidak dapat dijadwalkan.")
+                if status_kelas == "DRAFT":
+                    raise ValueError("Kelas masih berstatus DRAFT dan belum diajukan oleh departemen.")
+
+                class_item = self._row_to_class_item(krow, db_lecturers)
+                admin_id = self._resolve_admin_actor_id(cursor, actor_email)
+
+                if version_id is not None:
+                    cursor.execute(
+                        "SELECT id_versi FROM jadwal_versi WHERE id_versi = %s LIMIT 1;",
+                        (int(version_id),),
+                    )
+                    vrow = cursor.fetchone()
+                    if not vrow:
+                        raise ValueError(f"Versi jadwal #{version_id} tidak ditemukan.")
+                    id_versi = int(vrow["id_versi"])
+                else:
+                    sem = self._get_active_semester(cursor)
+                    id_semester = int(sem["id_semester"])
+                    cursor.execute(
+                        "SELECT id_versi FROM jadwal_versi WHERE id_semester = %s ORDER BY id_versi DESC LIMIT 1;",
+                        (id_semester,),
+                    )
+                    vrow = cursor.fetchone()
+                    if vrow:
+                        id_versi = int(vrow["id_versi"])
+                    else:
+                        if admin_id is None:
+                            raise ValueError("Akun Admin tidak ditemukan untuk membuat versi jadwal.")
+                        cursor.execute(
+                            """
+                            INSERT INTO jadwal_versi (id_semester, nomor_versi, tahap, status_versi, dibuat_oleh)
+                            VALUES (%s, 1, 'DRAFT_ADMIN', 'DRAFT', %s);
+                            """,
+                            (id_semester, admin_id),
+                        )
+                        id_versi = int(cursor.lastrowid)
+
+                cursor.execute(
+                    "SELECT id_jadwal FROM jadwal_kuliah WHERE id_versi = %s AND id_kelas = %s LIMIT 1;",
+                    (id_versi, id_kelas),
+                )
+                if cursor.fetchone():
+                    raise ValueError(
+                        f"Kelas {class_item.course_code} ({class_item.class_label}) sudah terjadwal pada versi ini."
+                    )
+
+                raw_rid = str(room_id or "").strip()
+                if not raw_rid:
+                    raise ValueError("Ruang kuliah wajib dipilih.")
+                if raw_rid.isdigit():
+                    cursor.execute(
+                        "SELECT id_ruang, kode_ruang, kapasitas FROM ruang WHERE id_ruang = %s LIMIT 1;",
+                        (int(raw_rid),),
+                    )
+                else:
+                    cursor.execute(
+                        "SELECT id_ruang, kode_ruang, kapasitas FROM ruang WHERE LOWER(kode_ruang) = %s LIMIT 1;",
+                        (raw_rid.lower(),),
+                    )
+                room_row = cursor.fetchone()
+                if not room_row:
+                    raise ValueError(f"Ruangan '{raw_rid}' tidak ditemukan.")
+                target_room_db_id = int(room_row["id_ruang"])
+
+                new_day = normalize_day_name(day)
+                new_start_min = parse_time_to_minutes(start_time)
+                effective_sks = max(1, int(sks if sks is not None else class_item.sks))
+                new_end_min = parse_time_to_minutes(end_time) if end_time else (new_start_min + effective_sks * 50)
+
+                snapshot = self._build_version_snapshot(cursor, id_versi)
+                target = {
+                    "item_id": -1,
+                    "jadwal_id": None,
+                    "id_versi": id_versi,
+                    "course_code": class_item.course_code,
+                    "course_name": class_item.name,
+                    "class_label": class_item.class_label,
+                    "student_count": class_item.enrolled_count,
+                    "room_id": str(target_room_db_id),
+                    "room_name": room_row["kode_ruang"],
+                    "room_capacity": int(room_row["kapasitas"]),
+                    "department": class_item.department,
+                    "day": new_day,
+                    "start_min": new_start_min,
+                    "end_min": new_end_min,
+                    "lecturer_names": class_item.lecturer_names,
+                    "rombel_key": class_item.rombel_key,
+                    "is_mandatory": class_item.is_mandatory,
+                    "sks": effective_sks,
+                }
+
+                conflicts = evaluate_move_conflicts(
+                    target=target,
+                    target_day=new_day,
+                    target_start_min=new_start_min,
+                    target_end_min=new_end_min,
+                    target_room_id=str(target_room_db_id),
+                    target_room_name=room_row["kode_ruang"],
+                    target_room_capacity=int(room_row["kapasitas"]),
+                    items=snapshot,
+                    ignore_ids=set(),
+                )
+                if conflicts:
+                    raise ScheduleConflictException(conflicts[0]["reason"], conflicts)
+
+                new_start_str = minutes_to_hhmm(new_start_min)
+                new_end_str = minutes_to_hhmm(new_end_min)
+                cursor.execute(
+                    """
+                    INSERT INTO jadwal_kuliah (id_versi, id_kelas, id_ruang, hari, jam_mulai, jam_selesai)
+                    VALUES (%s, %s, %s, %s, %s, %s);
+                    """,
+                    (
+                        id_versi,
+                        id_kelas,
+                        target_room_db_id,
+                        new_day,
+                        f"{new_start_str}:00",
+                        f"{new_end_str}:00",
+                    ),
+                )
+                new_jadwal_id = int(cursor.lastrowid)
+
+                if admin_id is not None:
+                    cursor.execute(
+                        """
+                        INSERT INTO perubahan_jadwal (
+                            id_jadwal, id_pengguna, hari_lama, jam_mulai_lama,
+                            hari_baru, jam_mulai_baru, id_ruang_lama, id_ruang_baru, alasan
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
+                        """,
+                        (
+                            new_jadwal_id,
+                            admin_id,
+                            new_day,
+                            f"{new_start_str}:00",
+                            new_day,
+                            f"{new_start_str}:00",
+                            target_room_db_id,
+                            target_room_db_id,
+                            (reason or "Penambahan jadwal kelas manual oleh Admin").strip(),
+                        ),
+                    )
+            conn.commit()
+            return {
+                "message": "Jadwal kelas berhasil ditambahkan secara manual tanpa bentrok.",
+                "jadwal_id": new_jadwal_id,
+                "version_id": id_versi,
+                "day": new_day,
+                "start_time": new_start_str,
+                "end_time": new_end_str,
+                "room_id": target_room_db_id,
+                "room_name": room_row["kode_ruang"],
+            }
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def update_schedule_item(
         self,

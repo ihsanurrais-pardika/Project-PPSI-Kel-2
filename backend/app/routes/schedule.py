@@ -13,6 +13,7 @@ from app.engine.diagnostics import ScheduleDiagnostics
 from app.engine.manual_schedule import ScheduleConflictException
 from app.models.domain import CourseClass, ObjectiveWeights, RoomType, SolverConfig
 from app.schemas.requests import (
+    CreateScheduleItemRequest,
     GenerateScheduleRequest,
     SwapScheduleItemsRequest,
     UpdateScheduleItemRequest,
@@ -25,11 +26,16 @@ router = APIRouter(tags=["Schedule & Diagnostics"])
 
 
 @router.get("/api/diagnostics/preflight", response_model=DiagnosticsOutput)
-def run_preflight_diagnostics(department: Optional[str] = None, store=Depends(get_store)):
+def run_preflight_diagnostics(
+    department: Optional[str] = None,
+    store=Depends(get_store),
+    user: Optional[Any] = Depends(get_optional_session_user),
+):
+    submitted_only = bool(user and (user.get("role") or "").strip().lower() in {"admin", "wadek1"})
     if hasattr(store, "run_preflight"):
-        return store.run_preflight(department=department)
+        return store.run_preflight(department=department, submitted_only=submitted_only)
 
-    classes = store.get_classes(department=department)
+    classes = store.get_classes(department=department, submitted_only=submitted_only)
     req_classes = [c for c in classes if c.requires_room]
 
     course_models = [
@@ -59,7 +65,12 @@ def run_preflight_diagnostics(department: Optional[str] = None, store=Depends(ge
 
 
 @router.post("/api/schedule/generate", response_model=SolverResultOutput)
-def generate_schedule_cpsat(req: GenerateScheduleRequest, store=Depends(get_store)):
+def generate_schedule_cpsat(
+    req: GenerateScheduleRequest,
+    store=Depends(get_store),
+    user: Optional[Any] = Depends(get_optional_session_user),
+):
+    submitted_only = bool(user and (user.get("role") or "").strip().lower() in {"admin", "wadek1"})
     weights = ObjectiveWeights(
         w_gap=req.w_gap,
         w_pref=req.w_pref,
@@ -78,6 +89,7 @@ def generate_schedule_cpsat(req: GenerateScheduleRequest, store=Depends(get_stor
         max_classes=req.max_classes,
         weights=weights,
         config=config,
+        submitted_only=submitted_only,
     )
 
 
@@ -190,6 +202,39 @@ def publish_schedule(req: VersionActionRequest = VersionActionRequest(), store=D
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post("/api/schedule/items", status_code=status.HTTP_201_CREATED)
+def create_schedule_item(req: CreateScheduleItemRequest, store=Depends(get_store)):
+    if not hasattr(store, "create_schedule_item"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fitur ini hanya tersedia di mode database.")
+    parsed_room: Any = (
+        int(req.room_id)
+        if (store is mysql_store and str(req.room_id).isdigit())
+        else req.room_id
+    )
+    try:
+        return store.create_schedule_item(
+            class_id=req.class_id,
+            day=req.day,
+            start_time=req.start_time,
+            end_time=req.end_time,
+            room_id=parsed_room,
+            sks=req.sks,
+            version_id=req.version_id,
+            reason=req.reason,
+            actor_role=req.actor_role,
+            actor_email=req.actor_email,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ScheduleConflictException as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"message": exc.message, "conflicts": exc.conflicts},
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 

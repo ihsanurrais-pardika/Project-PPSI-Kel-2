@@ -88,7 +88,7 @@ const OFFICIAL_ROLES_SEED = [
     kode_prodi: 'TK',
     username: 'wadek1',
     email: 'Wadek1@it.unand.ac.id',
-    password: 'wadek1ftiunand',
+    password: 'wadek123',
     nama: 'Dr. Eng. Rahmadi, M.T.',
     peran: 'WADEK1',
     nip: '19750312 200212 1 002',
@@ -98,7 +98,7 @@ const OFFICIAL_ROLES_SEED = [
     kode_prodi: 'SI',
     username: 'adminsi',
     email: 'adminsi@it.unand.ac.id',
-    password: 'adminsiftiunand',
+    password: 'adminsi123',
     nama: 'Ricky Akbar, M.Kom.',
     peran: 'KADEP_SI',
     nip: '19840915 200812 1 002',
@@ -108,7 +108,7 @@ const OFFICIAL_ROLES_SEED = [
     kode_prodi: 'IF',
     username: 'adminif',
     email: 'adminif@it.unand.ac.id',
-    password: 'adminifftiunand',
+    password: 'adminif123',
     nama: 'Dr. Ir. Wahyudi, S.T., M.T.',
     peran: 'KADEP_IF',
     nip: '19760724 200212 1 001',
@@ -118,7 +118,7 @@ const OFFICIAL_ROLES_SEED = [
     kode_prodi: 'TK',
     username: 'admintekkom',
     email: 'admintekkom@it.unand.ac.id',
-    password: 'admintekkomftiunand',
+    password: 'admintekkom123',
     nama: 'Dr. Eng. Tati Erlina, M.IT.',
     peran: 'KADEP_TK',
     nip: '19790412 200604 2 001',
@@ -128,7 +128,7 @@ const OFFICIAL_ROLES_SEED = [
     kode_prodi: 'SI',
     username: 'dosen',
     email: 'dosen@it.unand.ac.id',
-    password: 'dosenftiunand',
+    password: 'dosen123',
     nama: 'Dosen SI 01 (Placeholder)',
     peran: 'DOSEN',
     nip: 'SI-TBD-01',
@@ -136,9 +136,9 @@ const OFFICIAL_ROLES_SEED = [
   },
   {
     kode_prodi: 'SI',
-    username: 'ihsan',
+    username: 'mhssi',
     email: 'ihsan@gmail.com',
-    password: 'ihsan123',
+    password: 'mhssi123',
     nama: 'Ihsan',
     peran: 'MAHASISWA',
     nim: '2311522001',
@@ -169,13 +169,15 @@ const OFFICIAL_ROLES_SEED = [
 async function main() {
   // 1. Ambil nilai konfigurasi Superadmin dari .env
   const superadminName = process.env.SUPERADMIN_NAME || 'Admin';
+  const superadminUsername = process.env.SUPERADMIN_USERNAME || 'admin';
   const superadminEmail = process.env.SUPERADMIN_EMAIL || 'admin@it.unand.ac.id';
   const superadminNip = process.env.SUPERADMIN_NIP || '12345678';
-  const superadminPassword = process.env.SUPERADMIN_PASSWORD || 'adminftiunand';
+  const superadminPassword = process.env.SUPERADMIN_PASSWORD || 'admin123';
 
   console.log('🌱 Menjalankan Prisma Database Seeder...');
   console.log(`   Konfigurasi Superadmin dari .env:`);
   console.log(`   - Nama     : ${superadminName}`);
+  console.log(`   - Username : ${superadminUsername}`);
   console.log(`   - Email    : ${superadminEmail}`);
   console.log(`   - NIP      : ${superadminNip}`);
   console.log(`   - Password : ${superadminPassword}`);
@@ -205,11 +207,12 @@ async function main() {
   // 3. Hash Password Superadmin
   const superadminHash = await bcrypt.hash(superadminPassword, 10);
 
-  // Cari apakah superadmin sudah ada (berdasarkan email, username NIP, atau peran SUPERADMIN)
+  // Cari apakah superadmin sudah ada (berdasarkan email, username, atau peran SUPERADMIN)
   const existingSuperadmin = await prisma.pengguna.findFirst({
     where: {
       OR: [
         { email: superadminEmail },
+        { username: superadminUsername },
         { username: superadminNip },
         { email: 'admin@gmail.com' }, // update dari seed lama jika ada
         { peran: 'SUPERADMIN' },
@@ -223,7 +226,7 @@ async function main() {
       where: { id_pengguna: existingSuperadmin.id_pengguna },
       data: {
         id_prodi: prodiMap['SI'],
-        username: superadminNip,
+        username: superadminUsername,
         email: superadminEmail,
         password_hash: superadminHash,
         nama_lengkap: superadminName,
@@ -231,12 +234,12 @@ async function main() {
         status_aktif: true,
       },
     });
-    console.log(`  ✓ Akun Superadmin diperbarui: ${superadminUser.email} (NIP: ${superadminUser.username})`);
+    console.log(`  ✓ Akun Superadmin diperbarui: ${superadminUser.email} (username: ${superadminUser.username})`);
   } else {
     superadminUser = await prisma.pengguna.create({
       data: {
         id_prodi: prodiMap['SI'],
-        username: superadminNip,
+        username: superadminUsername,
         email: superadminEmail,
         password_hash: superadminHash,
         nama_lengkap: superadminName,
@@ -244,7 +247,7 @@ async function main() {
         status_aktif: true,
       },
     });
-    console.log(`  ✓ Akun Superadmin dibuat: ${superadminUser.email} (NIP: ${superadminUser.username})`);
+    console.log(`  ✓ Akun Superadmin dibuat: ${superadminUser.email} (username: ${superadminUser.username})`);
   }
 
   // Daftarkan NIP Superadmin ke tabel Dosen agar dapat diverifikasi via NIP di sistem

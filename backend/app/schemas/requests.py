@@ -117,6 +117,19 @@ class WadekDecisionRequest(BaseModel):
     actor_role: Optional[str] = None
 
 
+class CreateScheduleItemRequest(BaseModel):
+    class_id: str
+    day: str
+    start_time: str
+    end_time: Optional[str] = None
+    room_id: Union[int, str]
+    sks: Optional[int] = None
+    version_id: Optional[int] = None
+    reason: Optional[str] = None
+    actor_role: Optional[str] = "admin"
+    actor_email: Optional[str] = None
+
+
 class UpdateScheduleItemRequest(BaseModel):
     day: Optional[str] = None
     start_time: Optional[str] = None

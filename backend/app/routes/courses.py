@@ -23,6 +23,13 @@ from app.schemas.requests import (
 router = APIRouter(tags=["Courses & Classes"])
 
 
+def _is_faculty_role(user: Optional[Dict[str, Any]]) -> bool:
+    """True for Admin FTI and Wadek I who only inspect formally submitted offerings."""
+    if not user:
+        return False
+    return (user.get("role") or "").strip().lower() in {"admin", "wadek1"}
+
+
 @router.get("/api/courses")
 def list_courses(
     store=Depends(get_store),
@@ -67,16 +74,19 @@ def list_classes(
     search: Optional[str] = Query(None, description="Pencarian kode/nama/dosen"),
     room_type: Optional[str] = Query(None, description="Filter tipe ruang: Teori atau Lab"),
     include_cancelled: bool = Query(False, description="Sertakan kelas yang dibatalkan"),
+    submitted_only: Optional[bool] = Query(None, description="Hanya tampilkan kelas dari departemen yang sudah mengajukan"),
     store=Depends(get_store),
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
     department = student_department_code(user) or department
+    effective_submitted_only = submitted_only if submitted_only is not None else _is_faculty_role(user)
     return store.get_classes(
         department=department,
         semester=semester,
         search=search,
         room_type=room_type,
         include_cancelled=include_cancelled,
+        submitted_only=effective_submitted_only,
     )
 
 
@@ -103,6 +113,7 @@ def export_classes_excel(
         department=department,
         semester=semester,
         include_cancelled=include_cancelled,
+        submitted_only=_is_faculty_role(user),
     )
     sem_info = (
         store.get_active_semester_info()
@@ -137,6 +148,7 @@ def export_classes_pdf(
         department=department,
         semester=semester,
         include_cancelled=include_cancelled,
+        submitted_only=_is_faculty_role(user),
     )
     sem_info = (
         store.get_active_semester_info()
@@ -166,7 +178,7 @@ def export_classes_csv(
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
     department = student_department_code(user) or department
-    classes = store.get_classes(department=department)
+    classes = store.get_classes(department=department, submitted_only=_is_faculty_role(user))
     if pure_only:
         allowed_prefixes = {
             "TK": ("CCE", "ECS", "SCE", "SSC"),
