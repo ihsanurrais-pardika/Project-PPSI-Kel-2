@@ -195,10 +195,14 @@ class CPSATSchedulerModel:
         include_soft: bool = True,
         locked_assignments: Optional[Dict[str, Tuple[str, str]]] = None,
         hints: Optional[Dict[str, Tuple[str, str]]] = None,
+        allow_unplaced: bool = False,
     ) -> None:
         """
         Membangun variabel keputusan, batasan keras (berbasis jam aktual & checkpoint),
         serta opsional batasan lunak, kunci LNS (Fix-and-Optimize), dan warm-start hints.
+
+        allow_unplaced=True dipakai saat tidak semua kelas bisa ditempatkan: tujuannya
+        menjadi menempatkan kelas sebanyak mungkin, dengan kelas wajib lebih diutamakan.
         """
         if self.is_built:
             return
@@ -287,12 +291,20 @@ class CPSATSchedulerModel:
         # -------------------------------------------------------------
         # 2. Batasan Keras (Hard Constraints)
         # -------------------------------------------------------------
-        self._add_hard_constraints()
+        self._add_hard_constraints(allow_unplaced=allow_unplaced)
 
         # -------------------------------------------------------------
         # 3. Batasan Lunak & Fungsi Tujuan (Soft Constraints & Objective)
         # -------------------------------------------------------------
-        if include_soft:
+        if allow_unplaced:
+            bonus = len(self.courses) + 1
+            self.model.Maximize(
+                sum(
+                    (bonus + (1 if self.courses_map[c_id].is_mandatory else 0)) * y_var
+                    for (c_id, _r_id, _s_id), y_var in self.y.items()
+                )
+            )
+        elif include_soft:
             self._add_soft_constraints_and_objective(
                 hint_group_cps=hint_group_cps if effective_hints else None,
                 hint_lect_days=hint_lect_days if effective_hints else None,
@@ -300,7 +312,7 @@ class CPSATSchedulerModel:
 
         self.is_built = True
 
-    def _add_hard_constraints(self) -> None:
+    def _add_hard_constraints(self, allow_unplaced: bool = False) -> None:
         """
         Penerapan Batasan Keras 4.1 - 4.4 berbasis checkpoint waktu aktual.
         (4.5, 4.6, 4.7 sudah dipenuhi pada tahap pemangkasan domain variabel).
@@ -310,7 +322,10 @@ class CPSATSchedulerModel:
             if c.id in self.fixed_assignments:
                 continue
             possible = self.class_assignments.get(c.id, [])
-            if not possible:
+            if allow_unplaced:
+                if possible:
+                    self.model.Add(sum(possible) <= 1)
+            elif not possible:
                 dummy_false = self.model.NewBoolVar(f"impossible_class_{c.id}")
                 self.model.Add(dummy_false == 1)
                 self.model.Add(dummy_false == 0)
