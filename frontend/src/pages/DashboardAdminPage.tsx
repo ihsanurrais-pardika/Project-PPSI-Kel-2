@@ -375,9 +375,13 @@ export const DashboardAdminPage: React.FC = () => {
     }));
   }, [liveAuditItems, auditLogs]);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     showToast('Mengekspor data kelas & jadwal aktif...', 'info');
-    window.open(`${import.meta.env.VITE_API_URL || ''}/api/classes/export-excel`, '_blank');
+    try {
+      await apiService.downloadExportFile('excel');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gagal mengekspor data kelas.', 'error');
+    }
   };
 
   return (

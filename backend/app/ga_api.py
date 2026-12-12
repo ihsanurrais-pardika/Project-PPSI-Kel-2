@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import ga_service
+from app.auth.service import get_session_user
 from app.db.mysql_store import mysql_store
 from app.engine.params import GAParams
 
@@ -45,24 +46,24 @@ def read_params(store=Depends(get_store)):
 @router.put("/params", response_model=GAParams)
 def write_params(
     p: GAParams,
-    actor_email: Optional[str] = None,
+    user: dict = Depends(get_session_user),
     store=Depends(get_store),
 ):
-    _need_admin(store, actor_email)
+    _need_admin(store, user.get("email"))
     try:
-        return ga_service.set_params(p, store, actor_email)
+        return ga_service.set_params(p, store, user.get("email"))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/optimize", status_code=202)
-def optimize(req: OptimizeRequest, store=Depends(get_store)):
-    _need_admin(store, req.actor_email)
+def optimize(req: OptimizeRequest, user: dict = Depends(get_session_user), store=Depends(get_store)):
+    _need_admin(store, user.get("email"))
     params = req.params or ga_service.get_params(store)
     if params.elite_count >= params.population_size:
         raise HTTPException(400, "elite_count harus lebih kecil dari population_size.")
     try:
-        return ga_service.start_run(params, req.source, req.department, store, req.actor_email)
+        return ga_service.start_run(params, req.source, req.department, store, user.get("email"))
     except NotImplementedError as exc:
         raise HTTPException(501, str(exc)) from exc
     except ValueError as exc:
@@ -70,21 +71,21 @@ def optimize(req: OptimizeRequest, store=Depends(get_store)):
 
 
 @router.get("/runs")
-def runs(actor_email: Optional[str] = None, store=Depends(get_store)):
-    _need_admin(store, actor_email)
+def runs(user: dict = Depends(get_session_user), store=Depends(get_store)):
+    _need_admin(store, user.get("email"))
     return ga_service.list_runs(store)
 
 
 @router.get("/runs/{run_id}")
-def run_status(run_id: int, actor_email: Optional[str] = None, store=Depends(get_store)):
-    _need_admin(store, actor_email)
+def run_status(run_id: int, user: dict = Depends(get_session_user), store=Depends(get_store)):
+    _need_admin(store, user.get("email"))
     run, is_active = _get_run_or_log(run_id, store)
     return ga_service.public_view(run) if is_active else run
 
 
 @router.get("/runs/{run_id}/report")
-def run_report(run_id: int, actor_email: Optional[str] = None, store=Depends(get_store)):
-    _need_admin(store, actor_email)
+def run_report(run_id: int, user: dict = Depends(get_session_user), store=Depends(get_store)):
+    _need_admin(store, user.get("email"))
     run, is_active = _get_run_or_log(run_id, store)
     if run["status"] not in ("COMPLETED", "CANCELLED"):
         raise HTTPException(409, f"Run belum selesai (status {run['status']}).")
@@ -93,8 +94,8 @@ def run_report(run_id: int, actor_email: Optional[str] = None, store=Depends(get
 
 
 @router.post("/runs/{run_id}/cancel")
-def cancel(run_id: int, actor_email: Optional[str] = None, store=Depends(get_store)):
-    _need_admin(store, actor_email)
+def cancel(run_id: int, user: dict = Depends(get_session_user), store=Depends(get_store)):
+    _need_admin(store, user.get("email"))
     run, is_active = _get_run_or_log(run_id, store)
     if not is_active or run["status"] != "RUNNING":
         raise HTTPException(409, "Run tidak sedang berjalan pada server ini.")
@@ -103,8 +104,8 @@ def cancel(run_id: int, actor_email: Optional[str] = None, store=Depends(get_sto
 
 
 @router.post("/runs/{run_id}/apply")
-def apply_run(run_id: int, actor_email: Optional[str] = None, store=Depends(get_store)):
-    _need_admin(store, actor_email)
+def apply_run(run_id: int, user: dict = Depends(get_session_user), store=Depends(get_store)):
+    _need_admin(store, user.get("email"))
     run, is_active = _get_run_or_log(run_id, store)
     if not is_active or run["status"] != "COMPLETED":
         raise HTTPException(409, "Hasil run tidak tersedia untuk diterapkan.")

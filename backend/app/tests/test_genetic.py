@@ -3,7 +3,6 @@ import random
 import sys
 import time
 
-from fastapi.testclient import TestClient
 from ortools.sat.python import cp_model
 
 backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -29,6 +28,7 @@ from app.schemas.schedule_dto import (
 from app.ga_api import get_store as get_ga_store
 from app import ga_service
 from app.main import app
+from app.tests.klien_peran import KlienPeran
 
 
 def _problem(courses, params=None, rooms=None, slots=None):
@@ -176,14 +176,19 @@ def test_ga_parameter_endpoints_use_persistent_store():
 
     store = Store()
     app.dependency_overrides[get_ga_store] = lambda: store
-    client = TestClient(app)
+    client = KlienPeran(app, "admin", email="admin@example.test")
     try:
         assert client.get("/api/ga/params").json()["population_size"] == 6
-        denied = client.put("/api/ga/params?actor_email=student@example.test", json={"population_size": 8})
+        denied = KlienPeran(app, "mahasiswa").put(
+            "/api/ga/params?actor_email=admin@example.test", json={"population_size": 8}
+        )
         assert denied.status_code == 403
+        # Sesi admin yang akunnya sudah tidak aktif di database juga ditolak
+        nonaktif = KlienPeran(app, "admin", email="lama@example.test")
+        assert nonaktif.put("/api/ga/params", json={"population_size": 8}).status_code == 403
 
         saved = client.put(
-            "/api/ga/params?actor_email=admin@example.test",
+            "/api/ga/params",
             json={"population_size": 8, "seed": 21},
         )
         assert saved.status_code == 200
@@ -274,13 +279,12 @@ def test_optimize_run_report_and_apply_endpoints():
 
     store = Store()
     app.dependency_overrides[get_ga_store] = lambda: store
-    client = TestClient(app)
+    client = KlienPeran(app, "admin", email="admin@example.test")
     try:
         started = client.post(
             "/api/ga/optimize",
             json={
                 "source": "db",
-                "actor_email": "admin@example.test",
                 "params": {
                     "population_size": 4,
                     "generations": 2,
@@ -297,7 +301,7 @@ def test_optimize_run_report_and_apply_endpoints():
         status = None
         while time.time() < deadline:
             status = client.get(
-                f"/api/ga/runs/{run_id}?actor_email=admin@example.test"
+                f"/api/ga/runs/{run_id}"
             ).json()
             if status["status"] != "RUNNING":
                 break
@@ -306,13 +310,13 @@ def test_optimize_run_report_and_apply_endpoints():
         assert store.updated[0][1] == "COMPLETED"
 
         report = client.get(
-            f"/api/ga/runs/{run_id}/report?actor_email=admin@example.test"
+            f"/api/ga/runs/{run_id}/report"
         )
         assert report.status_code == 200
         assert report.json()["before"]["weighted"] >= report.json()["after"]["weighted"]
 
         applied = client.post(
-            f"/api/ga/runs/{run_id}/apply?actor_email=admin@example.test"
+            f"/api/ga/runs/{run_id}/apply"
         )
         assert applied.status_code == 200
         assert store.saved[4] == 88
