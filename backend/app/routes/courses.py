@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 
-from app.auth.service import get_optional_session_user, student_department_code
+from app.auth.service import get_optional_session_user
 from app.db.memory_store import data_store
 from app.dependencies import get_store
 from app.modul4_exports import build_offerings_excel, build_offerings_pdf
@@ -29,11 +29,7 @@ def list_courses(
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
     if hasattr(store, "get_courses"):
-        courses = store.get_courses()
-        department = student_department_code(user)
-        if department:
-            courses = [course for course in courses if str(course.get("kode_prodi", "")).upper() == department]
-        return courses
+        return store.get_courses()
     return []
 
 
@@ -70,7 +66,6 @@ def list_classes(
     store=Depends(get_store),
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
-    department = student_department_code(user) or department
     return store.get_classes(
         department=department,
         semester=semester,
@@ -86,7 +81,6 @@ def list_classes_below_quota(
     store=Depends(get_store),
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
-    department = student_department_code(user) or department
     return store.get_below_quota_classes(department=department)
 
 
@@ -98,7 +92,6 @@ def export_classes_excel(
     store=Depends(get_store),
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
-    department = student_department_code(user) or department
     classes = store.get_classes(
         department=department,
         semester=semester,
@@ -132,7 +125,6 @@ def export_classes_pdf(
     store=Depends(get_store),
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
-    department = student_department_code(user) or department
     classes = store.get_classes(
         department=department,
         semester=semester,
@@ -165,7 +157,6 @@ def export_classes_csv(
     store=Depends(get_store),
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
-    department = student_department_code(user) or department
     classes = store.get_classes(department=department)
     if pure_only:
         allowed_prefixes = {
@@ -210,9 +201,6 @@ def get_class_detail(
     user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
     item = store.get_class(class_id)
-    department = student_department_code(user)
-    if item and department and item.department.upper() != department:
-        item = None
     if not item:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

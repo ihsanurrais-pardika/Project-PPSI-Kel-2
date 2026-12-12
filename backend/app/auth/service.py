@@ -72,19 +72,6 @@ def get_optional_session_user(
     return ACTIVE_SESSIONS[token]
 
 
-def student_department_code(user: Optional[Dict[str, Any]]) -> Optional[str]:
-    """Return the department code captured from the user's database record."""
-    if not user or (user.get("role") or "").strip().lower() != "mahasiswa":
-        return None
-    department = (user.get("departmentCode") or "").strip().upper()
-    if department not in {"SI", "IF", "TK"}:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Jurusan akun mahasiswa tidak valid atau belum terdaftar.",
-        )
-    return department
-
-
 def require_roles(*allowed_roles: str) -> Callable[..., Dict[str, Any]]:
     """Dependency RBAC FastAPI: 401 jika belum login, 403 jika peran tidak diizinkan."""
     allowed = {r.strip().lower() for r in allowed_roles}

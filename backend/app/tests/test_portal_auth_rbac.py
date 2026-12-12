@@ -70,7 +70,7 @@ class TestAuthLogoutAndRBAC:
         res_after_logout = client.get("/api/auth/me", headers={"Authorization": f"Bearer {mhs_token}"})
         assert res_after_logout.status_code == 401
 
-    def test_student_cannot_override_department_when_listing_classes(self):
+    def test_student_sees_all_departments_and_can_filter(self):
         data_store.reset_to_csv()
         token = issue_session_token({
             "id": "usr-if",
@@ -78,16 +78,18 @@ class TestAuthLogoutAndRBAC:
             "role": "mahasiswa",
             "departmentCode": "IF",
         })
+        headers = {"Authorization": f"Bearer {token}"}
 
-        response = client.get(
-            "/api/classes?department=TK",
-            headers={"Authorization": f"Bearer {token}"},
-        )
+        # Tanpa filter: mahasiswa melihat kelas semua departemen
+        all_classes = client.get("/api/classes", headers=headers)
+        assert all_classes.status_code == 200
+        assert {"SI", "IF", "TK"} <= {item["department"] for item in all_classes.json()}
 
-        assert response.status_code == 200
-        classes = response.json()
-        assert classes
-        assert {item["department"] for item in classes} == {"IF"}
+        # Dengan filter: mahasiswa IF boleh melihat departemen lain (TK)
+        tk_classes = client.get("/api/classes?department=TK", headers=headers)
+        assert tk_classes.status_code == 200
+        assert tk_classes.json()
+        assert {item["department"] for item in tk_classes.json()} == {"TK"}
 
 
 class TestPortalAndAuditLog:
