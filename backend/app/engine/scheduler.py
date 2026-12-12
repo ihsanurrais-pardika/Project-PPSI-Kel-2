@@ -21,6 +21,11 @@ from app.engine.evaluator import (
     check_hard_constraint_violations,
     evaluate_assignments,
 )
+from app.engine.initial_schedule import (
+    build_initial_assignments,
+    explain_unplaced,
+    split_placeable,
+)
 from app.models.domain import (
     CourseClass,
     Lecturer,
@@ -271,6 +276,10 @@ class CPSATSchedulerService:
         lecturers: List[Lecturer],
         groups: List[StudentGroup],
     ) -> SolverResultOutput:
+        """
+        Menyusun jadwal. Kelas yang tidak mungkin ditempatkan tidak menggagalkan kelas lain,
+        melainkan dilaporkan di `unplaced_classes` beserta alasannya.
+        """
         start_wall_time = time.time()
 
         # 1. Jalankan Analisis Diagnostik Pra-Jadwal (Pre-Flight Diagnostics)
@@ -294,6 +303,74 @@ class CPSATSchedulerService:
                 start_wall_time=start_wall_time,
             )
 
+        placeable, _impossible = split_placeable(courses, rooms, slots, lecturers)
+        if placeable:
+            result = self._solve_placeable(
+                placeable, rooms, slots, lecturers, groups, diagnostics, start_wall_time
+            )
+        else:
+            result = SolverResultOutput(
+                status="INFEASIBLE",
+                wall_time_seconds=round(time.time() - start_wall_time, 4),
+                total_classes=len(courses),
+                scheduled_classes=0,
+                penalty_breakdown=PenaltyBreakdown(),
+                schedule=[],
+                diagnostics=diagnostics,
+            )
+
+        result.total_classes = len(courses)
+        result.unplaced_classes = explain_unplaced(
+            courses,
+            rooms,
+            slots,
+            lecturers,
+            {sc.class_id: (sc.room_id, sc.slot_ids[0]) for sc in result.schedule},
+        )
+        diagnostics.unassigned_classes = [u.class_id for u in result.unplaced_classes]
+        if result.unplaced_classes and result.status == "OPTIMAL":
+            result.status = "FEASIBLE"
+        return result
+
+    def _place_as_many_as_possible(
+        self,
+        courses: List[CourseClass],
+        rooms: List[Room],
+        slots: List[TimeSlot],
+        lecturers: List[Lecturer],
+        groups: List[StudentGroup],
+        initial: Dict[str, Tuple[str, str]],
+        time_limit_seconds: float,
+    ) -> Dict[str, Tuple[str, str]]:
+        """Menempatkan kelas sebanyak mungkin saat tidak semuanya muat."""
+        model = CPSATSchedulerModel(
+            courses=courses,
+            rooms=rooms,
+            slots=slots,
+            lecturers=lecturers,
+            groups=groups,
+            weights=self.weights,
+        )
+        model.build(include_soft=False, hints=initial, allow_unplaced=True)
+        solver = self._build_solver(time_limit_seconds, linearization_level=1)
+        # Model ini paling besar; jumlah worker dibatasi agar memori server tidak habis
+        solver.parameters.num_search_workers = min(4, int(self.config.num_search_workers))
+        if _STATUS_MAP.get(solver.Solve(model.model)) in ("OPTIMAL", "FEASIBLE"):
+            found = model.extract_assignment_map(solver)
+            if len(found) >= len(initial):
+                return found
+        return initial
+
+    def _solve_placeable(
+        self,
+        courses: List[CourseClass],
+        rooms: List[Room],
+        slots: List[TimeSlot],
+        lecturers: List[Lecturer],
+        groups: List[StudentGroup],
+        diagnostics: DiagnosticsOutput,
+        start_wall_time: float,
+    ) -> SolverResultOutput:
         total_budget = float(self.config.max_time_in_seconds)
 
         # 2. Kasus kecil/menengah (<= 35 kelas): langsung 1-shot optimal global
@@ -325,25 +402,33 @@ class CPSATSchedulerService:
                     diagnostics=diagnostics,
                 )
 
-            return SolverResultOutput(
-                status=status_str,
-                wall_time_seconds=elapsed_seconds,
-                total_classes=len(courses),
-                scheduled_classes=0,
-                penalty_breakdown=PenaltyBreakdown(),
-                schedule=[],
-                diagnostics=diagnostics,
+        # 3. Skala penuh, atau kasus kecil yang tidak muat seluruhnya.
+        # Fase 1: susun jadwal bebas bentrok secepat mungkin
+        deadline = max(
+            start_wall_time + max(5.0, total_budget), time.time() + 5.0
+        )
+        remaining = deadline - time.time()
+        best_assignments = build_initial_assignments(
+            courses,
+            rooms,
+            slots,
+            lecturers,
+            time_limit_seconds=min(4.0, remaining * 0.15),
+            random_seed=int(self.config.random_seed),
+        )
+        if len(best_assignments) < len(courses):
+            best_assignments = self._place_as_many_as_possible(
+                courses,
+                rooms,
+                slots,
+                lecturers,
+                groups,
+                initial=best_assignments,
+                time_limit_seconds=max(3.0, (deadline - time.time()) * 0.55),
             )
 
-        # 3. Skala Penuh (> 35 kelas): Two-Phase Warm-Start + Fix-and-Optimize LNS
-        # Fase 1: Cari solusi bebas bentrok secepat mungkin (tanpa beban linearisasi soft)
-        deadline = start_wall_time + max(5.0, total_budget)
-        seed_budget = (
-            min(max(14.0, total_budget * 0.55), total_budget - 4.0)
-            if total_budget > 18.0
-            else total_budget
-        )
-
+        # Kelas yang belum mendapat tempat dilewati pada penyempurnaan berikutnya
+        courses = [c for c in courses if c.id in best_assignments]
         phase1_model = CPSATSchedulerModel(
             courses=courses,
             rooms=rooms,
@@ -352,24 +437,6 @@ class CPSATSchedulerService:
             groups=groups,
             weights=self.weights,
         )
-        phase1_model.build(include_soft=False)
-
-        seed_solver = self._build_solver(seed_budget, linearization_level=0)
-        seed_status_code = seed_solver.Solve(phase1_model.model)
-        seed_status = _STATUS_MAP.get(seed_status_code, "UNKNOWN")
-
-        if seed_status not in ("OPTIMAL", "FEASIBLE"):
-            return SolverResultOutput(
-                status=seed_status,
-                wall_time_seconds=round(time.time() - start_wall_time, 4),
-                total_classes=len(courses),
-                scheduled_classes=0,
-                penalty_breakdown=PenaltyBreakdown(),
-                schedule=[],
-                diagnostics=diagnostics,
-            )
-
-        best_assignments = phase1_model.extract_assignment_map(seed_solver)
         best_breakdown = evaluate_assignments(
             best_assignments, courses, rooms, slots, lecturers, groups, self.weights
         )
