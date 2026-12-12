@@ -2780,7 +2780,7 @@ class MySQLDataStore:
 
                 cursor.execute(
                     """
-                    SELECT pk.id_perubahan, pk.jenis_perubahan, pk.nilai_lama, pk.nilai_baru,
+                    SELECT pk.id_perubahan, pk.jenis_aksi, pk.nilai_lama, pk.nilai_baru,
                            pk.alasan, pk.waktu_perubahan, u.nama_lengkap AS actor_name, u.email AS actor_email
                     FROM perubahan_kebutuhan pk
                     LEFT JOIN pengguna u ON pk.id_pengguna = u.id_pengguna
@@ -2793,7 +2793,7 @@ class MySQLDataStore:
                     logs.append({
                         "id": f"need-{r['id_perubahan']}",
                         "category": "DEPARTEMEN",
-                        "action": r.get("jenis_perubahan") or "Perubahan Kebutuhan",
+                        "action": r.get("jenis_aksi") or "Perubahan Kebutuhan",
                         "description": r.get("alasan") or f"{r.get('nilai_lama') or ''} -> {r.get('nilai_baru') or ''}",
                         "actor_name": r.get("actor_name") or "Departemen",
                         "actor_email": r.get("actor_email") or "",
