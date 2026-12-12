@@ -919,6 +919,14 @@ export const HeatmapRuangPage: React.FC = () => {
     );
   };
 
+  // Filter departemen: admin & mahasiswa. Mahasiswa melihat jadwal semua departemen
+  // (default), dan bisa menyaring ke departemennya sendiri.
+  const showDeptFilter = currentRole === 'admin' || currentRole === 'mahasiswa';
+  const ownDeptCode =
+    currentRole === 'mahasiswa' && ['SI', 'IF', 'TK'].includes((currentUser.departmentCode || '').toUpperCase())
+      ? (currentUser.departmentCode || '').toUpperCase()
+      : null;
+
   const getProdiFullName = (p: 'SI' | 'IF' | 'TK' | 'ALL') => {
     if (p === 'SI') return 'Sistem Informasi';
     if (p === 'IF') return 'Informatika';
@@ -930,7 +938,7 @@ export const HeatmapRuangPage: React.FC = () => {
     <div className="space-y-5 max-w-7xl mx-auto pb-8">
 
       {/* ── Metric Cards + Filter Departemen ───────────────── */}
-      <div className={`grid grid-cols-1 gap-3.5 ${currentRole === 'admin' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+      <div className={`grid grid-cols-1 gap-3.5 ${showDeptFilter ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
@@ -961,8 +969,8 @@ export const HeatmapRuangPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Filter per departemen (sejajar dengan kartu metrik) – khusus admin */}
-        {currentRole === 'admin' && (
+        {/* Filter per departemen (sejajar dengan kartu metrik) – admin & mahasiswa */}
+        {showDeptFilter && (
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
@@ -977,10 +985,13 @@ export const HeatmapRuangPage: React.FC = () => {
             onChange={(e) => setActiveProdiView(e.target.value as any)}
             className="mt-2 w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer"
           >
-            {currentRole === 'admin' && <option value="ALL">Semua Departemen</option>}
-            <option value="SI">Sistem Informasi</option>
-            <option value="IF">Informatika</option>
-            <option value="TK">Teknik Komputer</option>
+            <option value="ALL">Semua Departemen</option>
+            {(['SI', 'IF', 'TK'] as const).map((code) => (
+              <option key={code} value={code}>
+                {getProdiFullName(code)}
+                {code === ownDeptCode ? ' (Departemen Saya)' : ''}
+              </option>
+            ))}
           </select>
         </div>
         )}

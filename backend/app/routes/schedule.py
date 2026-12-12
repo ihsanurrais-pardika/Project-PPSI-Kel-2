@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.auth.service import get_optional_session_user, student_department_code
+from app.auth.service import get_optional_session_user
 from app.db.mysql_store import mysql_store
 from app.dependencies import get_store
 from app.engine.diagnostics import ScheduleDiagnostics
@@ -258,7 +258,6 @@ def get_portal_official_schedule(
             "items": [],
         }
 
-    department = student_department_code(user) or department
     items = list(published.schedule or [])
     if department:
         d_clean = department.strip().upper()
@@ -400,7 +399,6 @@ def get_portal_official_schedule(
             "items": [],
         }
 
-    department = student_department_code(user) or department
     items = list(published.schedule or [])
     if department:
         d_clean = department.strip().upper()
