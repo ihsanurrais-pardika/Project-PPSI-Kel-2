@@ -6,7 +6,6 @@ Memverifikasi kestabilan seluruh endpoint RESTful untuk akses browser.
 import sys
 import os
 import pytest
-from fastapi.testclient import TestClient
 
 # Pastikan backend ada di path
 backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -14,10 +13,14 @@ if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 from app.main import app, get_store
+from app.tests.klien_peran import KlienPeran
 from app.db.memory_store import data_store
 
 app.dependency_overrides[get_store] = lambda: data_store
-client = TestClient(app)
+client = KlienPeran(app, "admin")
+klien_wadek = KlienPeran(app, "wadek1")
+klien_dosen = KlienPeran(app, "dosen")
+klien_mahasiswa = KlienPeran(app, "mahasiswa")
 
 
 class TestSchedulingAPI:
@@ -151,14 +154,14 @@ class TestSchedulingAPI:
 
         rejected_publish = client.post(
             "/api/schedule/publish",
-            json={"version_id": version_id, "actor_role": "admin"},
+            json={"version_id": version_id},
         )
         assert rejected_publish.status_code == 400
         assert client.get("/api/schedule/published").json() is None
 
         submitted = client.post(
             "/api/schedule/submit-wadek",
-            json={"version_id": version_id, "actor_role": "admin"},
+            json={"version_id": version_id},
         )
         assert submitted.status_code == 200
         assert submitted.json()["approval_status"] == "Menunggu Persetujuan"
@@ -166,13 +169,13 @@ class TestSchedulingAPI:
 
         unauthorized_decision = client.post(
             "/api/schedule/wadek-decision",
-            json={"version_id": version_id, "approved": True, "actor_role": "admin"},
+            json={"version_id": version_id, "approved": True},
         )
         assert unauthorized_decision.status_code == 403
 
-        approved = client.post(
+        approved = klien_wadek.post(
             "/api/schedule/wadek-decision",
-            json={"version_id": version_id, "approved": True, "actor_role": "wadek1"},
+            json={"version_id": version_id, "approved": True},
         )
         assert approved.status_code == 200
         assert approved.json()["approval_status"] == "Disetujui"
@@ -183,7 +186,7 @@ class TestSchedulingAPI:
 
         published = client.post(
             "/api/schedule/publish",
-            json={"version_id": version_id, "actor_role": "admin"},
+            json={"version_id": version_id},
         )
         assert published.status_code == 200
         assert published.json()["approval_status"] == "Resmi"
@@ -198,23 +201,22 @@ class TestSchedulingAPI:
         version_id = generated.json()["version_id"]
         submitted = client.post(
             "/api/schedule/submit-wadek",
-            json={"version_id": version_id, "actor_role": "admin"},
+            json={"version_id": version_id},
         )
         assert submitted.status_code == 200
 
-        missing_note = client.post(
+        missing_note = klien_wadek.post(
             "/api/schedule/wadek-decision",
-            json={"version_id": version_id, "approved": False, "actor_role": "wadek1"},
+            json={"version_id": version_id, "approved": False},
         )
         assert missing_note.status_code == 400
 
-        rejected = client.post(
+        rejected = klien_wadek.post(
             "/api/schedule/wadek-decision",
             json={
                 "version_id": version_id,
                 "approved": False,
                 "note": "Periksa kembali bentrok ruang.",
-                "actor_role": "wadek1",
             },
         )
         assert rejected.status_code == 200
@@ -223,13 +225,13 @@ class TestSchedulingAPI:
 
         publish_after_rejection = client.post(
             "/api/schedule/publish",
-            json={"version_id": version_id, "actor_role": "admin"},
+            json={"version_id": version_id},
         )
         assert publish_after_rejection.status_code == 400
 
-        duplicate_decision = client.post(
+        duplicate_decision = klien_wadek.post(
             "/api/schedule/wadek-decision",
-            json={"version_id": version_id, "approved": True, "actor_role": "wadek1"},
+            json={"version_id": version_id, "approved": True},
         )
         assert duplicate_decision.status_code == 400
 
@@ -275,14 +277,13 @@ class TestSchedulingAPI:
         )
 
         # 1. Non-admin actor must be blocked (403)
-        res_forbidden = client.put(
+        res_forbidden = klien_dosen.put(
             f"/api/schedule/items/{item_a['class_id']}",
             json={
                 "day": item_b["day"],
                 "start_time": item_b["start_time"],
                 "end_time": item_a["end_time"],
                 "room_id": item_b["room_id"],
-                "actor_role": "dosen",
             },
         )
         assert res_forbidden.status_code == 403
@@ -294,7 +295,6 @@ class TestSchedulingAPI:
                 "day": item_b["day"],
                 "start_time": item_b["start_time"],
                 "room_id": item_b["room_id"],
-                "actor_role": "admin",
             },
         )
         assert res_conflict.status_code == 409
@@ -311,18 +311,16 @@ class TestSchedulingAPI:
                     "day": "Jumat",
                     "start_time": "16:00",
                     "room_id": small_room["id"],
-                    "actor_role": "admin",
                 },
             )
             assert res_cap.status_code == 409
 
         # 4. Atomic swap endpoint: non-admin rejected (403)
-        res_swap_forb = client.post(
+        res_swap_forb = klien_mahasiswa.post(
             "/api/schedule/swap",
             json={
                 "jadwal_id_a": item_a["class_id"],
                 "jadwal_id_b": item_b["class_id"],
-                "actor_role": "mahasiswa",
             },
         )
         assert res_swap_forb.status_code == 403
@@ -341,7 +339,6 @@ class TestSchedulingAPI:
                         "jadwal_id_a": cand_a["class_id"],
                         "jadwal_id_b": cand_b["class_id"],
                         "reason": "Penyesuaian ruang uji API",
-                        "actor_role": "admin",
                     },
                 )
                 if res_swap.status_code == 200:
@@ -393,21 +390,21 @@ class TestSchedulingAPI:
         # 3. Attempting to ignore a hard conflict must return 400
         res_ignore_hard = client.post(
             f"/api/schedule/validation/{hard_issue['conflict_id']}/resolve",
-            json={"decision": "TOLERANSI_DITERIMA", "actor_role": "admin"},
+            json={"decision": "TOLERANSI_DITERIMA"},
         )
         assert res_ignore_hard.status_code == 400
 
         # 4. Non-admin auto-fix must be blocked (403)
-        res_forb = client.post(
+        res_forb = klien_dosen.post(
             "/api/schedule/validation/auto-fix",
-            json={"actor_role": "dosen"},
+            json={},
         )
         assert res_forb.status_code == 403
 
         # 5. Admin auto-fix must eliminate hard conflict and drop count to 0
         res_fix = client.post(
             "/api/schedule/validation/auto-fix",
-            json={"actor_role": "admin"},
+            json={},
         )
         assert res_fix.status_code == 200
         fixed_report = res_fix.json()

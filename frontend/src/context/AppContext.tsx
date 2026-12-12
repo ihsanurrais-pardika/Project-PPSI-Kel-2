@@ -3,6 +3,7 @@ import { User, UserRole, CourseOffering, Room, ScheduleItem, ConflictItem, Audit
 import { mockCourses, mockRooms, initialGAParams, mockLecturers } from '../data/mockData';
 import {
   apiService,
+  SESSION_EXPIRED_EVENT,
   BackendClassItem,
   BackendCourseItem,
   BackendLecturer,
@@ -128,7 +129,7 @@ interface AppContextType {
   activePage: string;
   setActivePage: (page: string) => void;
   isLoggedIn: boolean;
-  login: (role?: UserRole, customUser?: User, token?: string) => void;
+  login: (role?: UserRole, customUser?: User, token?: string) => Promise<void>;
   logout: () => void;
   
   // Data State
@@ -374,8 +375,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     showToast(`Beralih ke peran: ${userToSet.name} (${resolvedRole.toUpperCase()})`, 'info');
   };
 
-  const login = (role?: UserRole, customUser?: User, token?: string) => {
+  const login = async (role?: UserRole, customUser?: User, token?: string) => {
     if (token) sessionStorage.setItem('siprama_auth_token', token);
+    // Data hanya bisa dimuat setelah login; tunggu dulu agar halaman pertama langsung terisi.
+    await fetchBackendClasses();
     setIsLoggedIn(true);
     if (role) {
       handleRoleChange(role, customUser);
@@ -383,7 +386,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setActivePage('dashboard_admin');
       showToast('Berhasil masuk. Selamat datang di SIPRAMA FTI UNAND', 'success');
     }
-    void fetchBackendClasses();
   };
 
   const logout = () => {
@@ -1358,7 +1360,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   useEffect(() => {
-    fetchBackendClasses();
+    const handleSessionExpired = () => {
+      setIsLoggedIn(false);
+      setActivePage('login');
+      showToast('Sesi Anda sudah berakhir. Silakan login kembali.', 'warning');
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
   }, []);
 
   return (

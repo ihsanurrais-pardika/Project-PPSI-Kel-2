@@ -14,7 +14,6 @@ import sys
 from datetime import date, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -26,9 +25,10 @@ from app.db.memory_store import data_store  # noqa: E402
 from app.db.mysql_store import MySQLDataStore  # noqa: E402
 from app.dependencies import get_store  # noqa: E402
 from app.main import app  # noqa: E402
+from app.tests.klien_peran import KlienPeran  # noqa: E402
 from app.room_exports import MATRIX_SESSIONS, build_room_matrix_excel  # noqa: E402
 
-client = TestClient(app)
+client = KlienPeran(app, "admin")
 
 
 def _use_store(store):
