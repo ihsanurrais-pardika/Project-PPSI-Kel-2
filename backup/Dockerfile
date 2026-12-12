@@ -3,12 +3,12 @@
 # dengan versi server.
 FROM mysql:9
 
-RUN microdnf install -y python3 python3-pip \
-    && pip3 install --no-cache-dir boto3 \
+RUN microdnf install -y python3.11 python3.11-pip \
+    && pip3.11 install --no-cache-dir boto3 \
     && microdnf clean all
 
 WORKDIR /app
 COPY backup/backup.py ./
 
 ENTRYPOINT []
-CMD ["python3", "backup.py"]
+CMD ["python3.11", "backup.py"]
