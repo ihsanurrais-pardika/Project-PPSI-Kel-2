@@ -15,132 +15,15 @@ import {
   Cloud,
   HelpCircle,
   Building2,
-  Sparkles,
   X,
   ShieldAlert,
 } from 'lucide-react';
-import { UserRole } from '../types';
-
-interface RegisteredAccount {
-  id: string;
-  email: string;
-  nipOrNim: string;
-  password: string;
-  name: string;
-  role: UserRole;
-  roleLabel: string;
-  department: string;
-  icon: string;
-}
-
-// Master Akun Resmi SIPRAMA FTI UNAND (Sesuai Ketentuan User & PRD)
-const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
-  {
-    id: 'usr-wadek1',
-    email: 'Wadek1@it.unand.ac.id',
-    nipOrNim: '19750312 200212 1 002',
-    password: 'wadek123',
-    name: 'Dr. Eng. Rahmadi, M.T.',
-    role: 'wadek1',
-    roleLabel: 'Wakil Dekan I (Bidang Akademik)',
-    department: 'Fakultas Teknologi Informasi',
-    icon: '🎓',
-  },
-  {
-    id: 'usr-admin-si',
-    email: 'adminsi@it.unand.ac.id',
-    nipOrNim: '19840915 200812 1 002',
-    password: 'adminsi123',
-    name: 'Ricky Akbar, M.Kom.',
-    role: 'departemen_si',
-    roleLabel: 'Admin Departemen Sistem Informasi',
-    department: 'Departemen Sistem Informasi',
-    icon: '💻',
-  },
-  {
-    id: 'usr-admin-if',
-    email: 'adminif@it.unand.ac.id',
-    nipOrNim: '19760724 200212 1 001',
-    password: 'adminif123',
-    name: 'Dr. Ir. Wahyudi, S.T., M.T.',
-    role: 'departemen_if',
-    roleLabel: 'Admin Departemen Informatika',
-    department: 'Departemen Informatika',
-    icon: '🖥️',
-  },
-  {
-    id: 'usr-admin-tekkom',
-    email: 'admintekkom@it.unand.ac.id',
-    nipOrNim: '19790412 200604 2 001',
-    password: 'admintekkom123',
-    name: 'Dr. Eng. Tati Erlina, M.IT.',
-    role: 'departemen_tk',
-    roleLabel: 'Admin Departemen Teknik Komputer',
-    department: 'Departemen Teknik Komputer',
-    icon: '🔌',
-  },
-  {
-    id: 'usr-dosen',
-    email: 'dosen@it.unand.ac.id',
-    nipOrNim: 'SI-TBD-01',
-    password: 'dosen123',
-    name: 'Dosen SI 01 (Placeholder)',
-    role: 'dosen',
-    roleLabel: 'Dosen Pengampu',
-    department: 'Departemen Sistem Informasi',
-    icon: '📚',
-  },
-  {
-    id: 'usr-mahasiswa',
-    email: 'ihsan@gmail.com',
-    nipOrNim: '2311522001',
-    password: 'mhssi123',
-    name: 'Ihsan',
-    role: 'mahasiswa',
-    roleLabel: 'Mahasiswa Aktif',
-    department: 'Sistem Informasi (BP 23)',
-    icon: '🎒',
-  },
-  {
-    id: 'usr-mahasiswa-if',
-    email: 'mahasiswa.if@gmail.com',
-    nipOrNim: '2411532001',
-    password: 'mhsif123',
-    name: 'Mahasiswa Informatika',
-    role: 'mahasiswa',
-    roleLabel: 'Mahasiswa Informatika',
-    department: 'Departemen Informatika',
-    icon: '🖥️',
-  },
-  {
-    id: 'usr-mahasiswa-tk',
-    email: 'mahasiswa.tk@gmail.com',
-    nipOrNim: '2411512001',
-    password: 'mhstk123',
-    name: 'Mahasiswa Teknik Komputer',
-    role: 'mahasiswa',
-    roleLabel: 'Mahasiswa Teknik Komputer',
-    department: 'Departemen Teknik Komputer',
-    icon: '🔌',
-  },
-  {
-    id: 'usr-admin',
-    email: 'admin@it.unand.ac.id',
-    nipOrNim: '12345678',
-    password: 'admin123',
-    name: 'Admin',
-    role: 'admin',
-    roleLabel: 'Administrator Sistem FTI',
-    department: 'Konsol Operasional Akademik FTI',
-    icon: '👨‍💼',
-  },
-];
 
 export const LoginPage: React.FC = () => {
   const { login, showToast } = useApp();
 
-  const [username, setUsername] = useState('admin@it.unand.ac.id');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -215,13 +98,6 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const setPresetAccount = (acc: RegisteredAccount) => {
-    setUsername(acc.email);
-    setPassword(acc.password);
-    setErrorMsg('');
-    setShowErrorPopup(false);
-    showToast(`Akun dipilih: ${acc.roleLabel}`, 'info');
-  };
 
 
   return (
@@ -363,36 +239,6 @@ export const LoginPage: React.FC = () => {
             <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
               Masuk dengan akun Anda untuk melihat dan mengelola jadwal sesuai peran Anda.
             </p>
-
-            {/* Quick Role Switcher Buttons Sesuai Daftar User */}
-            <div className="mt-4 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5 flex items-center justify-between">
-                <span className="flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-blue-600" />
-                  Pilih Akun Login Cepat:
-                </span>
-                <span className="text-[9px] text-slate-400 font-normal">Klik untuk mengisi otomatis</span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-                {OFFICIAL_ACCOUNTS.map((acc) => {
-                  const isSelected = username.toLowerCase() === acc.email.toLowerCase();
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => setPresetAccount(acc)}
-                      className={`p-1.5 rounded-lg border text-left font-bold transition-all cursor-pointer ${isSelected
-                        ? 'bg-[#082c78] text-white border-blue-900 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                    >
-                      <div className="truncate">{acc.icon} {acc.role === 'wadek1' ? 'Wadek 1' : acc.role === 'departemen_si' ? 'Admin SI' : acc.role === 'departemen_if' ? 'Admin IF' : acc.role === 'departemen_tk' ? 'Admin Tekkom' : acc.role === 'dosen' ? 'Dosen' : acc.role === 'mahasiswa' ? 'Mahasiswa' : 'Admin'}</div>
-                      <div className="text-[9px] opacity-80 font-normal truncate">{acc.email.split('@')[0]}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
             {/* Error Message Inline (selain Popup) */}
             {errorMsg && (
