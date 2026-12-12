@@ -7,7 +7,7 @@ Rooms/Slots, CP-SAT Schedule + Approval Wadek I, Validasi Konflik, & Pertemuan).
 import os
 import sys
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -17,6 +17,7 @@ if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 
+from app.auth.service import get_session_user, require_roles  # noqa: E402
 from app.ga_api import router as ga_router
 from app.dependencies import get_store  # noqa: E402,F401
 from app.routes import (  # noqa: E402
@@ -42,8 +43,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
+    max_age=7200,
 )
-app.include_router(ga_router)
 
 
 @app.exception_handler(Exception)
@@ -68,14 +70,19 @@ async def global_exception_handler(request: Request, exc: Exception):
         },
     )
 
+# Tanpa login: hanya info status API dan login/logout.
 app.include_router(health.router)
 app.include_router(auth.router)
-app.include_router(courses.router)
-app.include_router(departemen.router)
-app.include_router(rooms.router)
-app.include_router(schedule.router)
-app.include_router(validation.router)
-app.include_router(pertemuan.router)
+
+# Selain itu wajib login (401). Pembatasan peran (403) diatur di tiap endpoint.
+wajib_login = [Depends(get_session_user)]
+app.include_router(courses.router, dependencies=wajib_login)
+app.include_router(departemen.router, dependencies=wajib_login)
+app.include_router(rooms.router, dependencies=wajib_login)
+app.include_router(schedule.router, dependencies=wajib_login)
+app.include_router(validation.router, dependencies=wajib_login)
+app.include_router(pertemuan.router, dependencies=wajib_login)
+app.include_router(ga_router, dependencies=[Depends(require_roles("admin"))])
 
 
 if __name__ == "__main__":
