@@ -294,7 +294,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       case 'departemen_si':
         return {
           id: 'u-dept-si',
-          name: 'Ricky Akbar, M.Kom.',
+          name: 'Admin Sistem Informasi',
           email: 'adminsi@it.unand.ac.id',
           role: 'departemen_si',
           roleLabel: 'Admin Departemen Sistem Informasi',
@@ -304,7 +304,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       case 'departemen_if':
         return {
           id: 'u-dept-if',
-          name: 'Dr. Ir. Wahyudi, S.T., M.T.',
+          name: 'Admin Informatika',
           email: 'adminif@it.unand.ac.id',
           role: 'departemen_if',
           roleLabel: 'Admin Departemen Informatika',
@@ -314,7 +314,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       case 'departemen_tk':
         return {
           id: 'u-dept-tk',
-          name: 'Dr. Eng. Tati Erlina, M.IT.',
+          name: 'Admin Teknik Komputer',
           email: 'admintekkom@it.unand.ac.id',
           role: 'departemen_tk',
           roleLabel: 'Admin Departemen Teknik Komputer',

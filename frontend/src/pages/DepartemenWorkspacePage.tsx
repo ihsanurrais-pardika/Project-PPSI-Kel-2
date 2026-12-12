@@ -712,7 +712,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
   const deptMeta = {
     'Sistem Informasi': {
       code: 'DSI',
-      kaprodi: 'Ricky Akbar, M.Kom.',
+      kaprodi: 'Admin Sistem Informasi',
       nip: '19840915 200812 1 002',
       rules: [
         'Mata kuliah pilihan (CRM, Pemrograman Framework, NLP Terapan, Blockchain) diusulkan terjadwal pada hari yang sama.',
@@ -723,7 +723,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
     },
     Informatika: {
       code: 'DIF',
-      kaprodi: 'Dr. Ir. Wahyudi, S.T., M.T.',
+      kaprodi: 'Admin Informatika',
       nip: '19760724 200212 1 001',
       rules: [
         'Kelas berkapasitas besar (Sem 1 & Sem 3) dibagi menjadi kelas teori dan kelas praktikum.',
@@ -734,7 +734,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
     },
     'Teknik Komputer': {
       code: 'DTK',
-      kaprodi: 'Dr. Eng. Tati Erlina, M.IT.',
+      kaprodi: 'Admin Teknik Komputer',
       nip: '19790412 200604 2 001',
       rules: [
         'Mata kuliah berbobot 3 SKS diprioritaskan pada Shift-1 (07:30 - 10:00).',
@@ -809,7 +809,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
             )}
             <div className="text-[10px] text-slate-500 mt-1.5 flex items-center gap-1.5 font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-              <span className="truncate">{currentUser.name || deptMeta.kaprodi}</span>
+              <span className="truncate">{deptMeta.kaprodi}</span>
             </div>
           </div>
         </div>
@@ -910,7 +910,7 @@ export const DepartemenWorkspacePage: React.FC = () => {
           <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-200">
             <div className="min-w-0 flex-1">
               <div className="text-xs font-bold text-slate-800 truncate">{deptMeta.kaprodi}</div>
-              <div className="text-[10px] text-slate-400 truncate">Ketua {activeDept}</div>
+              <div className="text-[10px] text-slate-400 truncate">Admin {activeDept}</div>
             </div>
             <button
               onClick={logout}
