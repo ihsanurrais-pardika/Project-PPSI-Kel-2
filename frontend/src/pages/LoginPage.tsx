@@ -227,31 +227,31 @@ export const LoginPage: React.FC = () => {
         </div>
 
         {/* Right Side: SSO Login Form (6 cols) */}
-        <div className="lg:col-span-6 p-7 md:p-9 flex flex-col justify-between bg-white">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 mb-1">
+        <div className="lg:col-span-6 p-8 md:p-10 flex flex-col bg-white">
+          <div className="flex-1 flex flex-col justify-center py-6">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 mb-2">
               <ShieldCheck className="w-4 h-4 text-blue-700" />
               <span>Masuk ke SIPRAMA</span>
             </div>
-            <h3 className="text-2xl font-bold text-slate-800 tracking-tight">
+            <h3 className="text-2xl md:text-[26px] font-bold text-slate-800 tracking-tight leading-snug">
               Selamat Datang Kembali
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+            <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
               Masuk dengan akun Anda untuk melihat dan mengelola jadwal sesuai peran Anda.
             </p>
 
             {/* Error Message Inline (selain Popup) */}
             {errorMsg && (
-              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+              <div className="mt-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <span className="font-medium leading-relaxed">{errorMsg}</span>
               </div>
             )}
 
             {/* Form Input */}
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+            <form onSubmit={handleSubmit} className="mt-7 space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                   Email / NIP / NIM
                 </label>
                 <div className="relative">
@@ -260,15 +260,15 @@ export const LoginPage: React.FC = () => {
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Wadek1@it.unand.ac.id atau NIP/NIM"
-                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-800"
+                    placeholder="Masukkan email, NIP, atau NIM"
+                    className="w-full pl-9 pr-3 py-3 text-sm rounded-lg border border-slate-200 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-800"
                   />
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-sm font-semibold text-slate-700">
                     Kata Sandi
                   </label>
                   <a
@@ -277,7 +277,7 @@ export const LoginPage: React.FC = () => {
                       e.preventDefault();
                       showToast('Silakan hubungi UPT TIK UNAND untuk verifikasi reset kata sandi.', 'info');
                     }}
-                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-800"
                   >
                     Lupa Password?
                   </a>
@@ -288,8 +288,8 @@ export const LoginPage: React.FC = () => {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-9 pr-9 py-2 text-xs rounded-lg border border-slate-200 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-800"
+                    placeholder="Masukkan kata sandi"
+                    className="w-full pl-9 pr-9 py-3 text-sm rounded-lg border border-slate-200 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-800"
                   />
                   <button
                     type="button"
@@ -301,15 +301,15 @@ export const LoginPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-0.5">
+              <div className="flex items-center justify-between">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="w-3.5 h-3.5 text-blue-700 rounded border-slate-300"
+                    className="w-4 h-4 text-blue-700 rounded border-slate-300"
                   />
-                  <span className="text-xs text-slate-600">
+                  <span className="text-sm text-slate-600">
                     Ingat sesi perangkat ini
                   </span>
                 </label>
@@ -319,7 +319,7 @@ export const LoginPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-2.5 px-4 rounded-xl font-bold text-xs text-white bg-[#082c78] hover:bg-[#0c3999] active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
+                className="w-full py-3 px-4 rounded-xl font-bold text-sm text-white bg-[#082c78] hover:bg-[#0c3999] active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
               >
                 {isLoading ? (
                   <>
@@ -337,7 +337,7 @@ export const LoginPage: React.FC = () => {
           </div>
 
           {/* Bottom Help */}
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-[11px] text-slate-500">
             <span>UPT TIK UNAND &bull; FTI Kampus Limau Manis</span>
             <span className="text-slate-400">Butuh bantuan? Hubungi admin fakultas</span>
           </div>
