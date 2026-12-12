@@ -1,0 +1,10 @@
+.git
+.env
+node_modules
+frontend
+**/__pycache__
+.pytest_cache
+*.docx
+*.drawio.html
+info-project.txt
+tatus

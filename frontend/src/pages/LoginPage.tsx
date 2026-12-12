@@ -166,7 +166,7 @@ export const LoginPage: React.FC = () => {
 
     try {
       // Request ke Backend API Server (Membaca data riil dari tabel database MySQL Laragon)
-      let response: Response | null = await fetch('/api/auth/login', {
+      let response: Response | null = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: trimmedUser, password: trimmedPw }),
