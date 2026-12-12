@@ -64,12 +64,12 @@ export const LoginPage: React.FC = () => {
         }).catch(() => null);
       }
 
-      setIsLoading(false);
+      if (!response?.ok) setIsLoading(false);
 
       if (response) {
         if (response.ok) {
           const data = await response.json();
-          login(data.user.role, data.user, data.token);
+          await login(data.user.role, data.user, data.token);
           showToast(data.message || `Login berhasil sebagai ${data.role}`, 'success');
           return;
         } else {
