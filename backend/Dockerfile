@@ -28,5 +28,10 @@ RUN npm ci && DATABASE_URL="mysql://build:build@localhost:3306/build" npx prisma
 COPY backend ./backend
 COPY classes_fti_ganjil_2026-v2.csv ./
 
-# Saat start: terapkan migrasi Prisma ke MySQL, lalu jalankan FastAPI
-CMD ["sh", "-c", "npx prisma migrate deploy && cd backend && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Saat start:
+# 1. Buat/sinkronkan tabel dari prisma/schema.prisma (db push). Tidak pakai
+#    migrate deploy karena migrasi lama dibuat di MySQL Windows dan gagal di
+#    MySQL Linux (beda huruf besar/kecil nama tabel).
+# 2. Seed hanya jika variabel RUN_SEED=true (seed me-reset password akun uji).
+# 3. Jalankan FastAPI.
+CMD ["sh", "-c", "npx prisma db push --skip-generate && if [ \"$RUN_SEED\" = \"true\" ]; then npx prisma db seed || echo '[SEED] gagal, lihat log di atas'; fi && cd backend && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
