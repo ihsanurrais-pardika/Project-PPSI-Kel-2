@@ -377,7 +377,7 @@ export const DashboardAdminPage: React.FC = () => {
 
   const handleExport = () => {
     showToast('Mengekspor data kelas & jadwal aktif...', 'info');
-    window.open('/api/classes/export-excel', '_blank');
+    window.open(`${import.meta.env.VITE_API_URL || ''}/api/classes/export-excel`, '_blank');
   };
 
   return (
