@@ -12,6 +12,7 @@ from app.engine.evaluator import (
     resolve_course_placement,
     room_supports_accessibility,
 )
+from app.engine.initial_schedule import find_large_room_shortage
 from app.models.domain import (
     CourseClass,
     Lecturer,
@@ -126,6 +127,10 @@ class ScheduleDiagnostics:
                     )
                     conflict_notes.append(f"[ROOM_OVERLOAD] {msg}")
                 unassigned_candidates.append(c.id)
+
+        large_room_shortage = find_large_room_shortage(courses, rooms, slots)
+        if large_room_shortage:
+            conflict_notes.append(f"[LARGE_ROOM_SHORTAGE] {large_room_shortage}")
 
         # -------------------------------------------------------------
         # 3. Pemeriksaan Batas Durasi Harian & Jeda Jumat (Day Boundary Feasibility)
