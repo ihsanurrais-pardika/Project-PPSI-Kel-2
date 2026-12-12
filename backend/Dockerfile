@@ -20,7 +20,9 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 # Dependency Node (Prisma) di root
 COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
-RUN npm ci && npx prisma generate
+# prisma.config.ts mewajibkan DATABASE_URL; saat build cukup nilai dummy
+# (generate tidak konek ke DB). Saat runtime dipakai DATABASE_URL dari Railway.
+RUN npm ci && DATABASE_URL="mysql://build:build@localhost:3306/build" npx prisma generate
 
 # Sisa kode backend + CSV data
 COPY backend ./backend
