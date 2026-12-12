@@ -53,6 +53,16 @@ class DiagnosticsOutput(BaseModel):
     conflict_notes: List[str] = Field(default_factory=list)
 
 
+class UnplacedClassOutput(BaseModel):
+    class_id: str
+    course_code: str
+    course_name: str
+    class_label: str
+    department: str
+    size: int
+    reason: str
+
+
 class SolverResultOutput(BaseModel):
     status: str
     wall_time_seconds: float
@@ -60,6 +70,7 @@ class SolverResultOutput(BaseModel):
     scheduled_classes: int
     penalty_breakdown: PenaltyBreakdown
     schedule: List[ScheduledClassOutput]
+    unplaced_classes: List[UnplacedClassOutput] = Field(default_factory=list)
     diagnostics: Optional[DiagnosticsOutput] = None
     version_id: Optional[int] = None
     version_number: Optional[int] = None

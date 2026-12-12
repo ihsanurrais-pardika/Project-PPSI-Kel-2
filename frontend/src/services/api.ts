@@ -300,6 +300,15 @@ export interface SolverResultResponse {
     total_weighted_penalty: number;
   };
   schedule: ScheduledClassResult[];
+  unplaced_classes?: {
+    class_id: string;
+    course_code: string;
+    course_name: string;
+    class_label: string;
+    department: string;
+    size: number;
+    reason: string;
+  }[];
   diagnostics?: {
     total_demand_slot_hours: number;
     total_room_slot_hours: number;
