@@ -19,7 +19,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ValidationIssueDTO, ValidationSuggestion } from '../services/api';
+import { apiService, ValidationIssueDTO, ValidationSuggestion } from '../services/api';
 import { OptimizationComparisonCard } from '../components/OptimizationComparisonCard';
 import {
   DepartmentCode,
@@ -240,35 +240,13 @@ export const ValidasiKonflikPage: React.FC = () => {
     }
   };
 
-  const handleDownloadSummary = () => {
-    const verText = validationReport?.version_number
-      ? `Versi #${validationReport.version_number} (${validationReport.semester_label})`
-      : 'Jadwal Aktif';
-    const lines = [
-      `BERITA ACARA PENGECEKAN JADWAL - SIPRAMA FTI UNAND`,
-      `Jadwal       : ${verText}`,
-      `Status       : ${validationReport?.approval_status || scheduleApprovalStatus}`,
-      `Kelas        : ${summary.scheduled_classes} / ${summary.total_active_classes} terjadwal`,
-      `Bentrok Wajib: ${summary.hard_conflicts_count}`,
-      `Peringatan   : ${summary.soft_warnings_count}`,
-      `Skor Ketidaksesuaian: ${summary.total_penalty}`,
-      '',
-      'DAFTAR CATATAN PENGECEKAN:',
-      ...(issues.length === 0
-        ? ['- Tidak ada bentrok atau peringatan ditemukan.']
-        : issues.map(
-            (it, idx) =>
-              `${idx + 1}. ${it.type_label} - ${it.title}\n   ${it.description}`
-          )),
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `berita-acara-validasi-v${validationReport?.version_number || 1}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Berita acara pengecekan jadwal berhasil diunduh.', 'success');
+  const handleDownloadSummary = async () => {
+    try {
+      await apiService.downloadValidationBeritaAcaraPdf(latestCPSATResult?.version_id);
+      showToast('Berita acara pengecekan jadwal (PDF) berhasil diunduh.', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal mengunduh Berita Acara PDF.', 'error');
+    }
   };
 
   if (currentRole !== 'admin') {
