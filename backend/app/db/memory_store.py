@@ -258,7 +258,7 @@ class InMemoryDataStore:
     def get_class(self, class_id: str) -> Optional[ClassItem]:
         return self.classes.get(class_id)
 
-    def add_class(self, item: ClassItem) -> ClassItem:
+    def add_class(self, item: ClassItem, actor_email: Optional[str] = None) -> ClassItem:
         self.classes[item.id] = item
         return item
 
@@ -277,7 +277,40 @@ class InMemoryDataStore:
         self.classes[class_id] = updated_item
         return updated_item
 
-    def delete_class(self, class_id: str) -> bool:
+    def add_activity_log(
+        self,
+        actor_email: str,
+        actor_role: str,
+        category: str,
+        activity: str,
+        description: Optional[str] = None,
+        status: str = "info",
+        actor_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        from datetime import datetime
+
+        logs = self.__dict__.setdefault("_activity_logs", [])
+        item = {
+            "id": f"act-{len(logs) + 1}",
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "category": category,
+            "activity": activity,
+            "description": description or "",
+            "status": status,
+            "actor_name": actor_name or actor_email,
+            "actor_email": actor_email,
+            "actor_role": actor_role,
+        }
+        logs.append(item)
+        return item
+
+    def get_activity_logs(self, limit: int = 100, actor_email: Optional[str] = None) -> List[Dict[str, Any]]:
+        logs = list(reversed(self.__dict__.get("_activity_logs", [])))
+        if actor_email:
+            logs = [lg for lg in logs if (lg["actor_email"] or "").lower() == actor_email.lower()]
+        return logs[: max(1, min(int(limit), 500))]
+
+    def delete_class(self, class_id: str, actor_email: Optional[str] = None) -> bool:
         if class_id in self.classes:
             del self.classes[class_id]
             return True
@@ -286,6 +319,7 @@ class InMemoryDataStore:
     def reset_to_csv(self) -> int:
         self.latest_schedule_result = None
         self._approval_history = []
+        self._activity_logs = []
         self._published_by = None
         self._published_at = None
         return self.load_from_csv()

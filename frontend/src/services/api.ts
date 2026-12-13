@@ -12,8 +12,7 @@ function authHeaders(): HeadersInit {
 /** Dikirim ke window saat server menolak token yang tersimpan (sesi habis atau server dimulai ulang). */
 export const SESSION_EXPIRED_EVENT = 'siprama:sesi-berakhir';
 
-/** fetch ke backend yang selalu membawa token login. */
-async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+async function fetchWithToken(url: string, init: RequestInit): Promise<Response> {
   const token = sessionStorage.getItem('siprama_auth_token');
   const res = await fetch(url, { ...init, headers: { ...authHeaders(), ...init.headers } });
   if (res.status === 401 && token && sessionStorage.getItem('siprama_auth_token') === token) {
@@ -21,6 +20,26 @@ async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> 
     window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
   }
   return res;
+}
+
+/** GET yang sedang berjalan, agar permintaan identik yang datang bersamaan memakai satu request. */
+const inflightGets = new Map<string, Promise<Response>>();
+
+/** fetch ke backend yang selalu membawa token login. */
+async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method || 'GET').toUpperCase();
+  if (method !== 'GET' || init.body || init.signal) {
+    return fetchWithToken(url, init);
+  }
+  // Hanya permintaan yang masih berjalan yang dibagi; setelah selesai, permintaan berikutnya tetap mengambil data baru.
+  const key = `${sessionStorage.getItem('siprama_auth_token') || ''}|${url}|${JSON.stringify(init.headers || {})}`;
+  let pending = inflightGets.get(key);
+  if (!pending) {
+    pending = fetchWithToken(url, init).finally(() => inflightGets.delete(key));
+    inflightGets.set(key, pending);
+  }
+  const res = await pending;
+  return res.clone();
 }
 
 async function parseError(res: Response, fallback: string): Promise<string> {
@@ -461,6 +480,18 @@ export interface ValidationReportResponse {
   } | null;
 }
 
+export interface ActivityLogItem {
+  id: string;
+  timestamp: string | null;
+  category: string;
+  activity: string;
+  description: string;
+  status: 'success' | 'warning' | 'info';
+  actor_name: string;
+  actor_email: string;
+  actor_role: string;
+}
+
 export const apiService = {
   async checkHealth(): Promise<{ status: string; engine: string; database?: string; total_classes: number; total_rooms: number }> {
     const res = await apiFetch(`${API_BASE_URL}/api/health`);
@@ -883,6 +914,28 @@ export const apiService = {
     URL.revokeObjectURL(objUrl);
   },
 
+  /** Simpan log aktivitas ke database. Pelaku dan perannya diisi server dari sesi login. */
+  async addActivityLog(payload: {
+    category: string;
+    activity: string;
+    description?: string;
+    status?: 'success' | 'warning' | 'info';
+  }): Promise<ActivityLogItem> {
+    const res = await apiFetch(`${API_BASE_URL}/api/activity-logs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal menyimpan log aktivitas'));
+    return res.json();
+  },
+
+  async getActivityLogs(limit = 100): Promise<{ total: number; items: ActivityLogItem[] }> {
+    const res = await apiFetch(`${API_BASE_URL}/api/activity-logs?limit=${limit}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat log aktivitas'));
+    return res.json();
+  },
+
   async createScheduleItem(payload: {
     class_id: string;
     day: string;
@@ -1043,9 +1096,11 @@ export const apiService = {
     return res.json();
   },
 
-  async logout(): Promise<void> {
+  /** token: kirim token tertentu bila token sesi sudah dihapus dari penyimpanan sebelum permintaan ini dikirim. */
+  async logout(token?: string): Promise<void> {
     const res = await apiFetch(`${API_BASE_URL}/api/auth/logout`, {
       method: 'POST',
+      ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Gagal mengakhiri sesi login'));
   },

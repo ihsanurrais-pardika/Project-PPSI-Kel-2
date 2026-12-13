@@ -21,6 +21,7 @@ from app.auth.service import get_session_user, require_roles  # noqa: E402
 from app.ga_api import router as ga_router
 from app.dependencies import get_store  # noqa: E402,F401
 from app.routes import (  # noqa: E402
+    aktivitas,
     auth,
     courses,
     departemen,
@@ -82,6 +83,7 @@ app.include_router(rooms.router, dependencies=wajib_login)
 app.include_router(schedule.router, dependencies=wajib_login)
 app.include_router(validation.router, dependencies=wajib_login)
 app.include_router(pertemuan.router, dependencies=wajib_login)
+app.include_router(aktivitas.router, dependencies=wajib_login)
 app.include_router(ga_router, dependencies=[Depends(require_roles("admin"))])
 
 

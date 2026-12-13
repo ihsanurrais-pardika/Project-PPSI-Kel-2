@@ -155,3 +155,19 @@ class TestPortalAndAuditLog:
         res_audit_ok = klien_admin.get("/api/audit-logs?category=APPROVAL")
         assert res_audit_ok.status_code == 200
         assert res_audit_ok.json()["total"] >= 3
+
+
+class TestVerifyPassword:
+    def test_hanya_hash_bcrypt_yang_diterima(self):
+        import bcrypt
+
+        from app.auth.service import verify_password
+
+        hashed = bcrypt.hashpw(b"rahasia123", bcrypt.gensalt(rounds=4)).decode("utf-8")
+        assert verify_password("rahasia123", hashed) is True
+        assert verify_password("salah", hashed) is False
+        # Nilai tersimpan berupa teks biasa tidak boleh diterima walau sama persis
+        assert verify_password("rahasia123", "rahasia123") is False
+        # Hash rusak atau kosong ditolak tanpa error
+        assert verify_password("rahasia123", "$2b$rusak") is False
+        assert verify_password("rahasia123", "") is False

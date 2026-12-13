@@ -35,11 +35,25 @@ export const ApprovalWadekPage: React.FC = () => {
     wadekRevisionNote || 'Harap pastikan kapasitas ruang dan jadwal tidak bentrok.'
   );
   const [showRevisionModal, setShowRevisionModal] = useState(false);
+  const [isResubmitting, setIsResubmitting] = useState(false);
 
   const isWadekRole = currentRole === 'wadek1';
   const isDraft = latestCPSATResult?.tahap === 'DRAFT_ADMIN';
   const effectiveRevisionNote = latestCPSATResult?.revision_note || wadekRevisionNote;
   const hasWadekRevisionNote = Boolean(effectiveRevisionNote.trim());
+  // Draf yang dikembalikan Wadek I bisa dikirim ulang dari halaman ini, asal tidak ada bentrok mutlak
+  const isRevision = scheduleApprovalStatus === 'Revisi';
+  const hardConflicts = validationReport?.summary?.hard_conflicts_count ?? 0;
+
+  const handleResubmit = async () => {
+    if (hardConflicts > 0 || isResubmitting) return;
+    setIsResubmitting(true);
+    try {
+      await submitScheduleToWadek();
+    } finally {
+      setIsResubmitting(false);
+    }
+  };
   const totalMk = backendCourses.length || new Set(schedule.map((s) => s.courseCode)).size;
   const totalKelas = backendClasses.length || schedule.length;
   const versionLabel = latestCPSATResult?.version_number ? `Versi #${latestCPSATResult.version_number}` : 'Draf Terbaru';
@@ -98,6 +112,20 @@ export const ApprovalWadekPage: React.FC = () => {
                 className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold rounded-lg"
               >
                 Kirim ke Wadek I Sekarang
+              </button>
+            )}
+            {isRevision && !isDraft && (
+              <button
+                onClick={() => void handleResubmit()}
+                disabled={hardConflicts > 0 || isResubmitting}
+                title={
+                  hardConflicts > 0
+                    ? 'Perbaiki semua jadwal yang bentrok di halaman Cek Bentrok terlebih dahulu'
+                    : 'Kirim ulang draf yang sudah diperbaiki ke Wakil Dekan I'
+                }
+                className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold rounded-lg disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed"
+              >
+                {hardConflicts > 0 ? 'Perbaiki Bentrok Dulu' : isResubmitting ? 'Mengirim...' : 'Kirim Ulang ke Wadek I'}
               </button>
             )}
             {scheduleApprovalStatus === 'Disetujui' && (

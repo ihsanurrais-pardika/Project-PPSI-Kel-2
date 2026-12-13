@@ -3,6 +3,7 @@ Shared pure conflict-detection and 2-way swap validation helpers for manual
 schedule editing. Used by both MySQLDataStore and InMemoryDataStore.
 """
 
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 DAY_NORMALIZATION = {
@@ -23,6 +24,8 @@ class ScheduleConflictException(Exception):
         self.conflicts = conflicts
 
 
+# Fungsi murni yang dipanggil ribuan kali per validasi jadwal; hasilnya di-cache (exception tidak di-cache).
+@lru_cache(maxsize=256)
 def normalize_day_name(day: str) -> str:
     key = (day or "").strip().upper()
     if key not in DAY_NORMALIZATION:
@@ -57,6 +60,7 @@ def times_overlap(start_a: int, end_a: int, start_b: int, end_b: int) -> bool:
     return max(start_a, start_b) < min(end_a, end_b)
 
 
+@lru_cache(maxsize=4096)
 def is_placeholder_lecturer(name: str) -> bool:
     n = (name or "").strip().lower()
     if not n:

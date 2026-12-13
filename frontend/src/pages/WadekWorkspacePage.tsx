@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ValidationReportResponse } from '../services/api';
-import { UtilisasiHeatmapPage } from './UtilisasiHeatmapPage';
+import { PemakaianRuangPage } from './PemakaianRuangPage';
 import { OptimizationComparisonCard } from '../components/OptimizationComparisonCard';
 import { resolveDepartment } from '../utils/departmentHelper';
 import { tahapLabel } from '../utils/statusLabels';
@@ -100,6 +100,7 @@ export const WadekWorkspacePage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
   const [showRevision, setShowRevision] = useState(false);
+  const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const reviewLogs = auditLogs.filter(log => log.category === 'APPROVAL WADEK' || log.category === 'Pengesahan WD1');
   const filteredSchedule = useMemo(() => schedule.filter(item => `${item.courseCode} ${item.courseName} ${item.lecturerName || item.primaryLecturer || ''} ${item.department} ${item.roomName}`.toLowerCase().includes(query.toLowerCase())), [schedule, query]);
   const title = navItems.find(item => item.id === view)?.label || 'Dashboard';
@@ -128,8 +129,13 @@ export const WadekWorkspacePage: React.FC = () => {
 
   const unresolvedConflicts = conflicts.filter(c => !c.isResolved);
 
+  // Persetujuan tidak bisa dibatalkan dari sisi Wadek I, jadi minta konfirmasi dulu
   const approve = () => {
     if (scheduleApprovalStatus === 'Disetujui' || scheduleApprovalStatus === 'Resmi') return showToast('Persetujuan jadwal ini sudah tercatat.', 'info');
+    setShowApproveConfirm(true);
+  };
+  const confirmApprove = () => {
+    setShowApproveConfirm(false);
     wadekApprove();
   };
   const reject = () => {
@@ -237,10 +243,11 @@ export const WadekWorkspacePage: React.FC = () => {
             />
           )}
           {view === 'konflik' && <ConflictView conflicts={conflicts} />}
-          {view === 'heatmap' && <UtilisasiHeatmapPage />}
+          {view === 'heatmap' && <PemakaianRuangPage />}
           {view === 'riwayat' && <HistoryView rows={reviewLogs} />}
         </div>
       </main>
+      {showApproveConfirm && <div role="dialog" aria-modal="true" aria-labelledby="konfirmasi-setujui-title" className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/40 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl"><div className="flex items-center justify-between"><h2 id="konfirmasi-setujui-title" className="font-bold text-blue-950">Setujui jadwal ini?</h2><button onClick={() => setShowApproveConfirm(false)} aria-label="Tutup"><X size={18} /></button></div><p className="mt-2 text-xs leading-5 text-slate-600">Setelah disetujui, jadwal {semesterLabel} diteruskan ke Admin Fakultas untuk diterbitkan dan dapat dilihat dosen serta mahasiswa. Bila masih ada yang perlu diperbaiki, pilih <b>Kembalikan dengan Catatan Revisi</b>.</p><div className="mt-5 flex justify-end gap-2"><button onClick={() => setShowApproveConfirm(false)} className="rounded-lg border px-4 py-2 text-xs">Batal</button><button onClick={confirmApprove} className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"><CheckCircle2 size={14} />Ya, Setujui Jadwal</button></div></div></div>}
       {showRevision && <div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/40 p-4"><div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl"><div className="flex items-center justify-between"><h2 className="font-bold text-blue-950">Kembalikan jadwal untuk revisi</h2><button onClick={() => setShowRevision(false)}><X size={18} /></button></div><p className="mt-1 text-xs text-slate-500">Catatan ini akan diteruskan kepada Admin Fakultas sebagai dasar perbaikan.</p><textarea value={note} onChange={e => setNote(e.target.value)} rows={5} placeholder="Tuliskan revisi yang diperlukan..." className="mt-4 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-blue-500" /><div className="mt-4 flex justify-end gap-2"><button onClick={() => setShowRevision(false)} className="rounded-lg border px-4 py-2 text-xs">Batal</button><button onClick={reject} className="rounded-lg bg-blue-900 px-4 py-2 text-xs font-bold text-white">Kirim catatan revisi</button></div></div></div>}
     </div>
   </div>;
