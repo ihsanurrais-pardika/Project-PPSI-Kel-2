@@ -865,6 +865,24 @@ export const apiService = {
     return res.json();
   },
 
+  async downloadValidationBeritaAcaraPdf(versionId?: number): Promise<void> {
+    const query = versionId != null ? `?version_id=${versionId}` : '';
+    const res = await apiFetch(`${API_BASE_URL}/api/schedule/validation/berita-acara/pdf${query}`);
+    if (!res.ok) throw new Error(await parseError(res, 'Gagal mengunduh Berita Acara PDF'));
+    const blob = await res.blob();
+    const disp = res.headers.get('content-disposition') || '';
+    const match = disp.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : `berita-acara-validasi-v${versionId ?? 1}.pdf`;
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objUrl);
+  },
+
   async createScheduleItem(payload: {
     class_id: string;
     day: string;
