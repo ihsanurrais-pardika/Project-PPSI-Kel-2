@@ -8,17 +8,17 @@ import io
 import os
 import sys
 import openpyxl
-from fastapi.testclient import TestClient
 
 backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 from app.main import app, get_store
+from app.tests.klien_peran import KlienPeran
 from app.db.memory_store import data_store
 
 app.dependency_overrides[get_store] = lambda: data_store
-client = TestClient(app)
+client = KlienPeran(app, "admin")
 
 
 class TestModul4Departemen:

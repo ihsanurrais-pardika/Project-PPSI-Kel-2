@@ -9,7 +9,6 @@ menggunakan InMemoryDataStore (tanpa koneksi MySQL).
 import sys
 import os
 import pytest
-from fastapi.testclient import TestClient
 
 # Pastikan backend ada di path
 backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -17,11 +16,12 @@ if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 from app.main import app, get_store
+from app.tests.klien_peran import KlienPeran
 from app.db.memory_store import data_store
 
 # Override dependency agar pakai InMemoryDataStore (bukan MySQL)
 app.dependency_overrides[get_store] = lambda: data_store
-client = TestClient(app)
+client = KlienPeran(app, "admin")
 
 
 class TestRoomUtilizationEndpoint:

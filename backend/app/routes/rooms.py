@@ -9,6 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 
+from app.auth.service import require_roles
 from app.dependencies import get_store
 from app.room_exports import build_room_matrix_excel, build_rooms_excel, build_utilization_pdf
 from app.schemas.requests import RoomPayload
@@ -34,7 +35,11 @@ def list_rooms(store=Depends(get_store)):
     ]
 
 
-@router.post("/api/rooms", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/api/rooms",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_roles("admin"))],
+)
 def create_room(req: RoomPayload, store=Depends(get_store)):
     if not hasattr(store, "add_room"):
         raise HTTPException(
@@ -47,7 +52,7 @@ def create_room(req: RoomPayload, store=Depends(get_store)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
-@router.put("/api/rooms/{room_id}")
+@router.put("/api/rooms/{room_id}", dependencies=[Depends(require_roles("admin"))])
 def update_room(room_id: str, req: RoomPayload, store=Depends(get_store)):
     if not hasattr(store, "update_room"):
         raise HTTPException(
@@ -66,7 +71,7 @@ def update_room(room_id: str, req: RoomPayload, store=Depends(get_store)):
     return updated
 
 
-@router.delete("/api/rooms/{room_id}")
+@router.delete("/api/rooms/{room_id}", dependencies=[Depends(require_roles("admin"))])
 def delete_room(room_id: str, store=Depends(get_store)):
     if not hasattr(store, "delete_room"):
         raise HTTPException(

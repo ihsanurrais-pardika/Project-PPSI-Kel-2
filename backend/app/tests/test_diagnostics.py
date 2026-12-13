@@ -84,10 +84,10 @@ class TestDiagnostics:
         assert "c_huge" in diag.unassigned_classes
         assert any("[ROOM_OVERLOAD]" in note for note in diag.conflict_notes)
 
-    def test_infeasible_problem_handled_gracefully(self):
+    def test_overloaded_problem_still_schedules_what_fits(self):
         """
-        Memastikan jika solver menerima kasus INFEASIBLE, service mengembalikan status INFEASIBLE
-        dan memuat diagnostik lengkap tanpa melempar exception tak tertangani.
+        Memastikan kelas yang muat tetap dijadwalkan, dan kelas yang tidak muat
+        dilaporkan beserta alasannya.
         """
         slots = create_slots(["Senin"], slots_per_day=2)  # Hanya 2 slot
         rooms = [Room(id="r1", name="R101", capacity=50)]
@@ -125,8 +125,11 @@ class TestDiagnostics:
         service = CPSATSchedulerService(config=SolverConfig(max_time_in_seconds=5.0))
         result = service.solve(courses, rooms, slots, lecturers, groups)
 
-        assert result.status == "INFEASIBLE"
-        assert result.scheduled_classes == 0
-        assert len(result.schedule) == 0
+        assert result.status == "FEASIBLE"
+        assert result.total_classes == 2
+        assert result.scheduled_classes == 1
+        assert len(result.schedule) == 1
+        assert len(result.unplaced_classes) == 1
+        assert result.unplaced_classes[0].reason
         assert result.diagnostics is not None
         assert not result.diagnostics.is_capacity_sufficient

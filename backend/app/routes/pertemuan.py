@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app import pertemuan_service
-from app.auth.service import get_session_user
+from app.auth.service import get_session_user, require_roles
 from app.schemas.requests import BatalPenggantiPayload, PenggantiPayload
 
 router = APIRouter(tags=["Pertemuan"])
@@ -49,17 +49,17 @@ def get_ruang_tersedia(
 
 
 @router.post("/api/pertemuan/pengganti")
-def simpan_jadwal_pengganti(req: PenggantiPayload):
+def simpan_jadwal_pengganti(req: PenggantiPayload, user: dict = Depends(require_roles("dosen"))):
     try:
-        return pertemuan_service.simpan_pengganti(req.model_dump())
+        return pertemuan_service.simpan_pengganti({**req.model_dump(), "email": user["email"]})
     except pertemuan_service.PertemuanError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 @router.post("/api/pertemuan/pengganti/batal")
-def batalkan_jadwal_pengganti(req: BatalPenggantiPayload):
+def batalkan_jadwal_pengganti(req: BatalPenggantiPayload, user: dict = Depends(require_roles("dosen"))):
     try:
-        return pertemuan_service.batalkan_pengganti(req.model_dump())
+        return pertemuan_service.batalkan_pengganti({**req.model_dump(), "email": user["email"]})
     except pertemuan_service.PertemuanError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
