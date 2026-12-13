@@ -114,9 +114,9 @@ function mapValidationToConflictItems(report: ValidationReportResponse): Conflic
     department: iss.item_1?.department,
     affectedCourses: iss.item_2
       ? [
-          `${iss.item_1?.course_code || ''} ${iss.item_1?.course_name || ''}`.trim(),
-          `${iss.item_2.course_code} ${iss.item_2.course_name}`.trim(),
-        ]
+        `${iss.item_1?.course_code || ''} ${iss.item_1?.course_name || ''}`.trim(),
+        `${iss.item_2.course_code} ${iss.item_2.course_name}`.trim(),
+      ]
       : undefined,
   }));
 }
@@ -130,7 +130,7 @@ interface AppContextType {
   isLoggedIn: boolean;
   login: (role?: UserRole, customUser?: User, token?: string) => void;
   logout: () => void;
-  
+
   // Data State
   courses: CourseOffering[];
   rooms: Room[];
@@ -239,7 +239,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [gaParams, setGaParams] = useState<GAParameters>(initialGAParams);
   const [cpsatParams, setCpsatParams] = useState<CPSATParameters>(initialCPSATParams);
-  
+
   // Backend API Integration State
   const [backendStatus, setBackendStatus] = useState<'connected' | 'offline' | 'checking'>('checking');
   const [backendClasses, setBackendClasses] = useState<BackendClassItem[]>([]);
@@ -251,7 +251,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [validationReport, setValidationReport] = useState<ValidationReportResponse | null>(null);
   const [isValidationLoading, setIsValidationLoading] = useState<boolean>(false);
   const [pendingManualEditScheduleId, setPendingManualEditScheduleId] = useState<string | null>(null);
-  
+
   const [scheduleApprovalStatus, setScheduleApprovalStatus] = useState<'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi'>('Menunggu Persetujuan');
   const [wadekRevisionNote, setWadekRevisionNote] = useState<string>('');
 
@@ -347,8 +347,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [currentUser, setCurrentUser] = useState<User>(getUserForRole('admin'));
 
   const handleRoleChange = (newRole: UserRole, customUser?: User) => {
-    const userToSet = customUser || getUserForRole(newRole);
-    const resolvedRole = userToSet.role || newRole;
+    const rawUser = customUser || getUserForRole(newRole);
+    const resolvedRole = rawUser.role || newRole;
+    const deptAdminNames: Partial<Record<UserRole, string>> = {
+      departemen_si: 'Admin Sistem Informasi',
+      departemen_if: 'Admin Informatika',
+      departemen_tk: 'Admin Teknik Komputer',
+    };
+    const overrideName = deptAdminNames[resolvedRole];
+    const userToSet = overrideName ? { ...rawUser, name: overrideName } : rawUser;
     const defaultPages: Record<UserRole, string> = {
       admin: 'dashboard_admin',
       wadek1: 'approval_wadek',
@@ -431,7 +438,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       lastUpdated: 'Hari ini, Baru saja',
     };
     setCourses([newCourse, ...courses]);
-    
+
     // add audit log
     const log: AuditLogItem = {
       id: `log-${Date.now()}`,
