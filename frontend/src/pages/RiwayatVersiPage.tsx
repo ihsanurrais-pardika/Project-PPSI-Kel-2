@@ -467,7 +467,7 @@ export const RiwayatVersiPage: React.FC = () => {
         <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
           {auditLogs.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500">
-              Belum ada catatan aktivitas pada sesi ini.
+              Belum ada catatan aktivitas.
             </div>
           ) : (
             auditLogs.map((log) => (

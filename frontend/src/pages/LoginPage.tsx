@@ -66,6 +66,12 @@ export const LoginPage: React.FC = () => {
 
       if (!response?.ok) setIsLoading(false);
 
+      // Hanya 400/401 yang berarti kredensial salah. Status lain (mis. proxy 500/502/504 saat backend mati,
+      // atau 503 saat database tidak aktif) berarti sistem sedang tidak dapat diakses.
+      if (response && !response.ok && response.status !== 400 && response.status !== 401) {
+        response = null;
+      }
+
       if (response) {
         if (response.ok) {
           const data = await response.json();

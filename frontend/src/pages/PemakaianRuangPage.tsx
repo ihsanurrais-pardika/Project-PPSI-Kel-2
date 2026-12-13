@@ -86,7 +86,7 @@ const TIME_COLS = [
 ];
 
 
-export const UtilisasiHeatmapPage: React.FC = () => {
+export const PemakaianRuangPage: React.FC = () => {
   const {
     showToast,
     currentRole,
