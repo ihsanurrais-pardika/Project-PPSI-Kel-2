@@ -93,7 +93,7 @@ const RoomIdentityPreview: React.FC<{ building: string; name: string }> = ({ bui
   );
 };
 
-export const InventarisRuangPage: React.FC = () => {
+export const DataRuangKuliahPage: React.FC = () => {
   const {
     rooms: ctxRooms,
     refreshRooms,

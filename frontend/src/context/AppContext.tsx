@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { User, UserRole, CourseOffering, Room, ScheduleItem, ConflictItem, AuditLogItem, GAParameters, CPSATParameters, ClassRombel } from '../types';
 import { mockCourses, mockRooms, initialGAParams, mockLecturers } from '../data/mockData';
 import {
@@ -164,6 +164,8 @@ interface AppContextType {
   runAutoFixValidation: () => Promise<boolean>;
   applyValidationSuggestion: (sug: ValidationSuggestion) => Promise<boolean>;
   fetchBackendClasses: () => Promise<void>;
+  /** Waktu (ms) terakhir fetchBackendClasses berhasil memuat data. */
+  getLastBackendSyncAt: () => number;
   addBackendClass: (classItem: BackendClassItem) => Promise<boolean>;
   adjustBackendClass: (classId: string, payload: AdjustClassPayload) => Promise<boolean>;
   cancelBackendClass: (classId: string, reason: string) => Promise<boolean>;
@@ -238,6 +240,38 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+
+  // Log aktivitas tampil langsung di layar dan disimpan ke database; pelakunya diisi server dari sesi login.
+  const recordAuditLog = (log: AuditLogItem) => {
+    setAuditLogs((prev) => [log, ...prev]);
+    void apiService
+      .addActivityLog({ category: log.category, activity: log.activity, description: log.description, status: log.status })
+      .catch((err) => console.error('Gagal menyimpan log aktivitas:', err));
+  };
+
+  // Muat log aktivitas tersimpan agar tetap ada setelah halaman dimuat ulang atau login kembali.
+  const loadActivityLogs = async () => {
+    try {
+      const res = await apiService.getActivityLogs(100);
+      const peranLabel: Record<string, string> = { wadek1: 'Wakil Dekan I' };
+      setAuditLogs(
+        res.items.map((item) => ({
+          id: item.id,
+          timestamp: item.timestamp
+            ? new Date(item.timestamp).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+            : '-',
+          activity: item.activity,
+          description: item.description,
+          category: item.category,
+          actorName: item.actor_name,
+          actorRole: peranLabel[item.actor_role] || item.actor_role,
+          status: item.status,
+        }))
+      );
+    } catch (err) {
+      console.error('Gagal memuat log aktivitas:', err);
+    }
+  };
   const [gaParams, setGaParams] = useState<GAParameters>(initialGAParams);
   const [cpsatParams, setCpsatParams] = useState<CPSATParameters>(initialCPSATParams);
 
@@ -246,6 +280,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [backendClasses, setBackendClasses] = useState<BackendClassItem[]>([]);
   const [backendCourses, setBackendCourses] = useState<BackendCourseItem[]>([]);
   const [backendLecturers, setBackendLecturers] = useState<BackendLecturer[]>([]);
+  const lastBackendSyncAtRef = useRef(0);
   const [activeSemesterInfo, setActiveSemesterInfo] = useState<ActiveSemesterInfo | null>(null);
   const [isBackendLoading, setIsBackendLoading] = useState<boolean>(false);
   const [latestCPSATResult, setLatestCPSATResult] = useState<SolverResultResponse | null>(null);
@@ -386,6 +421,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (token) sessionStorage.setItem('siprama_auth_token', token);
     // Data hanya bisa dimuat setelah login; tunggu dulu agar halaman pertama langsung terisi.
     await fetchBackendClasses();
+    void loadActivityLogs();
     setIsLoggedIn(true);
     if (role) {
       handleRoleChange(role, customUser);
@@ -396,10 +432,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const logout = () => {
-    void apiService.logout().catch((err) => {
-      console.error('Gagal mengakhiri sesi login di server:', err);
-    });
-    sessionStorage.removeItem('siprama_auth_token');
+    const token = sessionStorage.getItem('siprama_auth_token') || undefined;
     const newLog: AuditLogItem = {
       id: `log-${Date.now()}`,
       timestamp: 'Baru saja',
@@ -410,7 +443,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'info',
     };
-    setAuditLogs([newLog, ...auditLogs]);
+    // Log logout disimpan dulu (masih memakai sesi aktif), baru sesi diakhiri di server.
+    setAuditLogs((prev) => [newLog, ...prev]);
+    void apiService
+      .addActivityLog({ category: newLog.category, activity: newLog.activity, description: newLog.description, status: newLog.status })
+      .catch((err) => console.error('Gagal menyimpan log aktivitas:', err))
+      .finally(() =>
+        apiService.logout(token).catch((err) => {
+          console.error('Gagal mengakhiri sesi login di server:', err);
+        })
+      );
+    sessionStorage.removeItem('siprama_auth_token');
     setIsLoggedIn(false);
     setActivePage('login');
     showToast('Anda telah berhasil keluar dari sistem.', 'info');
@@ -452,7 +495,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'success',
     };
-    setAuditLogs([log, ...auditLogs]);
+    recordAuditLog(log);
     showToast(`Mata kuliah ${newCourse.code} - ${newCourse.name} berhasil diajukan!`, 'success');
   };
 
@@ -510,7 +553,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'warning',
     };
-    setAuditLogs([log, ...auditLogs]);
+    recordAuditLog(log);
     showToast(`Kelas berhasil dibatalkan. Alokasi ruangan dibebaskan kembali.`, 'info');
   };
 
@@ -555,7 +598,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           actorRole: currentUser.role,
           status: 'info',
         };
-        setAuditLogs((prev) => [log, ...prev]);
+        recordAuditLog(log);
         showToast(rep.message || 'Peringatan berhasil ditandai selesai.', 'success');
         return true;
       } catch (err: any) {
@@ -634,7 +677,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         actorRole: currentUser.role,
         status: rep.summary.hard_conflicts_count === 0 ? 'success' : 'warning',
       };
-      setAuditLogs((prev) => [log, ...prev]);
+      recordAuditLog(log);
       showToast(rep.message || 'Auto-Fix selesai.', rep.summary.hard_conflicts_count === 0 ? 'success' : 'warning');
       return true;
     } catch (err: any) {
@@ -665,7 +708,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'info',
     };
-    setAuditLogs([log, ...auditLogs]);
+    recordAuditLog(log);
     showToast('Pengaturan berhasil disimpan dan akan dipakai saat jadwal disempurnakan berikutnya.', 'success');
   };
 
@@ -682,7 +725,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: 'Wakil Dekan I',
       status: 'success',
     };
-    setAuditLogs([log, ...auditLogs]);
+    recordAuditLog(log);
     if (backendStatus === 'connected') {
       void apiService.sendWadekDecision(true, '', latestCPSATResult?.version_id)
         .then((wf) => {
@@ -706,7 +749,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: 'Wakil Dekan I',
       status: 'warning',
     };
-    setAuditLogs([log, ...auditLogs]);
+    recordAuditLog(log);
     if (backendStatus === 'connected') {
       void apiService.sendWadekDecision(false, note, latestCPSATResult?.version_id)
         .then((wf) => {
@@ -737,7 +780,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: 'Wakil Dekan I',
       status: decision === 'Disetujui' ? 'success' : 'warning',
     };
-    setAuditLogs(previous => [log, ...previous]);
+    recordAuditLog(log);
     showToast(decision === 'Disetujui' ? 'Persetujuan kelas berhasil dicatat.' : 'Catatan revisi kelas berhasil dikirim ke Admin.', decision === 'Disetujui' ? 'success' : 'info');
   };
 
@@ -757,7 +800,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'success',
     };
-    setAuditLogs([log, ...auditLogs]);
+    recordAuditLog(log);
     if (backendStatus === 'connected') {
       void apiService.publishSchedule(latestCPSATResult?.version_id)
         .then((wf) => {
@@ -802,7 +845,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'info',
     };
-    setAuditLogs([log, ...auditLogs]);
+    recordAuditLog(log);
     showToast(`Ruang pengganti berhasil dialokasikan ke ${targetRoom.name}!`, 'success');
   };
 
@@ -845,7 +888,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         actorRole: currentUser.role,
         status: 'success',
       };
-      setAuditLogs((prev) => [log, ...prev]);
+      recordAuditLog(log);
       showToast(res.message || 'Jadwal kelas berhasil ditambahkan secara manual.', 'success');
       return true;
     } catch (err: any) {
@@ -971,7 +1014,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'info',
     };
-    setAuditLogs((prev) => [log, ...prev]);
+    recordAuditLog(log);
     if (backendStatus === 'connected') {
       void fetchValidationReport(true);
     }
@@ -1076,7 +1119,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'success',
     };
-    setAuditLogs((prev) => [log, ...prev]);
+    recordAuditLog(log);
     if (backendStatus === 'connected') {
       void fetchValidationReport(true);
     }
@@ -1086,6 +1129,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
     return true;
   };
+
+  const getLastBackendSyncAt = () => lastBackendSyncAtRef.current;
 
   const fetchBackendClasses = async () => {
     setIsBackendLoading(true);
@@ -1129,6 +1174,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setConflicts([]);
       }
       setBackendStatus('connected');
+      lastBackendSyncAtRef.current = Date.now();
     } catch (err) {
       console.warn('Backend API is currently offline:', err);
       setBackendStatus('offline');
@@ -1410,6 +1456,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         runAutoFixValidation,
         applyValidationSuggestion,
         fetchBackendClasses,
+        getLastBackendSyncAt,
         addBackendClass,
         adjustBackendClass,
         cancelBackendClass,

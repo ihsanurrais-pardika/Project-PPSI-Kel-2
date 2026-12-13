@@ -77,6 +77,8 @@ export const DashboardAdminPage: React.FC = () => {
     rooms,
     schedule,
     fetchBackendClasses,
+    getLastBackendSyncAt,
+    backendLecturers,
     fetchValidationReport,
     validationReport,
     latestCPSATResult,
@@ -84,19 +86,22 @@ export const DashboardAdminPage: React.FC = () => {
 
   const [lecturerCount, setLecturerCount] = useState<number | null>(null);
   const [roomUtil, setRoomUtil] = useState<RoomUtilizationResponse | null>(null);
+  // 'loading' sampai permintaan pertama selesai, agar layar tidak sempat menampilkan 0% saat memuat
+  const [roomUtilState, setRoomUtilState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [liveApproval, setLiveApproval] = useState<LiveApprovalStatus | null>(null);
   const [liveAuditItems, setLiveAuditItems] = useState<LiveAuditItem[]>([]);
   const [submittedDeptCount, setSubmittedDeptCount] = useState<number>(0);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
 
-  const loadRealtimeDashboard = useCallback(async (showFeedback = false) => {
+  // reuseCoreData: data kelas, dosen, dan validasi baru saja dimuat (mis. saat login), jadi tidak perlu diambil ulang.
+  const loadRealtimeDashboard = useCallback(async (showFeedback = false, reuseCoreData = false) => {
     setIsRefreshing(true);
     try {
       const results = await Promise.allSettled([
-        fetchBackendClasses(),
-        fetchValidationReport(false),
-        apiService.getLecturers(),
+        reuseCoreData ? Promise.resolve() : fetchBackendClasses(),
+        reuseCoreData ? Promise.resolve(null) : fetchValidationReport(false),
+        reuseCoreData ? Promise.resolve(backendLecturers) : apiService.getLecturers(),
         apiService.getRoomUtilization(),
         apiService.getApprovalStatus(),
         apiService.getAuditLogs(10),
@@ -108,6 +113,10 @@ export const DashboardAdminPage: React.FC = () => {
       }
       if (results[3].status === 'fulfilled') {
         setRoomUtil(results[3].value);
+        setRoomUtilState('ready');
+      } else {
+        // Data lama tetap ditampilkan bila pembaruan berkala gagal
+        setRoomUtilState((prev) => (prev === 'ready' ? prev : 'error'));
       }
       if (results[4].status === 'fulfilled') {
         setLiveApproval(results[4].value);
@@ -132,13 +141,14 @@ export const DashboardAdminPage: React.FC = () => {
     } finally {
       setIsRefreshing(false);
     }
-  }, [fetchBackendClasses, fetchValidationReport, showToast]);
+  }, [fetchBackendClasses, fetchValidationReport, showToast, backendLecturers]);
 
   const loadRealtimeDashboardRef = useRef(loadRealtimeDashboard);
   loadRealtimeDashboardRef.current = loadRealtimeDashboard;
 
   useEffect(() => {
-    void loadRealtimeDashboardRef.current(false);
+    const justSynced = Date.now() - getLastBackendSyncAt() < 5000;
+    void loadRealtimeDashboardRef.current(false, justSynced);
     const timer = window.setInterval(() => {
       void loadRealtimeDashboardRef.current(false);
     }, 30000);
@@ -632,12 +642,26 @@ export const DashboardAdminPage: React.FC = () => {
                 <p className="text-[10px] text-slate-400">Jam operasional perkuliahan 07:30–18:00 WIB</p>
               </div>
               <span className="text-[11px] font-bold text-blue-800 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-100">
-                {avgUtilPct}% Terpakai
+                {roomUtilState === 'ready' ? `${avgUtilPct}% Terpakai` : roomUtilState === 'loading' ? 'Memuat…' : '—'}
               </span>
             </div>
 
             <div className="space-y-3 my-2">
-              {buildingStats.length > 0 ? (
+              {roomUtilState === 'loading' ? (
+                <div className="space-y-3" aria-busy="true">
+                  {[0, 1].map((i) => (
+                    <div key={i} className="p-3 rounded-xl bg-slate-50/80 border border-slate-100 animate-pulse">
+                      <div className="h-3 w-1/2 bg-slate-200 rounded mb-2" />
+                      <div className="h-2 w-full bg-slate-200 rounded-full" />
+                    </div>
+                  ))}
+                  <p className="text-[11px] text-slate-400">Memuat data pemakaian ruang...</p>
+                </div>
+              ) : roomUtilState === 'error' ? (
+                <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-100 text-xs text-slate-500">
+                  Data pemakaian ruang belum dapat dimuat. Tekan Perbarui Data untuk mencoba lagi.
+                </div>
+              ) : buildingStats.length > 0 ? (
                 buildingStats.slice(0, 3).map((b, idx) => {
                   const pct = Math.round(b.average_utilization_percentage * 10) / 10;
                   return (

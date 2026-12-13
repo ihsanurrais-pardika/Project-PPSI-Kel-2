@@ -12,3 +12,6 @@ __pycache__/
 .coverage
 htmlcov/
 
+
+# Log aktivitas pengguna (disimpan di server, bukan database)
+backend/logs/
