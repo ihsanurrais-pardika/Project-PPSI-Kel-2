@@ -38,6 +38,8 @@ export const ApprovalWadekPage: React.FC = () => {
 
   const isWadekRole = currentRole === 'wadek1';
   const isDraft = latestCPSATResult?.tahap === 'DRAFT_ADMIN';
+  const effectiveRevisionNote = latestCPSATResult?.revision_note || wadekRevisionNote;
+  const hasWadekRevisionNote = Boolean(effectiveRevisionNote.trim());
   const totalMk = backendCourses.length || new Set(schedule.map((s) => s.courseCode)).size;
   const totalKelas = backendClasses.length || schedule.length;
   const versionLabel = latestCPSATResult?.version_number ? `Versi #${latestCPSATResult.version_number}` : 'Draf Terbaru';
@@ -204,6 +206,19 @@ export const ApprovalWadekPage: React.FC = () => {
 
             </div>
           </div>
+          {!isWadekRole && (
+            <section className={`mt-4 rounded-xl border p-4 shadow-xs ${hasWadekRevisionNote ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+              <div className="flex items-center gap-2">
+                <FileText className={`h-4 w-4 shrink-0 ${hasWadekRevisionNote ? 'text-amber-700' : 'text-slate-500'}`} />
+                <h3 className={`text-sm font-bold ${hasWadekRevisionNote ? 'text-amber-900' : 'text-slate-800'}`}>
+                  Catatan Revisi dari Wadek I
+                </h3>
+              </div>
+              <p className={`mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed ${hasWadekRevisionNote ? 'text-amber-900' : 'text-slate-500'}`}>
+                {hasWadekRevisionNote ? effectiveRevisionNote : 'Belum ada catatan revisi dari Wadek I untuk jadwal ini.'}
+              </p>
+            </section>
+          )}
         </div>
       </div>
 
