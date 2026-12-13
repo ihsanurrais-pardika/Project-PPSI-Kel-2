@@ -161,6 +161,7 @@ export const GeneratorJadwalPage: React.FC = () => {
 
   const scheduledCount = latestCPSATResult ? latestCPSATResult.scheduled_classes : activeClasses.length;
   const totalTargetCount = latestCPSATResult ? latestCPSATResult.total_classes : activeClasses.length;
+  const unplacedClasses = latestCPSATResult?.unplaced_classes || [];
   const wallTime = latestCPSATResult ? `${latestCPSATResult.wall_time_seconds}s` : '—';
   const solverStatus = latestCPSATResult ? latestCPSATResult.status : 'BELUM DIJALANKAN';
   const solverSuccess = solverStatus === 'OPTIMAL' || solverStatus === 'FEASIBLE';
@@ -233,12 +234,16 @@ export const GeneratorJadwalPage: React.FC = () => {
         setCpSatJustSucceeded(true);
         setGaReport(null);
         setGaAppliedRunId(null);
+        const unplacedCount = res.unplaced_classes?.length || 0;
         showToast(
-          `Jadwal Versi #${res.version_number || nextVersionNumber} berhasil disusun: ${res.scheduled_classes} dari ${res.total_classes} kelas terjadwal.`,
-          'success'
+          `Jadwal Versi #${res.version_number || nextVersionNumber} berhasil disusun: ${res.scheduled_classes} dari ${res.total_classes} kelas terjadwal.${
+            unplacedCount > 0 ? ` ${unplacedCount} kelas perlu ditindaklanjuti.` : ''
+          }`,
+          unplacedCount > 0 ? 'warning' : 'success'
         );
       } else if (res) {
         const reason =
+          res.unplaced_classes?.[0]?.reason ||
           res.diagnostics?.conflict_notes?.[0] ||
           'Jadwal belum berhasil disusun. Coba periksa data kelas dan ruang, lalu ulangi.';
         showToast(reason, 'warning');
@@ -750,6 +755,37 @@ export const GeneratorJadwalPage: React.FC = () => {
                   <span>Selanjutnya: Lihat Pratinjau Jadwal</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* Kelas yang belum mendapat ruang/waktu beserta alasannya */}
+          {!isRunningSolver && canEnterPreview && unplacedClasses.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-sm font-bold text-amber-950">
+                    {unplacedClasses.length} kelas belum terjadwal
+                  </h4>
+                  <p className="text-xs text-amber-900 mt-0.5">
+                    Kelas lain tetap tersusun. Sesuaikan data ruang atau kelas berikut, lalu susun ulang jadwal.
+                  </p>
+                  <ul className="mt-3 max-h-60 overflow-y-auto divide-y divide-amber-200/70">
+                    {unplacedClasses.map((c) => (
+                      <li key={c.class_id} className="py-2 text-xs text-amber-950">
+                        <span className="font-semibold">
+                          {c.course_name} ({c.class_label})
+                        </span>
+                        <span className="text-amber-800">
+                          {' '}
+                          • {c.course_code} • {c.department} • {c.size} mahasiswa
+                        </span>
+                        <div className="text-amber-900 mt-0.5">{c.reason}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             </div>
           )}
