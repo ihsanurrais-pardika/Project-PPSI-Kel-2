@@ -939,12 +939,21 @@ export const JadwalTerpaduPage: React.FC = () => {
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
           {!isSchedulePublished
             ? 'Jadwal perkuliahan resmi belum dipublikasikan oleh Admin Fakultas. Jadwal akan muncul otomatis setelah disetujui Wakil Dekan I dan dipublikasikan.'
-            : (
-              <>
-                Belum ada kelas yang terhubung dengan akun Anda
-                {currentRole === 'dosen' ? ' (tabel pengampu_kelas).' : ' (kelas angkatan di prodi Anda).'}
-              </>
-            )}
+            : dbClasses && dbClasses.length > 0
+              ? (
+                // Dosen punya kelas, hanya minggu terpilih yang tidak berisi pertemuan (mis. masa ujian atau di luar 16 pertemuan)
+                <>
+                  Tidak ada pertemuan kuliah pada{' '}
+                  {weekOptions.find((w) => w.start === weekStart)?.label || 'minggu ini'}. Anda mengampu{' '}
+                  {dbClasses.length} kelas; pilih minggu lain untuk melihat jadwalnya.
+                </>
+              )
+              : (
+                <>
+                  Belum ada kelas yang terhubung dengan akun Anda
+                  {currentRole === 'dosen' ? ' (tabel pengampu_kelas).' : ' (kelas angkatan di prodi Anda).'}
+                </>
+              )}
         </div>
       )}
 

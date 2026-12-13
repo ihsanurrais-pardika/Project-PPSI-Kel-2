@@ -524,7 +524,7 @@ const AdminCariRuangKosongModal: React.FC<{
   );
 };
 
-export const HeatmapRuangPage: React.FC = () => {
+export const KetersediaanRuangPage: React.FC = () => {
   const {
     currentUser,
     currentRole,
@@ -813,7 +813,7 @@ export const HeatmapRuangPage: React.FC = () => {
   const isOwnClass = (item: CourseScheduleCell): boolean =>
     item.idJadwal !== undefined && myJadwalIds.has(item.idJadwal);
 
-  // Helper for pastel card style based on Department (Exact HeatmapRuangPage Pastel Design)
+  // Helper for pastel card style based on Department (Exact KetersediaanRuangPage Pastel Design)
   const getDeptCardStyle = (dept: 'SI' | 'IF' | 'TK' | 'GKB') => {
     switch (dept) {
       case 'SI':

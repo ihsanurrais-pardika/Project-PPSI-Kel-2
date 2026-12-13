@@ -111,23 +111,23 @@ def count_users_in_db() -> int:
 
 def verify_password(plain_password: str, stored_hash: str) -> bool:
     """
-    Memverifikasi kecocokan password:
-    1. Menguji via bcrypt hash ($2b$ / $2a$ / $2y$)
-    2. Mendukung perbandingan plain text jika stored_hash belum dibcrypt
+    Memverifikasi kecocokan password terhadap hash bcrypt ($2b$ / $2a$ / $2y$).
+    Nilai tersimpan yang bukan hash bcrypt (mis. teks biasa) selalu ditolak.
     """
     if not plain_password or not stored_hash:
         return False
 
-    if stored_hash.startswith(("$2b$", "$2a$", "$2y$")):
-        try:
-            return bcrypt.checkpw(
-                plain_password.encode("utf-8"),
-                stored_hash.encode("utf-8"),
-            )
-        except Exception:
-            pass
+    if not stored_hash.startswith(("$2b$", "$2a$", "$2y$")):
+        return False
 
-    return plain_password == stored_hash
+    try:
+        return bcrypt.checkpw(
+            plain_password.encode("utf-8"),
+            stored_hash.encode("utf-8"),
+        )
+    except (ValueError, TypeError):
+        # Hash rusak/tidak valid
+        return False
 
 
 def normalize_role(peran_db: str) -> str:
