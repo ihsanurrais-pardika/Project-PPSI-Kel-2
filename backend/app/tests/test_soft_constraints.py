@@ -24,7 +24,6 @@ class TestSoftConstraints:
         Solver harus memilih ruangan yang paling pas dengan kapasitas kelas.
         """
         slots = create_slots(["Senin"], slots_per_day=2)
-        # r_fit: kapasitas 35 (waste = 5), r_huge: kapasitas 100 (waste = 70)
         rooms = [
             Room(id="r_huge", name="Aula Besar", capacity=100),
             Room(id="r_fit", name="Ruang Pas", capacity=35),
@@ -46,7 +45,6 @@ class TestSoftConstraints:
             )
         ]
 
-        # Prioritaskan bobot waste
         weights = ObjectiveWeights(w_gap=0, w_pref=0, w_spread=0, w_waste=10)
         service = CPSATSchedulerService(
             config=SolverConfig(max_time_in_seconds=10.0), weights=weights
@@ -63,9 +61,8 @@ class TestSoftConstraints:
         Batasan 5.2: P_Pref = sum w_pref * x.
         Solver harus menghindari slot yang memiliki bobot ketidaksukaan tinggi.
         """
-        slots = create_slots(["Senin"], slots_per_day=3)  # slot_sen_1, slot_sen_2, slot_sen_3
+        slots = create_slots(["Senin"], slots_per_day=3)
         rooms = [Room(id="r1", name="R101", capacity=50)]
-        # Dr. A sangat tidak menyukai slot_sen_1 (dislike = 100)
         lecturers = [
             Lecturer(
                 id="d1",
@@ -98,7 +95,6 @@ class TestSoftConstraints:
 
         assert result.status in ("OPTIMAL", "FEASIBLE")
         scheduled = result.schedule[0]
-        # Tidak boleh di slot_sen_1
         assert scheduled.slot_ids != ["slot_sen_1"]
         assert result.penalty_breakdown.pref_penalty == 0
 
@@ -108,14 +104,13 @@ class TestSoftConstraints:
         Solver mengumpulkan jam mengajar dosen pada hari yang sama jika memungkinkan
         agar dosen tidak perlu datang berkali-kali hanya untuk 1 sesi singkat.
         """
-        slots = create_slots(["Senin", "Selasa"], slots_per_day=2)  # 4 slots
+        slots = create_slots(["Senin", "Selasa"], slots_per_day=2)
         rooms = [Room(id="r1", name="R101", capacity=50)]
         lecturers = [Lecturer(id="d1", name="Dr. A", department="SI")]
         groups = [
             StudentGroup(id="g1", name="SI-1", department="SI", semester=1),
             StudentGroup(id="g2", name="SI-2", department="SI", semester=1),
         ]
-        # Dua kelas berbeda untuk dosen yang sama, durasi masing-masing 1 slot
         courses = [
             CourseClass(
                 id="c1",
@@ -143,7 +138,6 @@ class TestSoftConstraints:
             ),
         ]
 
-        # Prioritaskan w_spread tinggi
         weights = ObjectiveWeights(w_gap=0, w_pref=0, w_spread=50, w_waste=0)
         service = CPSATSchedulerService(
             config=SolverConfig(max_time_in_seconds=10.0), weights=weights
@@ -154,16 +148,14 @@ class TestSoftConstraints:
         assert len(result.schedule) == 2
         day_c1 = result.schedule[0].day
         day_c2 = result.schedule[1].day
-        # Kedua kelas Dr. A harus dijadwalkan pada hari yang sama (misal keduanya di Senin)
         assert day_c1 == day_c2
-        assert result.penalty_breakdown.spread_penalty == 1  # Hanya 1 hari mengajar
+        assert result.penalty_breakdown.spread_penalty == 1
 
     def test_student_gap_minimization_5_1(self):
         """
         Batasan 5.1: P_Gap = sum gap_g,s.
         Solver menghindari jadwal bolong/jeda kosong mahasiswa pada hari yang sama.
         """
-        # 1 hari dengan 3 slot (pagi, siang, sore)
         slots = create_slots(["Senin"], slots_per_day=3)
         rooms = [
             Room(id="r1", name="R101", capacity=50),
@@ -209,7 +201,6 @@ class TestSoftConstraints:
 
         assert result.status in ("OPTIMAL", "FEASIBLE")
         schedules = sorted(result.schedule, key=lambda s: s.start_slot_index)
-        # Slot index kedua kelas harus berurutan (0 dan 1, atau 1 dan 2) sehingga gap = 0
         diff = schedules[1].start_slot_index - schedules[0].start_slot_index
         assert diff == 1
         assert result.penalty_breakdown.gap_penalty == 0

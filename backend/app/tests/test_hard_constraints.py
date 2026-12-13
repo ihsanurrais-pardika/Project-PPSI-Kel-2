@@ -47,7 +47,7 @@ class TestHardConstraints:
         Batasan 4.1: Setiap kelas c harus terjadwal persis 1 kali
         dengan durasi kontigu k_c.
         """
-        slots = create_slots(["Senin", "Selasa"], slots_per_day=3)  # 6 slots
+        slots = create_slots(["Senin", "Selasa"], slots_per_day=3)
         rooms = [
             Room(id="r1", name="R101", capacity=50, room_type=RoomType.TEORI.value),
             Room(id="r2", name="R102", capacity=50, room_type=RoomType.TEORI.value),
@@ -63,7 +63,7 @@ class TestHardConstraints:
                 department="SI",
                 semester=3,
                 size=40,
-                duration=2,  # 2 slots
+                duration=2,
                 lecturer_ids=["d1"],
                 group_ids=["g1"],
             )
@@ -78,14 +78,13 @@ class TestHardConstraints:
         assert scheduled.class_id == "c1"
         assert scheduled.duration == 2
         assert len(scheduled.slot_ids) == 2
-        # Slot index harus berturut-turut
         assert scheduled.end_slot_index == scheduled.start_slot_index + 1
 
     def test_no_room_overlap_4_2(self):
         """
         Batasan 4.2: Satu ruangan tidak boleh digunakan lebih dari 1 kelas pada slot yang sama.
         """
-        slots = create_slots(["Senin"], slots_per_day=4)  # 4 slots
+        slots = create_slots(["Senin"], slots_per_day=4)
         rooms = [Room(id="r1", name="R101", capacity=50, room_type=RoomType.TEORI.value)]
         lecturers = [
             Lecturer(id="d1", name="Dr. A", department="SI"),
@@ -95,7 +94,6 @@ class TestHardConstraints:
             StudentGroup(id="g1", name="SI-1", department="SI", semester=3),
             StudentGroup(id="g2", name="IF-1", department="IF", semester=3),
         ]
-        # 2 kelas masing-masing butuh 2 slots di 1 ruangan yang sama total 4 slot
         courses = [
             CourseClass(
                 id="c1",
@@ -129,7 +127,6 @@ class TestHardConstraints:
         assert result.status in ("OPTIMAL", "FEASIBLE")
         assert len(result.schedule) == 2
 
-        # Verifikasi tidak ada slot yang tumpang tindih di ruangan r1
         slots_used_by_c1 = set(result.schedule[0].slot_ids)
         slots_used_by_c2 = set(result.schedule[1].slot_ids)
         assert slots_used_by_c1.isdisjoint(slots_used_by_c2)
@@ -143,7 +140,6 @@ class TestHardConstraints:
             Room(id="r1", name="R101", capacity=50),
             Room(id="r2", name="R102", capacity=50),
         ]
-        # Dosen d1 mengampu c1 sendiri dan c2 tandem bersama d2
         lecturers = [
             Lecturer(id="d1", name="Dr. A", department="SI"),
             Lecturer(id="d2", name="Dr. B", department="SI"),
@@ -186,7 +182,6 @@ class TestHardConstraints:
         schedules_by_id = {s.class_id: s for s in result.schedule}
         slots_c1 = set(schedules_by_id["c1"].slot_ids)
         slots_c2 = set(schedules_by_id["c2"].slot_ids)
-        # Dr. A ada di kedua kelas, maka tidak boleh ada slot yang sama
         assert slots_c1.isdisjoint(slots_c2)
 
     def test_no_student_group_conflict_4_4(self):
@@ -263,7 +258,7 @@ class TestHardConstraints:
                 class_label="A",
                 department="SI",
                 semester=1,
-                size=50,  # Tidak muat di r_small (cap 25), harus di r_big
+                size=50,
                 duration=1,
                 lecturer_ids=["d1"],
                 group_ids=["g1"],
@@ -280,7 +275,7 @@ class TestHardConstraints:
                 duration=2,
                 lecturer_ids=["d2"],
                 group_ids=["g1"],
-                room_type=RoomType.LAB.value,  # Wajib di Lab
+                room_type=RoomType.LAB.value,
             ),
         ]
 
@@ -290,11 +285,9 @@ class TestHardConstraints:
         assert result.status in ("OPTIMAL", "FEASIBLE")
         schedules = {s.class_id: s for s in result.schedule}
 
-        # c_big_theory harus di r_big
         assert schedules["c_big_theory"].room_id == "r_big"
         assert schedules["c_big_theory"].room_capacity >= 50
 
-        # c_practicum harus di r_lab
         assert schedules["c_practicum"].room_id == "r_lab"
         assert schedules["c_practicum"].room_type == RoomType.LAB.value
 
@@ -333,12 +326,11 @@ class TestHardConstraints:
         Batasan 4.6: Kelas berdurasi > 1 slot tidak boleh terpotong melewati batas hari.
         Jika slot terakhir hari Senin adalah slot ke-3, kelas durasi 2 tidak boleh mulai di slot ke-3.
         """
-        slots = create_slots(["Senin", "Selasa"], slots_per_day=3)  # Senin: 0,1,2. Selasa: 3,4,5.
+        slots = create_slots(["Senin", "Selasa"], slots_per_day=3)
         rooms = [Room(id="r1", name="R101", capacity=50)]
         lecturers = [Lecturer(id="d1", name="Dr. A", department="SI")]
         groups = [StudentGroup(id="g1", name="SI-1", department="SI", semester=1)]
 
-        # Kelas butuh durasi 2
         courses = [
             CourseClass(
                 id="c1",
@@ -359,9 +351,7 @@ class TestHardConstraints:
 
         assert result.status in ("OPTIMAL", "FEASIBLE")
         scheduled = result.schedule[0]
-        # Start slot index tidak boleh 2 (karena 2 adalah slot terakhir Senin, index 3 adalah Selasa)
         assert scheduled.start_slot_index != 2
-        # Hari mulai harus sama dengan hari berakhir
         slot_map = {s.index: s for s in slots}
         start_day = slot_map[scheduled.start_slot_index].day
         end_day = slot_map[scheduled.end_slot_index].day
@@ -371,9 +361,8 @@ class TestHardConstraints:
         """
         Batasan 4.7: Dosen tidak boleh dijadwalkan pada slot unavailable miliknya.
         """
-        slots = create_slots(["Senin"], slots_per_day=3)  # slot_sen_1, slot_sen_2, slot_sen_3
+        slots = create_slots(["Senin"], slots_per_day=3)
         rooms = [Room(id="r1", name="R101", capacity=50)]
-        # Dr. A berhalangan di slot_sen_1 dan slot_sen_2
         lecturers = [
             Lecturer(
                 id="d1",
@@ -403,5 +392,4 @@ class TestHardConstraints:
 
         assert result.status in ("OPTIMAL", "FEASIBLE")
         scheduled = result.schedule[0]
-        # Pastikan kelas ditempatkan di slot_sen_3
         assert scheduled.slot_ids == ["slot_sen_3"]

@@ -121,7 +121,6 @@ def seed_database():
         with conn.cursor() as cursor:
             print("🌱 Memulai proses Seeding Data ke MySQL siprama_db...")
 
-            # 1. Seed Program Studi
             prodi_map = {}
             for p in PROGRAM_STUDI_DATA:
                 cursor.execute(
@@ -138,7 +137,6 @@ def seed_database():
                 prodi_map[p["kode"]] = cursor.fetchone()["id_prodi"]
                 print(f"  ✓ Program Studi terdaftar: {p['nama']} (ID: {prodi_map[p['kode']]})")
 
-            # 2. Seed Pengguna
             for u in USERS_SEED_DATA:
                 prodi_id = prodi_map.get(u["kode_prodi"], 1)
                 pw_hash = bcrypt.hashpw(u["password"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
@@ -160,7 +158,6 @@ def seed_database():
                 cursor.execute("SELECT id_pengguna FROM pengguna WHERE email = %s;", (u["email"],))
                 user_id = cursor.fetchone()["id_pengguna"]
 
-                # Jika dosen, daftarkan di tabel dosen
                 if "nip_nidn" in u:
                     cursor.execute(
                         """
@@ -173,7 +170,6 @@ def seed_database():
                         (user_id, prodi_id, u["nip_nidn"], u.get("jabatan")),
                     )
 
-                # Jika mahasiswa, daftarkan di tabel mahasiswa
                 if "nim" in u:
                     cursor.execute(
                         """

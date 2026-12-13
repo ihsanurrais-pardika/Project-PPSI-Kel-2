@@ -103,7 +103,6 @@ export const OptimizationComparisonCard: React.FC<Props> = ({ comparison, audien
     },
   ];
 
-  // Build dynamic SVG polyline from real fitness_history
   const history = comparison.fitness_history && comparison.fitness_history.length > 1
     ? comparison.fitness_history
     : [comparison.before.weighted, comparison.after.weighted];
@@ -120,7 +119,6 @@ export const OptimizationComparisonCard: React.FC<Props> = ({ comparison, audien
 
   return (
     <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
         <div className="flex items-start gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
@@ -151,7 +149,6 @@ export const OptimizationComparisonCard: React.FC<Props> = ({ comparison, audien
         </div>
       </div>
 
-      {/* 3 KPI Perbandingan Total */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
           <div className="text-[11px] font-semibold text-slate-500">Skor Ketidaksesuaian Sebelum</div>
@@ -183,7 +180,6 @@ export const OptimizationComparisonCard: React.FC<Props> = ({ comparison, audien
         </div>
       </div>
 
-      {/* Tabel Rincian 4 Komponen Penalti */}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
@@ -222,7 +218,6 @@ export const OptimizationComparisonCard: React.FC<Props> = ({ comparison, audien
         </table>
       </div>
 
-      {/* Grafik Tren Konvergensi Penalti (Riil dari fitness_history) */}
       {history.length > 1 && (
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
           <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-2">

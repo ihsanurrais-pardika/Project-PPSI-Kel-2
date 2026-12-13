@@ -40,7 +40,6 @@ class TestAuthLogoutAndRBAC:
         assert res_personal_schedule.status_code == 401
 
     def test_session_issue_rbac_and_logout_401_403(self):
-        # 1. Terbitkan sesi untuk mahasiswa
         mhs_token = issue_session_token({
             "id": "usr-7",
             "name": "Ihsan",
@@ -51,14 +50,12 @@ class TestAuthLogoutAndRBAC:
         assert res_me.status_code == 200
         assert res_me.json()["user"]["role"] == "mahasiswa"
 
-        # 2. Mahasiswa mengakses endpoint admin -> 403 Forbidden
         res_forbidden = client.get(
             "/api/auth/rbac-check?required_role=admin,wadek1",
             headers={"Authorization": f"Bearer {mhs_token}"},
         )
         assert res_forbidden.status_code == 403
 
-        # 3. Mahasiswa mengakses endpoint mahasiswa -> 200 OK
         res_allowed = client.get(
             "/api/auth/rbac-check?required_role=mahasiswa",
             headers={"Authorization": f"Bearer {mhs_token}"},
@@ -66,7 +63,6 @@ class TestAuthLogoutAndRBAC:
         assert res_allowed.status_code == 200
         assert res_allowed.json()["authorized"] is True
 
-        # 4. Logout mencabut token -> akses berikutnya harus 401
         res_logout = client.post("/api/auth/logout", headers={"Authorization": f"Bearer {mhs_token}"})
         assert res_logout.status_code == 200
         assert res_logout.json()["revoked"] is True
@@ -84,12 +80,10 @@ class TestAuthLogoutAndRBAC:
         })
         headers = {"Authorization": f"Bearer {token}"}
 
-        # Tanpa filter: mahasiswa melihat kelas semua departemen
         all_classes = client.get("/api/classes", headers=headers)
         assert all_classes.status_code == 200
         assert {"SI", "IF", "TK"} <= {item["department"] for item in all_classes.json()}
 
-        # Dengan filter: mahasiswa IF boleh melihat departemen lain (TK)
         tk_classes = client.get("/api/classes?department=TK", headers=headers)
         assert tk_classes.status_code == 200
         assert tk_classes.json()
@@ -101,17 +95,14 @@ class TestPortalAndAuditLog:
         data_store.reset_to_csv()
 
     def test_portal_schedule_only_visible_after_wd1_approval_and_publish(self):
-        # 1. Generate draf jadwal
         res_gen = klien_admin.post("/api/schedule/generate", json={"max_classes": 10, "max_time_seconds": 10.0})
         assert res_gen.status_code == 200
 
-        # 2. Sebelum disetujui & dipublikasikan, portal harus mengembalikan published=False
         res_portal_before = klien_mahasiswa.get("/api/portal/schedule")
         assert res_portal_before.status_code == 200
         assert res_portal_before.json()["published"] is False
         assert res_portal_before.json()["items"] == []
 
-        # 3. Ajukan ke WD1 -> Tolak dengan catatan -> Ajukan ulang -> Setujui -> Publikasikan
         res_sub1 = klien_admin.post("/api/schedule/submit-wadek")
         assert res_sub1.status_code == 200
         assert res_sub1.json()["status_versi"] == "MENUNGGU_PERSETUJUAN"
@@ -137,14 +128,12 @@ class TestPortalAndAuditLog:
         assert res_pub.status_code == 200
         assert res_pub.json()["status_versi"] == "RESMI"
 
-        # 4. Setelah dipublikasikan, portal mengembalikan jadwal resmi
         res_portal_after = klien_mahasiswa.get("/api/portal/schedule")
         assert res_portal_after.status_code == 200
         pdata = res_portal_after.json()
         assert pdata["published"] is True
         assert pdata["total"] == 10
 
-        # 5. Riwayat keputusan & audit log tercatat
         res_hist = klien_admin.get("/api/schedule/approval-history")
         assert res_hist.status_code == 200
         assert len(res_hist.json()["history"]) == 2
@@ -166,8 +155,6 @@ class TestVerifyPassword:
         hashed = bcrypt.hashpw(b"rahasia123", bcrypt.gensalt(rounds=4)).decode("utf-8")
         assert verify_password("rahasia123", hashed) is True
         assert verify_password("salah", hashed) is False
-        # Nilai tersimpan berupa teks biasa tidak boleh diterima walau sama persis
         assert verify_password("rahasia123", "rahasia123") is False
-        # Hash rusak atau kosong ditolak tanpa error
         assert verify_password("rahasia123", "$2b$rusak") is False
         assert verify_password("rahasia123", "") is False

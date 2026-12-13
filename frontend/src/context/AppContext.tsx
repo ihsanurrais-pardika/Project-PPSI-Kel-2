@@ -83,7 +83,6 @@ function mapSolverScheduleToItems(res: SolverResultResponse): ScheduleItem[] {
     lecturerNames: sc.lecturer_names,
     tandemLecturers: sc.lecturer_names.slice(1),
     isTandem: sc.lecturer_names.length > 1,
-    // Departemen dari database (prodi pengaju kelas); awalan kode MK hanya sebagai cadangan
     department: ['SI', 'IF', 'TK'].includes(String(sc.department || '').toUpperCase())
       ? (String(sc.department).toUpperCase() as 'SI' | 'IF' | 'TK')
       : resolveDepartment(sc.department, sc.course_code),
@@ -132,7 +131,6 @@ interface AppContextType {
   login: (role?: UserRole, customUser?: User, token?: string) => Promise<void>;
   logout: () => void;
 
-  // Data State
   courses: CourseOffering[];
   rooms: Room[];
   schedule: ScheduleItem[];
@@ -147,7 +145,6 @@ interface AppContextType {
   isGAConfigModalOpen: boolean;
   setIsGAConfigModalOpen: (open: boolean) => void;
 
-  // Backend API Integration State
   backendStatus: 'connected' | 'offline' | 'checking';
   backendClasses: BackendClassItem[];
   backendCourses: BackendCourseItem[];
@@ -164,7 +161,6 @@ interface AppContextType {
   runAutoFixValidation: () => Promise<boolean>;
   applyValidationSuggestion: (sug: ValidationSuggestion) => Promise<boolean>;
   fetchBackendClasses: () => Promise<void>;
-  /** Waktu (ms) terakhir fetchBackendClasses berhasil memuat data. */
   getLastBackendSyncAt: () => number;
   addBackendClass: (classItem: BackendClassItem) => Promise<boolean>;
   adjustBackendClass: (classId: string, payload: AdjustClassPayload) => Promise<boolean>;
@@ -182,7 +178,6 @@ interface AppContextType {
   updateCPSATParams: (params: CPSATParameters) => void;
   runCPSATSolver: (params?: GenerateScheduleParams) => Promise<SolverResultResponse | null>;
 
-  // Actions
   addCourse: (course: Partial<CourseOffering>) => void;
   updateCourse: (id: string, updated: Partial<CourseOffering>) => void;
   deleteCourse: (id: string) => void;
@@ -241,7 +236,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
 
-  // Log aktivitas tampil langsung di layar dan disimpan ke database; pelakunya diisi server dari sesi login.
   const recordAuditLog = (log: AuditLogItem) => {
     setAuditLogs((prev) => [log, ...prev]);
     void apiService
@@ -249,7 +243,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       .catch((err) => console.error('Gagal menyimpan log aktivitas:', err));
   };
 
-  // Muat log aktivitas tersimpan agar tetap ada setelah halaman dimuat ulang atau login kembali.
   const loadActivityLogs = async () => {
     try {
       const res = await apiService.getActivityLogs(100);
@@ -275,7 +268,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [gaParams, setGaParams] = useState<GAParameters>(initialGAParams);
   const [cpsatParams, setCpsatParams] = useState<CPSATParameters>(initialCPSATParams);
 
-  // Backend API Integration State
   const [backendStatus, setBackendStatus] = useState<'connected' | 'offline' | 'checking'>('checking');
   const [backendClasses, setBackendClasses] = useState<BackendClassItem[]>([]);
   const [backendCourses, setBackendCourses] = useState<BackendCourseItem[]>([]);
@@ -404,9 +396,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     setCurrentRole(resolvedRole);
     setCurrentUser(userToSet);
-    // Halaman portal akademik sudah dihapus. Mahasiswa selalu ke Ketersediaan Ruang
-    // (satu-satunya menu mahasiswa) agar menu sidebar langsung terpilih, walau server
-    // masih mengirim defaultDashboard lama.
     const landing =
       resolvedRole === 'mahasiswa'
         ? defaultPages.mahasiswa
@@ -419,7 +408,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const login = async (role?: UserRole, customUser?: User, token?: string) => {
     if (token) sessionStorage.setItem('siprama_auth_token', token);
-    // Data hanya bisa dimuat setelah login; tunggu dulu agar halaman pertama langsung terisi.
     await fetchBackendClasses();
     void loadActivityLogs();
     setIsLoggedIn(true);
@@ -443,7 +431,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       actorRole: currentUser.role,
       status: 'info',
     };
-    // Log logout disimpan dulu (masih memakai sesi aktif), baru sesi diakhiri di server.
     setAuditLogs((prev) => [newLog, ...prev]);
     void apiService
       .addActivityLog({ category: newLog.category, activity: newLog.activity, description: newLog.description, status: newLog.status })
@@ -484,7 +471,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
     setCourses([newCourse, ...courses]);
 
-    // add audit log
     const log: AuditLogItem = {
       id: `log-${Date.now()}`,
       timestamp: 'Baru saja',
@@ -1280,7 +1266,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
-  // Muat ulang daftar ruang langsung dari database (tanpa data contoh)
   const refreshRooms = async (): Promise<boolean> => {
     try {
       const data = await apiService.getRooms();

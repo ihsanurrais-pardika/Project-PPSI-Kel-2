@@ -7,7 +7,6 @@ import os
 import re
 from pathlib import Path
 
-# backend/app/core/config.py -> parents[2] = backend/, parents[3] = root proyek
 BACKEND_DIR: Path = Path(__file__).resolve().parents[2]
 ROOT_DIR: Path = Path(__file__).resolve().parents[3]
 DEFAULT_CSV_FILENAME: str = "classes_fti_ganjil_2026-v2.csv"

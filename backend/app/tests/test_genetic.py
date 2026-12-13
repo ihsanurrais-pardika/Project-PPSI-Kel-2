@@ -183,7 +183,6 @@ def test_ga_parameter_endpoints_use_persistent_store():
             "/api/ga/params?actor_email=admin@example.test", json={"population_size": 8}
         )
         assert denied.status_code == 403
-        # Sesi admin yang akunnya sudah tidak aktif di database juga ditolak
         nonaktif = KlienPeran(app, "admin", email="lama@example.test")
         assert nonaktif.put("/api/ga/params", json={"population_size": 8}).status_code == 403
 

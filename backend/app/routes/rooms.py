@@ -117,7 +117,7 @@ def _utilization_stats(store, tanggal: Optional[str] = None, **filters):
         filters["tanggal"] = tanggal
     try:
         return store.get_room_utilization_stats(**filters)
-    except ValueError as exc:  # termasuk PertemuanError (format tanggal tidak valid)
+    except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
@@ -307,7 +307,6 @@ def export_room_matrix_excel(
     ]
     version_label = f"Versi jadwal #{latest.version_number or latest.version_id}" if latest and (latest.version_number or latest.version_id) else "Belum ada versi jadwal"
 
-    # Jadwal nyata per tanggal untuk Senin-Jumat pada minggu `tanggal` (mode database)
     if tanggal and hasattr(store, "get_rooms_raw"):
         from datetime import date as _date, timedelta
 

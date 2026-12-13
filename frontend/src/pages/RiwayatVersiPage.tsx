@@ -31,7 +31,6 @@ export const RiwayatVersiPage: React.FC = () => {
   const [versions, setVersions] = useState<ScheduleVersionSummary[]>([]);
   const [isLoadingVersions, setIsLoadingVersions] = useState(true);
 
-  // Detail preview untuk versi yang diklik dari daftar
   const [selectedVersionId, setSelectedVersionId] = useState<number | null>(null);
   const [inspectedDetail, setInspectedDetail] = useState<SolverResultResponse | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
@@ -131,7 +130,6 @@ export const RiwayatVersiPage: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-8">
-      {/* Tab navigasi (kiri) & aksi (kanan) dalam satu baris */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
           <button
@@ -179,10 +177,8 @@ export const RiwayatVersiPage: React.FC = () => {
         </div>
       </div>
 
-      {/* TAB 1: DAFTAR VERSI JADWAL & PRATINJAU */}
       {activeTab === 'versions' && (
         <div className="space-y-6">
-          {/* Tabel Versi */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
             {isLoadingVersions ? (
               <div className="p-6 space-y-3">
@@ -346,7 +342,6 @@ export const RiwayatVersiPage: React.FC = () => {
             )}
           </div>
 
-          {/* Panel Detail Pratinjau Versi Terpilih */}
           {selectedVersionId !== null && (
             <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
               {isLoadingDetail ? (
@@ -395,7 +390,6 @@ export const RiwayatVersiPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Pencarian Kelas dalam Versi */}
                   <div className="relative max-w-md">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -462,7 +456,6 @@ export const RiwayatVersiPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: LOG AKTIVITAS SISTEM */}
       {activeTab === 'audit' && (
         <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
           {auditLogs.length === 0 ? (

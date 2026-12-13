@@ -13,7 +13,6 @@ class GAParams(BaseModel):
     stagnation_limit: int = Field(30, ge=1, le=1000)
     seed: Optional[int] = Field(None, ge=0, le=2**31 - 1)
 
-    # Bobot objective yang sama dengan ObjectiveWeights pada model CP-SAT.
     w_gap: int = Field(10, ge=0)
     w_pref: int = Field(4, ge=0)
     w_spread: int = Field(3, ge=0)

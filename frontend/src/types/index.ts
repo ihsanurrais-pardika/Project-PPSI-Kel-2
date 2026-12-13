@@ -17,8 +17,8 @@ export type CourseStatus = 'Draft' | 'Submitted' | 'Validated' | 'Need Revision'
 
 export interface ClassRombel {
   id: string;
-  name: string; // e.g. "Kelas A"
-  capacity: number; // e.g. 40
+  name: string;
+  capacity: number;
   enrolled: number;
 }
 
@@ -42,7 +42,7 @@ export interface CourseOffering {
   practiceSks: number;
   department: 'Sistem Informasi' | 'Informatika' | 'Teknik Komputer';
   semester: number;
-  curriculum: string; // "Kurikulum OBE 2024"
+  curriculum: string;
   isMandatory: boolean;
   totalEnrolledEst: number;
   classes: ClassRombel[];
@@ -59,7 +59,6 @@ export interface CourseOffering {
 export interface Room {
   id: string;
   name: string;
-  /** Nilai asli kolom `nama_ruang` di database (mis. "1.2"); `name` adalah label tampilan. */
   rawName?: string;
   code: string;
   building: 'Gedung FTI' | 'GKB Bersama' | string;
@@ -68,7 +67,7 @@ export interface Room {
   areaM2?: number;
   wing?: string;
   type: 'Teori' | 'Teori Multimedia' | 'Teori Standar' | 'Teori Besar' | 'Lab Software' | 'Lab Hardware & IoT' | 'Studio' | 'Seminar' | 'Laboratorium' | string;
-  isAccessible: boolean; // Ramah disabilitas (lantai 1 / lift ready)
+  isAccessible: boolean;
   status: 'Siap Digunakan' | 'Pemeliharaan Berkala' | 'Sedang Digunakan' | 'Tersedia' | 'Pemeliharaan' | string;
   priorityDepartment?: 'Sistem Informasi' | 'Informatika' | 'Teknik Komputer' | 'Fakultas / Bersama' | string;
   facilities: string[];
@@ -92,8 +91,8 @@ export interface ScheduleItem {
   floor?: number;
   capacity?: number;
   day: 'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat' | string;
-  sessionIndex: number; // 1 to 5
-  timeLabel?: string; // e.g. "07:30 - 09:10"
+  sessionIndex: number;
+  timeLabel?: string;
   time?: string;
   primaryLecturer?: string;
   lecturerName?: string;

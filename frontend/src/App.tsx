@@ -5,8 +5,6 @@ import { Layout } from './components/Layout';
 import { Toast } from './components/Toast';
 import { LoginPage } from './pages/LoginPage';
 
-// Halaman dimuat saat pertama kali dibuka agar berkas JavaScript awal lebih kecil.
-// Jika berkas halaman sudah terunduh (prefetch), halaman langsung dirender tanpa menunggu Suspense.
 type PageModule = { default: React.ComponentType };
 
 function lazyPage(load: () => Promise<PageModule>) {
@@ -61,7 +59,6 @@ const PageLoading: React.FC = () => (
 const AppContent: React.FC = () => {
   const { isLoggedIn, activePage, currentRole } = useApp();
 
-  // Setelah login, unduh berkas halaman lain di latar belakang agar perpindahan menu tetap cepat.
   useEffect(() => {
     if (!isLoggedIn) return;
     const timer = window.setTimeout(() => {
@@ -70,12 +67,10 @@ const AppContent: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [isLoggedIn]);
 
-  // If user is not logged in, render the SSO Login Page
   if (!isLoggedIn) {
     return <LoginPage />;
   }
 
-  // Wadek 1 dedicated executive workspace
   if (currentRole === 'wadek1') {
     return (
       <Suspense fallback={<PageLoading />}>
@@ -84,7 +79,6 @@ const AppContent: React.FC = () => {
     );
   }
 
-  // Department accounts (SI, IF, TK) dedicated workspace (UC-03 & UC-04)
   if (
     currentRole === 'departemen_si' ||
     currentRole === 'departemen_if' ||
@@ -97,7 +91,6 @@ const AppContent: React.FC = () => {
     );
   }
 
-  // Standard Layout with pages for Admin and others
   const renderActivePage = () => {
     switch (activePage) {
       case 'dashboard_admin':
@@ -123,7 +116,6 @@ const AppContent: React.FC = () => {
       case 'approval_wadek':
         return <ApprovalWadekPage />;
       case 'jadwal_kuliah':
-        // Jadwal kuliah pribadi mahasiswa di luar scope (tanpa KRS)
         return currentRole === 'mahasiswa' ? <KetersediaanRuangPage /> : <JadwalTerpaduPage />;
       case 'audit_log':
       case 'riwayat_versi':

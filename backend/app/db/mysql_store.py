@@ -620,7 +620,6 @@ class MySQLDataStore:
             "TK": ("KADEP_TK", "SUPERADMIN"),
         }
         roles = role_map.get(dept.upper(), ("SUPERADMIN",))
-        # Utamakan akun departemen (Kadep); SUPERADMIN hanya cadangan bila akun departemen belum ada.
         uid = None
         for role in roles:
             cursor.execute(
@@ -929,7 +928,6 @@ class MySQLDataStore:
         if row:
             return int(row["id_dosen"])
 
-        # Buat entri dosen baru agar relasi pengampu_kelas tersimpan di database
         import re
         import hashlib
 
@@ -1147,7 +1145,6 @@ class MySQLDataStore:
                     new_id_kelas = int(cursor.lastrowid)
 
                 self._sync_pengampu_kelas(cursor, new_id_kelas, id_prodi, item.lecturer_names, item.lecturer_ids)
-                # Pelaku log = akun yang login; tanpa sesi, dicatat atas nama departemen pemilik kelas
                 actor_id = (
                     self._resolve_actor_by_email_or_dept(cursor, actor_email, dept) if actor_email else id_pengaju
                 )
@@ -1334,9 +1331,6 @@ class MySQLDataStore:
             subprocess.run(["node", seed_script], cwd=self._root_dir(), check=True)
         return len(self.get_classes())
 
-    # -----------------------------------------------------------------
-    # Manajemen Ruang Fisik (MySQL tabel `ruang`)
-    # -----------------------------------------------------------------
     def get_rooms_raw(self) -> List[Dict[str, Any]]:
         conn = get_db_connection()
         try:
@@ -1424,8 +1418,6 @@ class MySQLDataStore:
                 raise ValueError("Nama gedung maksimal 100 karakter.")
             out["gedung"] = gedung
 
-        # Lantai & kapasitas: angka bulat, tidak boleh 0, dalam batas.
-        # Kapasitas wajib saat tambah; lantai boleh kosong (diambil dari nama ruang, mis. "2.7" -> 2).
         for key, keys, label, lo, hi in (
             ("lantai", ("lantai", "floor"), "Lantai", 1, 2),
             ("kapasitas", ("kapasitas", "capacity"), "Kapasitas", 1, 100),
@@ -1562,7 +1554,6 @@ class MySQLDataStore:
                     return None
                 db_id = int(existing["id_ruang"])
 
-                # Gedung / nama / lantai berubah -> bentuk ulang kode ruang dari gedung + nama
                 if any(k in data for k in ("gedung", "nama_ruang", "lantai")):
                     data.update(self._room_identity(
                         data.get("gedung", existing["gedung"]),
@@ -1570,7 +1561,6 @@ class MySQLDataStore:
                         data.get("lantai"),
                     ))
 
-                # Kode ruang unik: tolak bila sudah dipakai ruang lain
                 if "kode_ruang" in data and data["kode_ruang"] != existing["kode_ruang"]:
                     cursor.execute(
                         "SELECT id_ruang FROM ruang WHERE kode_ruang = %s AND id_ruang <> %s LIMIT 1;",
@@ -1632,9 +1622,6 @@ class MySQLDataStore:
         finally:
             conn.close()
 
-    # -----------------------------------------------------------------
-    # Generator Jadwal CP-SAT + Penyimpanan ke `jadwal_versi` & `jadwal_kuliah`
-    # -----------------------------------------------------------------
     def _build_course_inputs(
         self,
         department: Optional[str] = None,
@@ -1745,7 +1732,6 @@ class MySQLDataStore:
                 if gid not in groups_map:
                     groups_map[gid] = StudentGroup(id=gid, name=gid, department=c.department, semester=c.semester)
 
-        # Terapkan preferensi_dosen (WAJIB -> unavailable_slot_ids, HINDARI -> time_preferences)
         if pref_rows and lecturers_map:
             lects_by_name = {lect.name.strip().lower(): lect for lect in lecturers_map.values()}
             for pr in pref_rows:
@@ -1881,7 +1867,6 @@ class MySQLDataStore:
         if result.status not in ("OPTIMAL", "FEASIBLE"):
             return result
 
-        # Simpan ke MySQL (jadwal_versi + jadwal_kuliah + proses_optimasi)
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
@@ -1932,7 +1917,6 @@ class MySQLDataStore:
                     if db_ruang_id in room_lookup:
                         sc.building = room_lookup[db_ruang_id]["building"]
 
-                # Catat ke konfigurasi_algoritma & proses_optimasi
                 cfg_name = f"CP-SAT #{next_ver}"
                 cursor.execute(
                     """
@@ -2034,7 +2018,6 @@ class MySQLDataStore:
                 start_daily = idx
                 break
         else:
-            # Pilih slot terdekat berdasarkan jam mulai
             try:
                 hh, mm = [int(x) for x in start_time.split(":")[:2]]
                 req_min = hh * 60 + mm
@@ -2243,7 +2226,6 @@ class MySQLDataStore:
         )
         rev_row = cursor.fetchone()
 
-        # Kelas tanpa ruang dan kelas yang dibatalkan tidak ikut dijadwalkan, jadi tidak dihitung
         cursor.execute("SELECT COUNT(*) AS total FROM kelas WHERE status_kelas NOT IN ('NON_RUANG', 'DIBATALKAN');")
         total_active = int(cursor.fetchone()["total"])
 
@@ -2353,9 +2335,6 @@ class MySQLDataStore:
     def get_latest_schedule(self) -> Optional[SolverResultOutput]:
         return self.get_schedule_by_version(version_id=None)
 
-    # -----------------------------------------------------------------
-    # Workflow Persetujuan Wakil Dekan I & Publikasi Resmi
-    # -----------------------------------------------------------------
     def _get_target_versi_id(self, cursor, version_id: Optional[int] = None) -> int:
         if version_id is not None:
             cursor.execute("SELECT id_versi FROM jadwal_versi WHERE id_versi = %s LIMIT 1;", (int(version_id),))
@@ -2507,7 +2486,6 @@ class MySQLDataStore:
                 if not approved and not note.strip():
                     raise ValueError("Catatan revisi wajib diisi saat mengembalikan draf ke Admin.")
 
-                # Tandai catatan revisi aktif sebelumnya sebagai SELESAI (audit history tetap terjaga)
                 cursor.execute(
                     """
                     UPDATE deteksi_bentrok db
@@ -2778,7 +2756,6 @@ class MySQLDataStore:
             "history": history,
         }
 
-    # ── Log aktivitas pengguna: disimpan di berkas server (bukan tabel), pelaku dari sesi login ──
     def add_activity_log(
         self,
         actor_email: str,
@@ -3409,9 +3386,6 @@ class MySQLDataStore:
         finally:
             conn.close()
 
-    # -----------------------------------------------------------------
-    # Validasi Jadwal & Sinkronisasi Tabel `deteksi_bentrok` (UC-08)
-    # -----------------------------------------------------------------
     def _sync_and_build_validation(self, cursor, id_versi: int) -> Dict[str, Any]:
         cursor.execute(
             """
@@ -3438,7 +3412,6 @@ class MySQLDataStore:
             for r in cursor.fetchall()
         ]
 
-        # Kelas tanpa ruang dan kelas yang dibatalkan tidak ikut dijadwalkan, jadi tidak dihitung
         cursor.execute("SELECT COUNT(*) AS total FROM kelas WHERE status_kelas NOT IN ('NON_RUANG', 'DIBATALKAN');")
         total_active = int(cursor.fetchone()["total"])
 
@@ -3539,7 +3512,6 @@ class MySQLDataStore:
                 }
             )
 
-        # Tandai baris deteksi_bentrok lama yang sudah tidak bentrok sebagai TERATASI
         snap_by_id = {int(s["item_id"]): s for s in snapshot}
         resolved_history: List[Dict[str, Any]] = []
         for key, row in existing_by_key.items():
@@ -3592,7 +3564,6 @@ class MySQLDataStore:
                     }
                 )
 
-        # Sertakan catatan revisi aktif dari Wadek I jika ada
         for wn in wadek_notes:
             cur_st = (wn.get("status_bentrok") or "REVISI").upper()
             is_res = cur_st in ("TERATASI", "TOLERANSI_DITERIMA")
@@ -3939,9 +3910,6 @@ class MySQLDataStore:
         finally:
             conn.close()
 
-    # -----------------------------------------------------------------
-    # Modul 4: Kebutuhan Departemen (#70, #71, #72)
-    # -----------------------------------------------------------------
     def get_active_semester_info(self) -> Dict[str, Any]:
         conn = get_db_connection()
         try:
@@ -3997,7 +3965,6 @@ class MySQLDataStore:
                 }
             )
 
-        # Tambahkan referensi dosen dari CSV bila belum tercatat di tabel dosen
         for key, meta in self._csv_meta_by_key.items():
             _, csv_dept, _, _ = key
             if target_dept and csv_dept != target_dept:
@@ -4095,7 +4062,6 @@ class MySQLDataStore:
                 prodi_map = self._get_prodi_map(cursor)
                 id_prodi = prodi_map.get(dept, next(iter(prodi_map.values())))
                 actor_id = self._resolve_actor_by_email_or_dept(cursor, actor_email, dept)
-                # Departemen kelas ditentukan dari prodi pengajunya, jadi pengaju = akun departemen pemilik
                 id_pengaju = self._resolve_pengaju_for_dept(cursor, dept)
 
                 cursor.execute("SELECT id_mk FROM mata_kuliah WHERE kode_mk = %s LIMIT 1;", (code,))
@@ -4190,7 +4156,6 @@ class MySQLDataStore:
                             f"Kelas {code}-{lbl} ({cnt} mhs) di bawah kuota minimum ({kuota_min} mhs)."
                         )
 
-                # Simpan preferensi dosen (contoh: hindari Jumat siang) ke preferensi_dosen
                 if avoid_friday:
                     primary_dosen_id = self._resolve_or_create_dosen(cursor, primary_name, id_prodi)
                     if primary_dosen_id:
@@ -4273,7 +4238,6 @@ class MySQLDataStore:
                 dept = dept_row["kode_prodi"] if dept_row else "SI"
                 actor_id = self._resolve_actor_by_email_or_dept(cursor, actor_email, dept)
 
-                # Bersihkan item jadwal draf agar kelas batal tidak tersisa di jadwal aktif
                 cursor.execute("SELECT id_jadwal FROM jadwal_kuliah WHERE id_kelas = %s;", (id_kelas,))
                 jadwal_ids = [int(r["id_jadwal"]) for r in cursor.fetchall()]
                 if jadwal_ids:
@@ -4494,7 +4458,6 @@ class MySQLDataStore:
                 id_prodi = prodi_map.get(dept, next(iter(prodi_map.values())))
                 actor_id = self._resolve_actor_by_email_or_dept(cursor, actor_email, dept)
 
-                # Aktifkan kelas berstatus DRAFT milik departemen menjadi TERBUKA
                 cursor.execute(
                     """
                     UPDATE kelas k
@@ -4561,7 +4524,6 @@ class MySQLDataStore:
         total_occupied_overall = 0
         overload_classes_count = 0
 
-        # Matrix pemakaian per hari dan sesi untuk analisis jam sibuk
         time_slot_occupancy: Dict[Tuple[str, str], int] = {}
         day_occupancy: Dict[str, int] = {d: 0 for d in days_to_eval}
 
@@ -4587,7 +4549,6 @@ class MySQLDataStore:
                     raw_rtype = "Teori"
             rtype = raw_rtype
 
-            # Ambil semua kelas yang menggunakan ruang ini
             assigned = [
                 sc for sc in scheduled_classes
                 if (str(sc.get("room_id")) == rid or sc.get("room_code") == rcode)
@@ -4602,7 +4563,6 @@ class MySQLDataStore:
             for d in days_to_eval:
                 for d_idx, (st, en) in enumerate(SLOT_TIMES):
                     time_lbl = f"{st} - {en}"
-                    # Cek bentrok / alokasi pada slot ini
                     slot_cls = next(
                         (
                             sc for sc in assigned
@@ -4642,7 +4602,6 @@ class MySQLDataStore:
                             "lecturer_names": list(slot_cls.get("lecturer_names") or []),
                             "enrolled_count": enrolled,
                             "capacity": cap,
-                            # Jam kuliah sebenarnya (bukan jam slot)
                             "class_start_time": slot_cls.get("start_time"),
                             "class_end_time": slot_cls.get("end_time"),
                         })
@@ -4694,7 +4653,6 @@ class MySQLDataStore:
                 "slots": room_slots,
             })
 
-        # Hitung statistik per gedung
         buildings_dict: Dict[str, Dict[str, Any]] = {}
         for itm in room_items:
             bld = itm["building"]
@@ -4725,7 +4683,6 @@ class MySQLDataStore:
                 "average_utilization_percentage": round(data["util_sum"] / cnt, 1) if cnt > 0 else 0.0,
             })
 
-        # Analisis Jam Sibuk (Peak Hours)
         peak_hours_list: List[Dict[str, Any]] = []
         num_rooms = max(1, len(room_items))
         for (d, t_lbl), occ in sorted(time_slot_occupancy.items()):
@@ -4738,7 +4695,6 @@ class MySQLDataStore:
             })
         peak_hours_list.sort(key=lambda x: x["occupied_rooms_count"], reverse=True)
 
-        # Temukan hari & waktu paling sibuk / lengang
         busiest_day = max(day_occupancy.items(), key=lambda x: x[1])[0] if day_occupancy and max(day_occupancy.values()) > 0 else "-"
         quietest_day = min(day_occupancy.items(), key=lambda x: x[1])[0] if day_occupancy else "-"
         busiest_time = peak_hours_list[0]["time_label"] if peak_hours_list else "-"
@@ -4790,7 +4746,6 @@ class MySQLDataStore:
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
-                # 1. Ambil data ruang fisik
                 cursor.execute(
                     """
                     SELECT r.id_ruang, r.kode_ruang, r.nama_ruang,
@@ -4802,7 +4757,6 @@ class MySQLDataStore:
                 )
                 raw_rooms = cursor.fetchall()
 
-                # Filter ruangan
                 filtered_raw_rooms = []
                 for r in raw_rooms:
                     r_gedung = (r["gedung"] or "").strip()
@@ -4818,7 +4772,6 @@ class MySQLDataStore:
                             continue
                     filtered_raw_rooms.append(r)
 
-                # 2. Ambil versi jadwal
                 if version_id:
                     cursor.execute(
                         """
@@ -4867,7 +4820,6 @@ class MySQLDataStore:
                     )
                     jk_rows = cursor.fetchall()
 
-                    # Ambil nama dosen pengampu
                     k_ids = list({int(r["id_kelas"]) for r in jk_rows if r["id_kelas"]})
                     lect_map: Dict[int, List[str]] = {}
                     if k_ids:
@@ -4918,7 +4870,6 @@ class MySQLDataStore:
             conn.close()
 
         if tanggal:
-            # Jadwal nyata per tanggal (impor lokal untuk menghindari impor melingkar)
             from app import pertemuan_service
 
             occ = pertemuan_service.get_okupansi_tanggal(tanggal)

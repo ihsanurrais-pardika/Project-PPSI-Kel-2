@@ -4,7 +4,6 @@ import { apiService, type RuangTersediaResponse } from '../services/api';
 import { clampSearchDate, dayNameOf, formatDdMmYyyy, isBeforeToday, todayIso } from '../utils/weekDates';
 import { InputJam, PesanKolom, cekJamMulaiDurasi, formatJamSah, type InputJamHandle } from './PilihJam';
 
-/** Pertemuan yang akan dipindahkan ke jadwal pengganti. */
 export interface PertemuanTarget {
   idJadwal: number;
   pertemuanKe: number;
@@ -12,18 +11,14 @@ export interface PertemuanTarget {
   name: string;
   classLabel: string;
   sks: number;
-  /** Jumlah mahasiswa peserta kelas (dipakai sebagai kapasitas minimum ruang) */
   enrolled: number;
   roomCode: string;
-  /** Tanggal pertemuan semula (YYYY-MM-DD) */
   tanggalAsli?: string;
   jamMulai: string;
   jamSelesai: string;
-  /** Pertemuan ini sudah punya jadwal pengganti (data di atas = jadwal pengganti saat ini) */
   isPengganti?: boolean;
 }
 
-// Jam kuliah 07:30–17:40, 1 SKS = 50 menit, ishoma 12:30–13:30
 export const MENIT_PER_SKS = 50;
 export const JAM_KULIAH_MULAI = 7 * 60 + 30;
 export const JAM_KULIAH_SELESAI = 17 * 60 + 40;
@@ -37,11 +32,9 @@ export const toMenit = (t: string) => {
 export const toJam = (min: number) =>
   `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-/** Jam selesai = jam mulai + SKS × 50 menit. */
 export const jamSelesaiDariSks = (jamMulai: string, sks: number) =>
   toJam(toMenit(jamMulai) + Math.max(1, sks || 1) * MENIT_PER_SKS);
 
-/** Pesan galat bila rentang waktu pengganti tidak valid; null bila valid. */
 export const validasiRentangPengganti = (jamMulai: string, jamSelesai: string): string | null =>
   cekJamMulaiDurasi(jamMulai, toMenit(jamSelesai) - toMenit(jamMulai)) ?? null;
 
@@ -80,7 +73,6 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
   const [rooms, setRooms] = useState<Ruang[]>([]);
   const [selected, setSelected] = useState<Ruang | null>(null);
 
-  // Kapasitas minimum: awalnya = jumlah mahasiswa kelas, boleh dinaikkan tapi tidak boleh kurang
   const pesertaKelas = Math.max(0, course.enrolled || 0);
   const [capacityText, setCapacityText] = useState(String(pesertaKelas));
   const minCapacity = Number(capacityText) || 0;
@@ -92,12 +84,9 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
   };
   const durasi = Math.max(1, course.sks || 1) * MENIT_PER_SKS;
   const timeEnd = useMemo(
-    // Jam selesai hanya diisi bila jam mulai sudah benar (dalam jam kuliah, tidak lewat 17:40 / ishoma),
-    // agar tidak muncul jam yang tidak masuk akal seperti 25:10
     () => (cekJamMulaiDurasi(timeStart, durasi) ? '' : jamSelesaiDariSks(timeStart, course.sks)),
     [timeStart, course.sks, durasi]
   );
-  // Peringatan per kolom, langsung saat nilai dipilih
   const [fieldErrors, setFieldErrors] = useState<{ date?: string; start?: string; capacity?: string }>({});
   const startRef = useRef<InputJamHandle>(null);
   const cekTanggal = (v: string): string | undefined => {
@@ -112,7 +101,6 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
     setError(null);
     const err = cekJamMulaiDurasi(v, durasi);
     setFieldErrors((f) => ({ ...f, start: err }));
-    // Jam tidak valid: langsung arahkan kursor ke kotak jam agar pengguna mengisi jam baru
     if (err && v) startRef.current?.focus();
   };
   const dayName = dayNameOf(date);
@@ -158,7 +146,6 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
     }
   };
 
-  // Batalkan jadwal pengganti: pertemuan kembali ke jadwal semula
   const handleCancelReplacement = async () => {
     setIsBusy(true);
     try {
@@ -213,7 +200,6 @@ export const JadwalPenggantiModal: React.FC<Props> = ({ course, userEmail, onSav
       aria-labelledby="jadwal-pengganti-title"
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
-        {/* Header */}
         <div className="bg-[#082c78] text-white px-5 py-4 flex items-start justify-between gap-4 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center shrink-0">

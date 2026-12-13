@@ -70,14 +70,12 @@ class InMemoryDataStore:
     def _init_rooms(self):
         """Inisialisasi inventaris ruangan resmi FTI."""
         self.rooms = [
-            # Lantai 1 (Aksesibel / Ramah Disabilitas)
             Room(id="r-101", name="G-101 (Teori)", capacity=60, room_type=RoomType.TEORI.value, floor=1, features=["AC", "Proyektor", "Akses Datar"]),
             Room(id="r-102", name="G-102 (Teori Besar)", capacity=70, room_type=RoomType.TEORI.value, floor=1, features=["Dual Proyektor", "AC", "Akses Datar"]),
             Room(id="r-lab-soft-1", name="Lab Software 1 (Lab Terpadu)", capacity=50, room_type=RoomType.LAB.value, floor=1, features=["50 PC Workstation", "LAN Gigabit", "AC"]),
             Room(id="r-lab-soft-2", name="Lab Software 2", capacity=50, room_type=RoomType.LAB.value, floor=1, features=["50 PC Workstation", "AC"]),
             Room(id="r-lab-dasar", name="Lab Komputer Dasar FTI", capacity=60, room_type=RoomType.LAB.value, floor=1, features=["60 PC Workstation", "AC", "Dual Proyektor"]),
 
-            # Lantai 2
             Room(id="r-201", name="G-201 (Teori)", capacity=60, room_type=RoomType.TEORI.value, floor=2, features=["AC", "Proyektor"]),
             Room(id="r-202", name="G-202 (Teori)", capacity=55, room_type=RoomType.TEORI.value, floor=2, features=["AC", "Proyektor"]),
             Room(id="r-203", name="G-203 (Teori Multimedia)", capacity=50, room_type=RoomType.TEORI.value, floor=2, features=["Smart TV", "AC"]),
@@ -85,7 +83,6 @@ class InMemoryDataStore:
             Room(id="r-205", name="G-205 (Teori)", capacity=45, room_type=RoomType.TEORI.value, floor=2, features=["AC", "Proyektor"]),
             Room(id="r-sem-fti", name="Seminar FTI", capacity=100, room_type=RoomType.TEORI.value, floor=2, features=["Hybrid Conference", "AC Sentral"]),
 
-            # Lantai 3
             Room(id="r-301", name="G-301 (Ruang Teater)", capacity=75, room_type=RoomType.TEORI.value, floor=3, features=["Sound System", "AC"]),
             Room(id="r-302", name="G-302 (Teori)", capacity=60, room_type=RoomType.TEORI.value, floor=3, features=["AC", "Proyektor"]),
             Room(id="r-303", name="G-303 (Teori)", capacity=50, room_type=RoomType.TEORI.value, floor=3, features=["AC", "Proyektor"]),
@@ -143,7 +140,6 @@ class InMemoryDataStore:
                 if not l_names and row.get("lecturer_names"):
                     l_names = [row["lecturer_names"].strip()]
 
-                # Catat Dosen
                 for lid, lname in zip(l_ids, l_names):
                     if lid not in self.lecturers:
                         self.lecturers[lid] = Lecturer(
@@ -151,7 +147,6 @@ class InMemoryDataStore:
                             name=lname,
                             department=row.get("department", "FTI"),
                         )
-                # Sisanya jika l_ids lebih banyak
                 for lid in l_ids:
                     if lid not in self.lecturers:
                         self.lecturers[lid] = Lecturer(
@@ -160,7 +155,6 @@ class InMemoryDataStore:
                             department=row.get("department", "FTI"),
                         )
 
-                # Catat Rombel
                 r_key = row.get("rombel_key", "").strip()
                 if r_key and r_key not in self.groups:
                     self.groups[r_key] = StudentGroup(
@@ -254,7 +248,6 @@ class InMemoryDataStore:
                 or any(q in l.lower() for l in c.lecturer_names)
             ]
 
-        # Urutkan berdasarkan prodi, semester, kode MK, kelas
         result.sort(key=lambda x: (x.department, x.semester, x.course_code, x.class_label))
         return result
 
@@ -351,7 +344,6 @@ class InMemoryDataStore:
         Menjalankan engine CP-SAT langsung dari data in-memory.
         100% CP-SAT murni, TANPA Database, TANPA Algoritma Genetika.
         """
-        # Saring kelas yang membutuhkan ruangan dan tidak dibatalkan
         filtered_classes = [
             c for c in self.classes.values()
             if c.requires_room
@@ -375,11 +367,8 @@ class InMemoryDataStore:
         if max_classes and len(filtered_classes) > max_classes:
             filtered_classes = filtered_classes[:max_classes]
 
-        # Konversi ke CourseClass domain models
         course_classes: List[CourseClass] = []
         for c in filtered_classes:
-            # Durasi: Di FTI, 1 SKS lab = 1 slot (100m) atau 2 SKS teori = 1-2 slot
-            # Untuk menjaga keterjadwalan yang pas, SKS 1-2 = 1 slot; SKS 3-4 = 2 slot
             slot_duration = 2 if c.sks >= 3 else 1
 
             r_type = RoomType.LAB.value if "lab" in c.room_type_needed.lower() else RoomType.TEORI.value
@@ -405,7 +394,6 @@ class InMemoryDataStore:
                 )
             )
 
-        # Siapkan service CP-SAT
         cfg = config or SolverConfig(
             max_time_in_seconds=30.0,
             num_search_workers=8,
@@ -414,7 +402,6 @@ class InMemoryDataStore:
         )
         wt = weights or ObjectiveWeights(w_gap=10, w_pref=4, w_spread=3, w_waste=1)
 
-        # Lengkapi lecturer dan group records untuk kelas-kelas ini
         needed_lecturers: Dict[str, Lecturer] = {}
         needed_groups: Dict[str, StudentGroup] = {}
 
@@ -988,9 +975,6 @@ class InMemoryDataStore:
         report["message"] = f"Berhasil memperbaiki {len(planned)} bentrok secara otomatis."
         return report
 
-    # -----------------------------------------------------------------
-    # Modul 4: Kebutuhan Departemen (Lecturers, Offerings, Quota, Logs)
-    # -----------------------------------------------------------------
     def _log_need_change(
         self,
         dept: str,
@@ -1363,5 +1347,4 @@ class InMemoryDataStore:
 
 
 
-# Singleton instance
 data_store = InMemoryDataStore()

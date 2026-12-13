@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 class ClassItem(BaseModel):
     id: str
     course_code: str
-    department: str  # 'TK', 'SI', 'IF'
+    department: str
     semester: int
     name: str
     class_label: str

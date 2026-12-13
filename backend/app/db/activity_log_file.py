@@ -32,7 +32,7 @@ def _read_all() -> List[Dict[str, Any]]:
             try:
                 items.append(json.loads(line))
             except json.JSONDecodeError:
-                continue  # baris rusak (mis. terpotong) dilewati
+                continue
     return items
 
 
@@ -67,7 +67,7 @@ def add_activity_log(
 def get_activity_logs(limit: int = 100, actor_email: Optional[str] = None) -> List[Dict[str, Any]]:
     with _lock:
         items = _read_all()
-    items.reverse()  # terbaru lebih dulu
+    items.reverse()
     if actor_email:
         target = actor_email.strip().lower()
         items = [it for it in items if (it.get("actor_email") or "").lower() == target]

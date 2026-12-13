@@ -10,7 +10,6 @@ import sys
 import os
 import pytest
 
-# Pastikan backend ada di path
 backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
@@ -19,7 +18,6 @@ from app.main import app, get_store
 from app.tests.klien_peran import KlienPeran
 from app.db.memory_store import data_store
 
-# Override dependency agar pakai InMemoryDataStore (bukan MySQL)
 app.dependency_overrides[get_store] = lambda: data_store
 client = KlienPeran(app, "admin")
 
@@ -29,7 +27,7 @@ class TestRoomUtilizationEndpoint:
 
     def setup_method(self):
         data_store.reset_to_csv()
-        data_store.latest_schedule_result = None  # cegah sisa jadwal dari test file lain
+        data_store.latest_schedule_result = None
 
     def test_utilization_returns_200(self):
         """Endpoint harus mengembalikan status 200."""
@@ -111,9 +109,7 @@ class TestRoomUtilizationEndpoint:
         all_slots = resp_all.json()["summary"]["total_slots_available"]
         senin_slots = resp_senin.json()["summary"]["total_slots_available"]
 
-        # 1 hari (Senin) punya lebih sedikit slot daripada semua 5 hari
         assert senin_slots < all_slots
-        # 1 hari = total_rooms * 6 slots
         total_rooms = resp_senin.json()["summary"]["total_rooms"]
         assert senin_slots == total_rooms * 6
 
@@ -123,7 +119,6 @@ class TestRoomUtilizationEndpoint:
         rooms = response.json()["rooms"]
 
         for r in rooms:
-            # Building bisa 'Gedung H' atau 'H'
             assert "H" in r["building"].upper(), f"Room {r['room_code']} has building {r['building']}"
 
     def test_utilization_slots_per_room(self):
@@ -131,7 +126,6 @@ class TestRoomUtilizationEndpoint:
         response = client.get("/api/rooms/utilization")
         rooms = response.json()["rooms"]
         for r in rooms:
-            # Default: 5 hari * 6 slot = 30 slots
             assert len(r["slots"]) == 30, f"Room {r['room_code']} has {len(r['slots'])} slots, expected 30"
 
     def test_utilization_slots_per_room_filtered_day(self):
@@ -147,7 +141,7 @@ class TestRoomStatisticsEndpoint:
 
     def setup_method(self):
         data_store.reset_to_csv()
-        data_store.latest_schedule_result = None  # cegah sisa jadwal dari test file lain
+        data_store.latest_schedule_result = None
 
     def test_statistics_returns_200(self):
         """Endpoint harus mengembalikan status 200."""
@@ -236,7 +230,7 @@ class TestRoomUtilizationWithSchedule:
                     class_label="A",
                     department="SI",
                     semester=5,
-                    size=55,  # Overload: 55 > 50 (kapasitas r-203)
+                    size=55,
                     duration=1,
                     sks=2,
                     room_id="r-203",
@@ -278,7 +272,6 @@ class TestRoomUtilizationWithSchedule:
         summary = data["summary"]
         rooms = data["rooms"]
 
-        # Hitung occupied dari per-room data
         occupied_from_rooms = sum(r["occupied_slots_count"] for r in rooms)
         assert summary["total_occupied_slots"] == occupied_from_rooms
 

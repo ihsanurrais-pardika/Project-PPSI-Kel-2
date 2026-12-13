@@ -3,11 +3,6 @@ const path = require('node:path');
 
 const DEFAULT_CSV_PATH = path.resolve(__dirname, '..', 'classes_fti_ganjil_2026-v2.csv');
 
-/**
- * Parse RFC-4180 CSV text (handles UTF-8 BOM, CRLF/LF, and quoted commas).
- * @param {string} content
- * @returns {Array<Record<string, string>>}
- */
 function parseCsv(content) {
   const clean = content.replace(/^\uFEFF/, '');
   const records = [];
@@ -79,10 +74,6 @@ function parsePositiveInt(value, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
-/**
- * Determine owning ProgramStudi code ('SI', 'IF', 'TK') for MataKuliah.
- * Shared MKU courses are flagged via lintas_prodi = true while referencing a valid ProgramStudi.
- */
 function resolveCourseProdiCode(courseCode, rawDepartment) {
   const code = courseCode.toUpperCase();
   if (/^(CCE|SCE|ECS|SSC)/.test(code)) return 'TK';
@@ -115,14 +106,9 @@ function normalizeCourseName(courseCode, namesSeen) {
   if (courseCode.toUpperCase() === 'MWU60101') {
     return 'Pendidikan Agama';
   }
-  // Prefer the most descriptive name when minor variations exist across departments.
   return [...namesSeen].sort((a, b) => b.length - a.length || a.localeCompare(b))[0];
 }
 
-/**
- * Select, deduplicate, and normalize unique MataKuliah entities from class-level CSV rows.
- * @param {Array<Record<string, string>>} rows
- */
 function selectMataKuliah(rows) {
   const grouped = new Map();
   for (const row of rows) {
@@ -151,7 +137,6 @@ function selectMataKuliah(rows) {
       multiDeptCodes.push(kodeMk);
     }
 
-    // Prioritize canonical mandatory non-transition offering, then earliest semester.
     const sortedCandidates = [...group].sort((a, b) => {
       const aCanon = parseBool(a.is_mandatory) && !parseBool(a.is_transition_course) ? 0 : 1;
       const bCanon = parseBool(b.is_mandatory) && !parseBool(b.is_transition_course) ? 0 : 1;
@@ -185,12 +170,6 @@ function selectMataKuliah(rows) {
   };
 }
 
-/**
- * Select and normalize class offering (Kelas) records from CSV rows.
- * Ensures kode_kelas is unique per (semester, kode_mk) even when MKU or transition classes share labels.
- * @param {Array<Record<string, string>>} rows
- * @param {number} academicYearStart
- */
 function selectKelas(rows, academicYearStart = 2026) {
   const labelCounts = new Map();
   for (const row of rows) {
@@ -204,7 +183,6 @@ function selectKelas(rows, academicYearStart = 2026) {
     const collisionKey = `${kodeMk}::${classLabel}`;
     const hasCollision = (labelCounts.get(collisionKey) || 0) > 1;
 
-    // For colliding labels (e.g. MWU60104-TK-A vs SI-A, DSI61116-S3-A vs S5-A), keep suffix from row.id.
     const idPrefix = `${kodeMk}-`;
     const suffix = row.id.startsWith(idPrefix) ? row.id.slice(idPrefix.length) : row.id;
     const kodeKelas = hasCollision ? suffix : classLabel;

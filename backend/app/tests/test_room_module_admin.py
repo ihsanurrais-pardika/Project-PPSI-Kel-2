@@ -64,7 +64,6 @@ def _next_weekday(start: date) -> date:
     return d
 
 
-# ── Validasi data ruang (tambah & edit) ───────────────────────────────────────
 class TestRoomPayloadValidation:
     normalize = staticmethod(MySQLDataStore._normalize_room_payload)
 
@@ -172,7 +171,6 @@ class TestAccessibleFlag:
         assert self.read({"code": "H-1.1"}) is None
 
 
-# ── Pemetaan galat route tambah/edit ruang ────────────────────────────────────
 class _FakeRoomStore:
     def add_room(self, payload):
         raise ValueError("Kode ruang H-1.8 sudah terdaftar.")
@@ -201,7 +199,6 @@ class TestRoomPayloadApi:
         ],
     )
     def test_add_room_invalid_numbers(self, body, pesan):
-        # Validasi terjadi sebelum koneksi database dibuka
         r = client.post("/api/rooms", json=body)
         assert r.status_code == 400
         assert r.json()["detail"] == pesan
@@ -228,7 +225,6 @@ class TestRoomRoutesErrors:
         assert r.status_code == 400
 
 
-# ── Cari ruang kosong: validasi masukan (sebelum query database) ─────────────
 class TestFindAvailableRoomsValidation:
     def test_requires_date_or_day(self):
         r = client.get("/api/rooms/available", params={"jam_mulai": "07:30", "jam_selesai": "09:10"})
@@ -270,13 +266,12 @@ class TestFindAvailableRoomsValidation:
             pertemuan_service._validate_window(past, "07:30", "09:10")
 
 
-# ── Slot matriks 50 menit (sama dengan heatmap) ───────────────────────────────
 class TestMatrixSlots:
     def test_eleven_fifty_minute_slots_with_ishoma(self):
         assert len(MATRIX_SESSIONS) == 11
         starts = [s for _, s, _ in MATRIX_SESSIONS]
         assert starts[0] == "07:30" and MATRIX_SESSIONS[-1][2] == "17:40"
-        assert "12:30" not in starts  # ishoma 12:30-13:30 bukan slot kuliah
+        assert "12:30" not in starts
         assert "13:30" in starts
 
     def test_builder_marks_free_and_lists_overlapping_classes(self):
@@ -295,13 +290,12 @@ class TestMatrixSlots:
         wb = load_workbook(io.BytesIO(content))
         assert wb.sheetnames[0] == "Selasa 01-12-2026"
         ws = wb["Selasa 01-12-2026"]
-        slot_0910 = ws.cell(row=5, column=4 + 2).value  # slot 3: 09:10-10:00
+        slot_0910 = ws.cell(row=5, column=4 + 2).value
         assert "Machine Learning" in slot_0910 and "Aljabar Linier" in slot_0910
-        assert ws.cell(row=5, column=4 + 6).value == "Kosong"  # slot 7: 13:30-14:20
+        assert ws.cell(row=5, column=4 + 6).value == "Kosong"
         assert ws.cell(row=5, column=4 + len(MATRIX_SESSIONS)).value == "4/11"
 
 
-# ── Ekspor & penanda perubahan (InMemoryDataStore) ────────────────────────────
 class TestExportsAndFingerprint:
     def test_export_rooms_excel(self, memory_store):
         r = client.get("/api/rooms/export-excel")

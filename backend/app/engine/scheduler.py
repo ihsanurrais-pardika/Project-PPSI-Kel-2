@@ -230,7 +230,6 @@ class CPSATSchedulerService:
             cand_breakdown = evaluate_assignments(
                 cand_assignments, courses, rooms, slots, lecturers, groups, self.weights
             )
-            # Terima solusi jika sebelumnya masih ada pelanggaran keras atau penaltinya membaik/setara
             if best_violations or (
                 cand_breakdown.total_weighted_penalty <= best_breakdown.total_weighted_penalty
             ):
@@ -282,7 +281,6 @@ class CPSATSchedulerService:
         """
         start_wall_time = time.time()
 
-        # 1. Jalankan Analisis Diagnostik Pra-Jadwal (Pre-Flight Diagnostics)
         diagnostics = ScheduleDiagnostics.run_preflight_checks(
             courses=courses,
             rooms=rooms,
@@ -291,7 +289,6 @@ class CPSATSchedulerService:
             groups=groups,
         )
 
-        # Fallback bila ortools tidak tersedia atau diblokir Windows Application Control
         if not ORTOOLS_AVAILABLE:
             return self._solve_fallback(
                 courses=courses,
@@ -353,7 +350,6 @@ class CPSATSchedulerService:
         )
         model.build(include_soft=False, hints=initial, allow_unplaced=True)
         solver = self._build_solver(time_limit_seconds, linearization_level=1)
-        # Model ini paling besar; jumlah worker dibatasi agar memori server tidak habis
         solver.parameters.num_search_workers = min(4, int(self.config.num_search_workers))
         if _STATUS_MAP.get(solver.Solve(model.model)) in ("OPTIMAL", "FEASIBLE"):
             found = model.extract_assignment_map(solver)
@@ -373,7 +369,6 @@ class CPSATSchedulerService:
     ) -> SolverResultOutput:
         total_budget = float(self.config.max_time_in_seconds)
 
-        # 2. Kasus kecil/menengah (<= 35 kelas): langsung 1-shot optimal global
         if len(courses) <= 35:
             model_wrapper = CPSATSchedulerModel(
                 courses=courses,
@@ -402,8 +397,6 @@ class CPSATSchedulerService:
                     diagnostics=diagnostics,
                 )
 
-        # 3. Skala penuh, atau kasus kecil yang tidak muat seluruhnya.
-        # Fase 1: susun jadwal bebas bentrok secepat mungkin
         deadline = max(
             start_wall_time + max(5.0, total_budget), time.time() + 5.0
         )
@@ -427,7 +420,6 @@ class CPSATSchedulerService:
                 time_limit_seconds=max(3.0, (deadline - time.time()) * 0.55),
             )
 
-        # Kelas yang belum mendapat tempat dilewati pada penyempurnaan berikutnya
         courses = [c for c in courses if c.id in best_assignments]
         phase1_model = CPSATSchedulerModel(
             courses=courses,
@@ -441,10 +433,8 @@ class CPSATSchedulerService:
             best_assignments, courses, rooms, slots, lecturers, groups, self.weights
         )
 
-        # Fase 2: Fix-and-Optimize LNS per departemen & high-waste polish
         if best_breakdown.total_weighted_penalty > 0 and (deadline - time.time()) >= 2.0:
             batches = self._build_lns_batches(courses)
-            # Tambahkan putaran kedua ringan bila waktu cukup longgar
             if (deadline - time.time()) >= 16.0:
                 batches.append(
                     self._select_high_penalty_batch(best_assignments, courses, rooms)
@@ -523,7 +513,6 @@ class CPSATSchedulerService:
         scheduled_classes: List[ScheduledClassOutput] = []
         waste_penalty = 0
 
-        # Urutkan kelas dari yang paling sulit (kapasitas besar, durasi panjang, aksesibilitas)
         sorted_courses = sorted(
             courses,
             key=lambda c: (
@@ -534,7 +523,6 @@ class CPSATSchedulerService:
         )
 
         for course in sorted_courses:
-            # Filter ruangan yang valid sesuai hard constraint
             candidate_rooms = [
                 r
                 for r in rooms
@@ -545,7 +533,6 @@ class CPSATSchedulerService:
                     or r.room_type == course.required_room_type
                 )
             ]
-            # Urutkan ruangan berdasarkan sisa kursi terkecil
             candidate_rooms.sort(key=lambda r: (r.capacity - course.size, r.name))
 
             assigned = False
@@ -554,7 +541,6 @@ class CPSATSchedulerService:
                     break
                 for i in range(len(day_slots) - course.duration + 1):
                     window = day_slots[i : i + course.duration]
-                    # Pastikan slot berurutan dan tidak terblokir
                     if any(getattr(s, "is_blocked", False) for s in window):
                         continue
                     is_contiguous = all(
@@ -566,7 +552,6 @@ class CPSATSchedulerService:
 
                     slot_indices = [s.index for s in window]
 
-                    # Cek ketersediaan dosen & larangan slot dosen
                     lecturer_conflict = False
                     for lid in course.lecturer_ids:
                         lect = lecturers_map.get(lid)
@@ -580,7 +565,6 @@ class CPSATSchedulerService:
                     if lecturer_conflict:
                         continue
 
-                    # Cek ketersediaan rombel mahasiswa
                     group_conflict = False
                     for gid in course.student_group_ids:
                         for s_idx in slot_indices:
@@ -592,12 +576,10 @@ class CPSATSchedulerService:
                     if group_conflict:
                         continue
 
-                    # Cari ruang yang kosong pada semua slot dalam window
                     for room in candidate_rooms:
                         if any((room.id, s_idx) in used_room_slots for s_idx in slot_indices):
                             continue
 
-                        # Alokasikan
                         for s_idx in slot_indices:
                             used_room_slots.add((room.id, s_idx))
                             for lid in course.lecturer_ids:

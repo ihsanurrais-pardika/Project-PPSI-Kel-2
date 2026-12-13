@@ -2,15 +2,10 @@ import React from 'react';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDaysIso, formatDdMmYyyy, type MingguKuliah } from '../utils/weekDates';
 
-/**
- * Pemilih minggu perkuliahan: [‹] [Minggu ke-N · 30 Nov – 4 Des ▾] [›]
- * Dipakai bersama oleh halaman Jadwal dan Ketersediaan Ruang.
- */
 export const WeekPicker: React.FC<{
   weekStart: string;
   weeks: MingguKuliah[];
   onChange: (weekStart: string) => void;
-  /** 'md' = tinggi 36px, menyamai bar Ketersediaan Ruang */
   size?: 'sm' | 'md';
 }> = ({ weekStart, weeks, onChange, size = 'sm' }) => {
   const h = size === 'md' ? 'h-9' : 'h-8';

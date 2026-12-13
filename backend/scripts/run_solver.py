@@ -28,9 +28,6 @@ from app.engine.scheduler import CPSATSchedulerService
 
 
 def generate_fti_dataset():
-    # -------------------------------------------------------------
-    # 1. Slot Waktu (5 Hari x 6 Slot = 30 Slot Seminggu)
-    # -------------------------------------------------------------
     days = [Day.SENIN.value, Day.SELASA.value, Day.RABU.value, Day.KAMIS.value, Day.JUMAT.value]
     time_labels = [
         "08:00 - 09:40",
@@ -56,9 +53,6 @@ def generate_fti_dataset():
             )
             idx += 1
 
-    # -------------------------------------------------------------
-    # 2. Ruangan Kuliah & Laboratorium
-    # -------------------------------------------------------------
     rooms = [
         Room(id="r_201", name="R. Kuliah 201", capacity=40, room_type=RoomType.TEORI.value, floor=2),
         Room(id="r_202", name="R. Kuliah 202", capacity=45, room_type=RoomType.TEORI.value, floor=2),
@@ -68,15 +62,12 @@ def generate_fti_dataset():
         Room(id="lab_jarkom", name="Lab Jaringan & IoT", capacity=35, room_type=RoomType.LAB.value, floor=1),
     ]
 
-    # -------------------------------------------------------------
-    # 3. Dosen Pengampu & Preferensi/Halangan Waktu
-    # -------------------------------------------------------------
     lecturers = [
         Lecturer(
             id="d_hasan",
             name="Prof. Dr. Ir. Hasan, M.T.",
             department="Sistem Informasi",
-            unavailable_slot_ids=["slot_jum_3", "slot_jum_4"],  # Rapat Senat Jumat Siang
+            unavailable_slot_ids=["slot_jum_3", "slot_jum_4"],
             time_preferences={"slot_sen_1": 5, "slot_jum_6": 10},
         ),
         Lecturer(
@@ -89,7 +80,7 @@ def generate_fti_dataset():
             id="d_budi",
             name="Budi Pratama, Ph.D.",
             department="Informatika",
-            unavailable_slot_ids=["slot_sen_1", "slot_sen_2"],  # Dinas Luar Senin Pagi
+            unavailable_slot_ids=["slot_sen_1", "slot_sen_2"],
             time_preferences={"slot_rab_6": 10},
         ),
         Lecturer(
@@ -122,9 +113,6 @@ def generate_fti_dataset():
         ),
     ]
 
-    # -------------------------------------------------------------
-    # 4. Kelompok Mahasiswa / Rombel / Angkatan
-    # -------------------------------------------------------------
     groups = [
         StudentGroup(id="g_si_22", name="SI Angkatan 2022 (Smt 5)", department="Sistem Informasi", semester=5),
         StudentGroup(id="g_si_23", name="SI Angkatan 2023 (Smt 3)", department="Sistem Informasi", semester=3),
@@ -134,11 +122,7 @@ def generate_fti_dataset():
         StudentGroup(id="g_tk_23", name="TK Angkatan 2023 (Smt 3)", department="Teknik Komputer", semester=3),
     ]
 
-    # -------------------------------------------------------------
-    # 5. Kelas Perkuliahan (Teori, Lab, Tandem, Beragam Durasi)
-    # -------------------------------------------------------------
     courses = [
-        # --- Sistem Informasi ---
         CourseClass(
             id="c_si_adsi",
             code="TSI301",
@@ -147,8 +131,8 @@ def generate_fti_dataset():
             department="Sistem Informasi",
             semester=3,
             size=42,
-            duration=2,  # 3 SKS -> 2 slot (3 jam)
-            lecturer_ids=["d_hasan", "d_siti"],  # Tandem Team Teaching
+            duration=2,
+            lecturer_ids=["d_hasan", "d_siti"],
             group_ids=["g_si_23"],
             room_type=RoomType.TEORI.value,
         ),
@@ -205,7 +189,6 @@ def generate_fti_dataset():
             room_type=RoomType.TEORI.value,
         ),
 
-        # --- Informatika ---
         CourseClass(
             id="c_if_alpro",
             code="TIF201",
@@ -254,7 +237,7 @@ def generate_fti_dataset():
             semester=5,
             size=35,
             duration=2,
-            lecturer_ids=["d_budi", "d_ratna"],  # Tandem
+            lecturer_ids=["d_budi", "d_ratna"],
             group_ids=["g_if_22"],
             room_type=RoomType.TEORI.value,
         ),
@@ -272,7 +255,6 @@ def generate_fti_dataset():
             room_type=RoomType.LAB.value,
         ),
 
-        # --- Teknik Komputer ---
         CourseClass(
             id="c_tk_sisdig",
             code="TTK201",
@@ -345,7 +327,7 @@ def generate_fti_dataset():
             class_label="Gabung-SI-IF",
             department="Fakultas",
             semester=5,
-            size=58,  # Kelas besar muat di R. 302 (cap 60)
+            size=58,
             duration=2,
             lecturer_ids=["d_nurul"],
             group_ids=["g_si_22", "g_if_22"],
@@ -371,7 +353,6 @@ def main():
     print(f"  - Total Dosen Pengampu    : {len(lecturers)} dosen")
     print(f"  - Total Kelompok Rombel   : {len(groups)} kelompok")
 
-    # Konfigurasi Solver sesuai task.md Bagian 8
     config = SolverConfig(
         max_time_in_seconds=60.0,
         num_search_workers=8,
@@ -381,12 +362,11 @@ def main():
         log_search_progress=False,
     )
 
-    # Bobot Multi-Objective sesuai task.md Bagian 5.5
     weights = ObjectiveWeights(
-        w_gap=10,       # W1: Penalti jeda mahasiswa
-        w_pref=4,       # W2: Penalti preferensi dosen
-        w_spread=3,     # W3: Penalti sebaran hari mengajar
-        w_waste=1,      # W4: Penalti pemborosan kursi
+        w_gap=10,
+        w_pref=4,
+        w_spread=3,
+        w_waste=1,
     )
 
     scheduler = CPSATSchedulerService(config=config, weights=weights)
@@ -414,7 +394,6 @@ def main():
     print(f"  - Penalti Kursi Terbuang   (W4=1) : {pb.waste_penalty} (Tertimbang: {pb.waste_penalty * 1})")
     print(f"  - TOTAL PENALTI TERTIMBANG (Z)    : {pb.total_weighted_penalty}")
 
-    # Cetak Jadwal Tabel
     print(f"\n[6] Jadwal Perkuliahan Lengkap Teroptimasi:")
     table_data = []
     for item in result.schedule:
@@ -432,12 +411,8 @@ def main():
     headers = ["Hari", "Waktu", "Ruangan", "Kode/Kelas", "Nama Mata Kuliah", "Peserta", "Dosen Pengampu", "Kelompok Mahasiswa"]
     print(tabulate(table_data, headers=headers, tablefmt="grid"))
 
-    # -------------------------------------------------------------
-    # 7. Verifikasi Formal Seluruh Batasan Keras
-    # -------------------------------------------------------------
     print(f"\n[7] Verifikasi Kepatuhan Batasan Keras (Hard Constraints):")
 
-    # 1. Cek bentrok ruangan
     room_slot_occupancy = {}
     room_conflicts = 0
     for sc in result.schedule:
@@ -447,7 +422,6 @@ def main():
                 room_conflicts += 1
             room_slot_occupancy[key] = sc.class_id
 
-    # 2. Cek bentrok dosen
     lect_slot_occupancy = {}
     lect_conflicts = 0
     for sc in result.schedule:
@@ -458,7 +432,6 @@ def main():
                     lect_conflicts += 1
                 lect_slot_occupancy[key] = sc.class_id
 
-    # 3. Cek bentrok rombel
     group_slot_occupancy = {}
     group_conflicts = 0
     for sc in result.schedule:
@@ -469,7 +442,6 @@ def main():
                     group_conflicts += 1
                 group_slot_occupancy[key] = sc.class_id
 
-    # 4. Cek kapasitas ruang
     capacity_violations = sum(1 for sc in result.schedule if sc.size > sc.room_capacity)
 
     print(f"  [x] Bentrok Ruangan       : {room_conflicts} pelanggaran (0% bentrok)")

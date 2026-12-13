@@ -1,22 +1,8 @@
-/**
- * Department Helper Utility
- * Standardized course code prefixes and department mapping for FTI UNAND:
- * - Teknik Komputer (TK): Prefixes CCE, SCE, ECS, SSC, TK
- * - Sistem Informasi (SI): Prefixes DSI, PSI, TSI, SI
- * - Informatika (IF): Prefixes DIF, TIF, IF
- * - MKU/Bersama (MWU, AND): Mapped according to class department/rombel
- */
-
 export type DepartmentCode = 'SI' | 'IF' | 'TK';
 
-/**
- * Mengidentifikasi departemen berdasarkan awalan kode mata kuliah (prioritas utama dari CSV)
- * atau atribut departemen yang tersimpan.
- */
 export function resolveDepartment(dept?: string, courseCode?: string): DepartmentCode {
   const c = (courseCode || '').toUpperCase().trim();
 
-  // 1. Cek awalan kode mata kuliah resmi FTI (Prioritas Utama sesuai CSV)
   if (
     c.startsWith('CCE') ||
     c.startsWith('SCE') ||
@@ -44,7 +30,6 @@ export function resolveDepartment(dept?: string, courseCode?: string): Departmen
     return 'IF';
   }
 
-  // 2. Evaluasi atribut departemen (untuk MKU seperti MWU, AND, atau data eksternal)
   const d = (dept || '').toUpperCase().trim();
   if (d === 'TK' || d === 'TEKNIK KOMPUTER' || d.includes('KOMPUTER') || d.includes('COMPUTER')) {
     return 'TK';
@@ -59,9 +44,6 @@ export function resolveDepartment(dept?: string, courseCode?: string): Departmen
   return 'SI';
 }
 
-/**
- * Mengembalikan label lengkap nama departemen
- */
 export function getDepartmentLabel(deptCode: DepartmentCode | 'Semua' | string): string {
   switch (deptCode) {
     case 'SI':
@@ -75,9 +57,6 @@ export function getDepartmentLabel(deptCode: DepartmentCode | 'Semua' | string):
   }
 }
 
-/**
- * Mengembalikan styling badge departemen
- */
 export function getDepartmentBadgeStyle(deptCode: DepartmentCode | string): {
   badge: string;
   text: string;
@@ -116,12 +95,6 @@ export function getDepartmentBadgeStyle(deptCode: DepartmentCode | string): {
   }
 }
 
-/**
- * ─── SKS & Waktu Perkuliahan Fleksibel (50 Menit/SKS) ───────────────────────────
- * Standar Jam Mulai Sesi Kampus: 07:30, 09:10, 10:00, 11:10, 13:30, 16:00
- * Durasi Tatap Muka: 1 SKS = 50 menit, 2 SKS = 100 menit, 3 SKS = 150 menit, 4 SKS = 200 menit
- */
-
 export const STANDARD_SESSION_STARTS = [
   '07:30',
   '09:10',
@@ -146,9 +119,6 @@ export const CAMPUS_SESSION_SLOTS: SessionSlotDefinition[] = [
   { id: 6, name: 'SESI 6', startTime: '16:00' },
 ];
 
-/**
- * Menghitung jam selesai berdasarkan jam mulai dan bobot SKS (50 menit/SKS)
- */
 export function calculateEndTime(startTime: string, sks: number): string {
   if (!startTime) return '09:10';
   const clean = startTime.trim().split(' - ')[0] || '07:30';
@@ -165,26 +135,17 @@ export function calculateEndTime(startTime: string, sks: number): string {
   return `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`;
 }
 
-/**
- * Mengembalikan rentang waktu terformat: "07:30 - 10:00"
- */
 export function formatTimeRange(startTime: string, sks: number): string {
   const startClean = (startTime || '07:30').split(' - ')[0].trim();
   const endTime = calculateEndTime(startClean, sks);
   return `${startClean} - ${endTime}`;
 }
 
-/**
- * Mengembalikan jam mulai default berdasarkan session index (1..6)
- */
 export function getSessionDefaultStartTime(sessionIndex: number): string {
   const idx = Math.max(1, Math.min(6, sessionIndex || 1)) - 1;
   return STANDARD_SESSION_STARTS[idx] || '07:30';
 }
 
-/**
- * Mengembalikan styling badge untuk SKS tertentu
- */
 export function getSksBadgeStyle(sks: number): {
   badge: string;
   label: string;

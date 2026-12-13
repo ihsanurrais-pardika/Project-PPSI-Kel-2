@@ -35,7 +35,6 @@ import {
   Loader2,
 } from 'lucide-react';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
 interface PersonalCourseItem {
   id: string;
   courseCode: string;
@@ -46,10 +45,10 @@ interface PersonalCourseItem {
   sks: number;
   day: 'SENIN' | 'SELASA' | 'RABU' | 'KAMIS' | 'JUMAT';
   sessionIndex: number;
-  timeStart: string; // e.g. "07:30"
-  timeEnd: string;   // e.g. "09:10"
-  timeLabel: string; // e.g. "07:30 - 09:10"
-  roomCode: string;  // e.g. "G-203"
+  timeStart: string;
+  timeEnd: string;
+  timeLabel: string;
+  roomCode: string;
   roomName: string;
   building: string;
   floor: number;
@@ -59,7 +58,6 @@ interface PersonalCourseItem {
   studentCount?: number;
   department: 'SI' | 'IF' | 'TK';
   attendanceStatus?: string;
-  // Data dari database (jadwal_kuliah + pertemuan_kuliah)
   idJadwal?: number;
   pertemuanKe?: number;
   tanggal?: string;
@@ -71,7 +69,6 @@ const toMinutesJt = (t: string) => {
   return (h || 0) * 60 + (m || 0);
 };
 
-/** Sesi kalender = slot kampus dengan jam mulai yang sama (atau terdekat). */
 const nearestSessionIndex = (start: string) => {
   const s = toMinutesJt(start);
   let best = CAMPUS_SESSION_SLOTS[0];
@@ -81,11 +78,6 @@ const nearestSessionIndex = (start: string) => {
   return best.id;
 };
 
-/**
- * Satu pertemuan (tanggal nyata) menjadi satu kartu jadwal.
- * Pertemuan yang sudah dipindahkan memakai hari/jam/ruang pengganti,
- * sehingga jadwal semula tidak tampil lagi.
- */
 function mapMeetingToItem(c: JadwalSayaKelas, m: PertemuanItem): PersonalCourseItem {
   const dept = (['SI', 'IF', 'TK'].includes(c.department) ? c.department : 'SI') as 'SI' | 'IF' | 'TK';
   return {
@@ -117,7 +109,6 @@ function mapMeetingToItem(c: JadwalSayaKelas, m: PertemuanItem): PersonalCourseI
   };
 }
 
-// ─── Main Page Component ─────────────────────────────────────────────────────
 export const JadwalTerpaduPage: React.FC = () => {
   const {
     currentRole,
@@ -140,7 +131,6 @@ export const JadwalTerpaduPage: React.FC = () => {
     backendStatus,
   } = useApp();
 
-  // Jadwal pribadi mahasiswa di luar scope (tanpa KRS): hanya tampilan dosen & master
   const [rosterView, setRosterView] = useState<'dosen' | 'master'>(
     currentRole === 'dosen' ? 'dosen' : 'master'
   );
@@ -151,7 +141,6 @@ export const JadwalTerpaduPage: React.FC = () => {
 
   const isAdmin = currentRole === 'admin';
   const canAdminEditMaster = isAdmin && rosterView === 'master';
-  // Jadwal pengganti per pertemuan hanya dapat diubah oleh dosen pengampu
   const canRequestReplacement = rosterView === 'dosen';
 
   const [viewMode, setViewMode] = useState<'calendar' | 'table'>('calendar');
@@ -165,7 +154,6 @@ export const JadwalTerpaduPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterDay, setFilterDay] = useState('Semua');
 
-  // Cari Ruang Modal state
   const [replacementTarget, setReplacementTarget] = useState<PertemuanTarget | null>(null);
   const openReplacement = (item: PersonalCourseItem) => {
     if (!item.idJadwal || !item.pertemuanKe) return;
@@ -185,7 +173,6 @@ export const JadwalTerpaduPage: React.FC = () => {
     });
   };
 
-  // Penyesuaian & Tukar Jadwal Manual (khusus Admin)
   const [manualTrayToggle, setManualTrayToggle] = useState<boolean | null>(null);
   const [selectedTrayClassId, setSelectedTrayClassId] = useState<string | null>(null);
   const [dragPayload, setDragPayload] = useState<
@@ -372,7 +359,6 @@ export const JadwalTerpaduPage: React.FC = () => {
     setIsPlacingManual(false);
   };
 
-  // Buka panel edit/tukar otomatis jika Admin melompat dari halaman Validasi & Konflik
   useEffect(() => {
     if (!pendingManualEditScheduleId || !isAdmin) return;
     setRosterView('master');
@@ -399,8 +385,6 @@ export const JadwalTerpaduPage: React.FC = () => {
     'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT',
   ];
 
-  // Kolom sesi fleksibel menyesuaikan SKS yang dipilih (50 menit/SKS)
-  // Jam mulai standar kampus FTI: 07:30, 09:10, 10:00, 11:10, 13:30, 16:00
   const sessionColumns = useMemo(() => {
     return CAMPUS_SESSION_SLOTS.map((slot) => {
       let timeDesc = slot.startTime;
@@ -419,13 +403,11 @@ export const JadwalTerpaduPage: React.FC = () => {
   }, [selectedSks]);
 
 
-  // Jadwal pribadi dosen dari database (pengampu_kelas + pertemuan_kuliah)
   const [dbClasses, setDbClasses] = useState<JadwalSayaKelas[] | null>(null);
   const [semesterLabel, setSemesterLabel] = useState<string | null>(null);
   const [semesterRange, setSemesterRange] = useState<{ mulai: string; selesai: string } | null>(null);
   const [dbPersonalError, setDbPersonalError] = useState<string | null>(null);
   const [isSchedulePublished, setIsSchedulePublished] = useState<boolean>(true);
-  // Minggu yang ditampilkan pada jadwal pribadi (Senin, YYYY-MM-DD)
   const [weekStart, setWeekStart] = useState<string>(() => buildWeekDateMapping().Senin.dateStr);
   const weekDates = useMemo(() => {
     const out: Record<string, string> = {};
@@ -435,14 +417,11 @@ export const JadwalTerpaduPage: React.FC = () => {
     return out;
   }, [weekStart]);
 
-  // Daftar minggu perkuliahan (untuk pemilih minggu): seluruh minggu semester.
-  // Tampilan awal tetap minggu berjalan.
   const weekOptions = useMemo(
     () => (semesterRange ? buildSemesterWeeks(semesterRange.mulai, semesterRange.selesai) : []),
     [semesterRange]
   );
 
-  // Minggu terpilih dijaga tetap di dalam masa semester
   useEffect(() => {
     if (!weekOptions.length) return;
     const first = weekOptions[0].start;
@@ -471,7 +450,6 @@ export const JadwalTerpaduPage: React.FC = () => {
     loadJadwalSaya();
   }, [loadJadwalSaya]);
 
-  // Jadwal pribadi per pertemuan pada minggu terpilih (pertemuan yang diganti tampil di waktu penggantinya)
   const dbPersonal = useMemo<PersonalCourseItem[] | null>(() => {
     if (!dbClasses) return null;
     const weekEnd = addDaysIso(weekStart, 4);
@@ -773,7 +751,6 @@ export const JadwalTerpaduPage: React.FC = () => {
     }
   };
 
-  // Ringkasan jadwal pribadi dihitung dari kelas di database (bukan per minggu)
   const isPersonalView = rosterView === 'dosen';
   const personalClasses = isPersonalView && isPersonalRole ? dbClasses || [] : [];
   const totalSks = isPersonalView
@@ -837,7 +814,6 @@ export const JadwalTerpaduPage: React.FC = () => {
   };
 
   const handlePrint = () => {
-    // Jadwal pribadi dosen: dokumen resmi dengan kop surat
     if (rosterView === 'dosen' && isPersonalRole) {
       if (!dbClasses) {
         showToast('Jadwal belum termuat.', 'warning');
@@ -853,7 +829,6 @@ export const JadwalTerpaduPage: React.FC = () => {
       });
       return;
     }
-    // Jadwal master (admin): dokumen resmi dengan kop surat, sesuai filter yang tampil
     const filterLain: string[] = [];
     if (selectedSks !== 'Semua') filterLain.push(`${selectedSks} SKS`);
     if (filterDay !== 'Semua') filterLain.push(`Hari ${filterDay.charAt(0)}${filterDay.slice(1).toLowerCase()}`);
@@ -881,11 +856,9 @@ export const JadwalTerpaduPage: React.FC = () => {
     });
   };
 
-  // Render the action button column in both views
   const renderCourseActions = (item: PersonalCourseItem) => {
     return (
       <div className="flex items-center gap-1.5 flex-wrap">
-        {/* Edit / Tukar Jadwal Manual – HANYA ADMIN */}
         {canAdminEditMaster && (
           <button
             onClick={() => handleOpenAdjustSksModal(item)}
@@ -901,7 +874,6 @@ export const JadwalTerpaduPage: React.FC = () => {
           </button>
         )}
 
-        {/* Jadwal Pengganti per pertemuan – dosen pengampu */}
         {canRequestReplacement && isPersonalRole && item.pertemuanKe && (
           <button
             onClick={() => openReplacement(item)}
@@ -919,7 +891,6 @@ export const JadwalTerpaduPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-8">
 
-      {/* ── Cari Ruang Kosong Modal ── */}
       {replacementTarget && canRequestReplacement && isPersonalRole && (
         <JadwalPenggantiModal
           course={replacementTarget}
@@ -941,7 +912,6 @@ export const JadwalTerpaduPage: React.FC = () => {
             ? 'Jadwal perkuliahan resmi belum dipublikasikan oleh Admin Fakultas. Jadwal akan muncul otomatis setelah disetujui Wakil Dekan I dan dipublikasikan.'
             : dbClasses && dbClasses.length > 0
               ? (
-                // Dosen punya kelas, hanya minggu terpilih yang tidak berisi pertemuan (mis. masa ujian atau di luar 16 pertemuan)
                 <>
                   Tidak ada pertemuan kuliah pada{' '}
                   {weekOptions.find((w) => w.start === weekStart)?.label || 'minggu ini'}. Anda mengampu{' '}
@@ -957,7 +927,6 @@ export const JadwalTerpaduPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── Popup Pilihan Ruang Ringkas (Otomatis atau Pilih Manual) ── */}
       {quickPlacePending && canAdminEditMaster && (() => {
         const endT = calculateEndTime(quickPlacePending.startTime, quickPlacePending.classItem.sks || 2);
         const { fitFreeRooms, isBusy } = findFreeRoomsForSlot(
@@ -1060,7 +1029,6 @@ export const JadwalTerpaduPage: React.FC = () => {
         );
       })()}
 
-      {/* ── Panel Edit & Tukar Jadwal Manual (Khusus Admin) ── */}
       <PenyesuaianSksModal
         isOpen={isAdjustSksModalOpen && canAdminEditMaster}
         onClose={handleCloseAdjustDrawer}
@@ -1081,7 +1049,6 @@ export const JadwalTerpaduPage: React.FC = () => {
         onSwap={handleSwapScheduleItems}
       />
 
-      {/* ── 4 Summary Cards ── */}
       <div className={`grid grid-cols-2 gap-3.5 ${rosterView === 'dosen' ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
         {rosterView === 'dosen' ? (
           <>
@@ -1188,10 +1155,8 @@ export const JadwalTerpaduPage: React.FC = () => {
         )}
       </div>
 
-      {/* ── Bar jadwal pribadi: minggu, pencarian, hari, tampilan (satu baris) ── */}
       {isPersonalView ? (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-3 flex flex-col lg:flex-row lg:items-center gap-2">
-          {/* Pemilih minggu perkuliahan */}
           <WeekPicker weekStart={weekStart} weeks={weekOptions} onChange={setWeekStart} />
 
           <div className="relative flex-1 min-w-0 w-full">
@@ -1237,7 +1202,6 @@ export const JadwalTerpaduPage: React.FC = () => {
         </div>
       ) : (
       <>
-      {/* ── Jurusan Tabs + Filter Toolbar ── */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {rosterView === 'master' ? (
@@ -1380,7 +1344,6 @@ export const JadwalTerpaduPage: React.FC = () => {
           </div>
         </div>
 
-        {/* ── Row 2: Semester Pills + Pencarian, SKS, & Hari ── */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2.5 border-t border-slate-100">
           {rosterView === 'master' && semesterOptions.length > 0 ? (
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -1472,7 +1435,6 @@ export const JadwalTerpaduPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Papan Drag & Drop Susun Manual (Inline di atas Kalender, Khusus Admin) ── */}
       {canAdminEditMaster && viewMode === 'calendar' && isManualTrayOpen && (
         <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-3.5 space-y-2.5 shadow-2xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1586,7 +1548,6 @@ export const JadwalTerpaduPage: React.FC = () => {
       </>
       )}
 
-      {/* ── Main View ── */}
       {searchTerm.trim() && filteredSchedule.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-10 text-center space-y-2">
           <Search className="w-6 h-6 text-slate-300 mx-auto" />
@@ -1606,10 +1567,6 @@ export const JadwalTerpaduPage: React.FC = () => {
         </div>
       ) : viewMode === 'calendar' ? (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden isolate">
-          {/* isolate: z-index judul tabel hanya berlaku di dalam kotak ini, sehingga tidak menutupi header halaman */}
-          {/* Scroll dua arah di dalam kotak: judul kolom (sesi) menempel di atas,
-              judul baris (hari) menempel di kiri. Garis sel sticky memakai inset shadow
-              karena border pada border-collapse tidak ikut bergerak. */}
           <div className="overflow-auto max-h-[75vh]">
             <table className="w-full border-collapse">
               <thead>
@@ -1783,7 +1740,6 @@ export const JadwalTerpaduPage: React.FC = () => {
                                         </span>
                                       </div>
                                     )}
-                                    {/* Course header */}
                                     <div className="flex items-center justify-between gap-1">
                                       <span className="inline-flex items-center gap-1 font-mono text-[11px] font-black text-blue-700">
                                         {canDragCard && <GripVertical className="w-3 h-3 text-slate-300" />}
@@ -1791,26 +1747,22 @@ export const JadwalTerpaduPage: React.FC = () => {
                                       </span>
                                     </div>
 
-                                    {/* Course name */}
                                     <div className="font-bold text-slate-900 text-xs leading-snug">
                                       {classInSlot.courseName}
                                     </div>
 
-                                    {/* Jam & total SKS */}
                                     <div className="text-[10px] font-semibold text-slate-600 flex items-center gap-1 bg-slate-50 px-2 py-0.5 rounded border border-slate-100">
                                       <Clock className="w-3 h-3 text-blue-600 shrink-0" />
                                       <span className="font-mono">{classInSlot.timeLabel}</span>
                                       <span className="text-slate-500">· {classInSlot.sks} SKS</span>
                                     </div>
 
-                                    {/* Class & count */}
                                     <div className="text-[11px] text-slate-500">
                                       {classInSlot.classLabel}
                                       {classInSlot.semester ? ` · Sem ${classInSlot.semester}` : ''}
                                       {classInSlot.studentCount ? ` • ${classInSlot.studentCount} Mhs` : ''}
                                     </div>
 
-                                    {/* Room info */}
                                     <div className="flex items-center justify-between gap-1 text-[11px]">
                                       <div className="flex items-center gap-1">
                                         <Building className="w-3 h-3 text-slate-400 shrink-0" />
@@ -1832,7 +1784,6 @@ export const JadwalTerpaduPage: React.FC = () => {
                                       )}
                                     </div>
 
-                                    {/* Status badge */}
                                     {(classInSlot.attendanceStatus || classInSlot.isPengganti) && (
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {classInSlot.attendanceStatus && (
@@ -1848,7 +1799,6 @@ export const JadwalTerpaduPage: React.FC = () => {
                                       </div>
                                     )}
 
-                                    {/* Jadwal pengganti per pertemuan – dosen pengampu */}
                                     {canRequestReplacement && isPersonalRole && classInSlot.pertemuanKe && (
                                       <button
                                         onClick={(e) => {
@@ -1892,9 +1842,7 @@ export const JadwalTerpaduPage: React.FC = () => {
           </div>
         </div>
       ) : canAdminEditMaster ? (
-        /* Admin Microsoft Excel-Style Roster View */
         <div className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
-          {/* Excel Top Workbook Bar */}
           <div className="bg-[#185c37] text-white px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <FileSpreadsheet className="w-4 h-4 text-emerald-200 shrink-0" />
@@ -1934,7 +1882,6 @@ export const JadwalTerpaduPage: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-xs text-slate-800">
               <thead>
-                {/* Referensi Kolom ala Excel (A - L) */}
                 <tr className="bg-slate-100 text-[10px] font-mono text-slate-400 text-center">
                   {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'].map((colLetter) => (
                     <th
@@ -1946,7 +1893,6 @@ export const JadwalTerpaduPage: React.FC = () => {
                   ))}
                 </tr>
 
-                {/* Header Kolom Utama — diawali NO, Kode Matkul, Nama Matkul, SKS, Nama Dosen Pengampu */}
                 <tr className="bg-slate-200/75 text-[11px] font-extrabold text-slate-800 uppercase tracking-wide">
                   <th className="border border-slate-300 px-2.5 py-2 text-center w-11">NO</th>
                   <th className="border border-slate-300 px-2.5 py-2 text-left whitespace-nowrap">
@@ -2113,7 +2059,6 @@ export const JadwalTerpaduPage: React.FC = () => {
             </table>
           </div>
 
-          {/* Excel Bottom Sheet Tabs + Status Bar */}
           <div className="bg-slate-100 border-t border-slate-300 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
             <div className="flex items-center gap-1 flex-wrap">
               <span className="text-slate-500 font-semibold mr-1.5">Sheet:</span>
@@ -2145,11 +2090,7 @@ export const JadwalTerpaduPage: React.FC = () => {
           </div>
         </div>
       ) : (
-        /* Table Detail View */
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden isolate">
-          {/* isolate: z-index judul tabel hanya berlaku di dalam kotak ini, sehingga tidak menutupi header halaman */}
-          {/* Scroll dua arah di dalam kotak: judul kolom menempel di atas,
-              kolom Hari & Jam menempel di kiri */}
           <div className="overflow-auto max-h-[75vh]">
             <table className="w-full text-left text-xs">
               <thead className="text-slate-500 uppercase tracking-wider text-[11px]">
@@ -2186,7 +2127,6 @@ export const JadwalTerpaduPage: React.FC = () => {
                           : 'hover:bg-slate-50'
                     }`}
                   >
-                    {/* Kolom hari menempel di kiri; latar dibuat pekat agar isi kolom lain tidak tembus */}
                     <td
                       className={`sticky left-0 z-10 p-3.5 font-bold text-slate-800 shadow-[inset_-1px_0_0_#e2e8f0] ${
                         isEditingTarget
@@ -2250,7 +2190,6 @@ export const JadwalTerpaduPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── Bottom Banner (master) ── */}
       {!isPersonalView && (
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
         <div className="flex items-center gap-2">

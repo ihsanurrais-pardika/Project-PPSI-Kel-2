@@ -15,7 +15,6 @@ from app.dependencies import get_store
 
 router = APIRouter(tags=["Log Aktivitas"])
 
-# Peran pengelola dapat melihat seluruh log; peran lain hanya log miliknya sendiri.
 PERAN_LIHAT_SEMUA = {"admin", "wadek1"}
 
 

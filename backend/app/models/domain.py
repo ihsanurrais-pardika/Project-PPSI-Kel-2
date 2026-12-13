@@ -44,7 +44,7 @@ class Room:
     id: str
     name: str
     capacity: int
-    room_type: str = RoomType.TEORI.value  # "Teori" atau "Lab"
+    room_type: str = RoomType.TEORI.value
     building: str = "FTI Utama"
     floor: int = 1
     features: List[str] = field(default_factory=list)
@@ -109,10 +109,10 @@ class ObjectiveWeights:
     Bobot Penalti Multi-Objective (task.md Bagian 5.5).
     min Z = W1*P_Gap + W2*P_Pref + W3*P_Spread + W4*P_RoomWaste
     """
-    w_gap: int = 10        # W1: Penalti jam kosong mahasiswa
-    w_pref: int = 4        # W2: Penalti preferensi waktu dosen
-    w_spread: int = 3      # W3: Penalti sebaran hari mengajar dosen
-    w_waste: int = 1       # W4: Penalti pemborosan kursi ruangan
+    w_gap: int = 10
+    w_pref: int = 4
+    w_spread: int = 3
+    w_waste: int = 1
 
 
 @dataclass

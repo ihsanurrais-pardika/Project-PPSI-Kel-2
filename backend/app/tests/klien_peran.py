@@ -12,7 +12,6 @@ class KlienPeran(TestClient):
         self._email = email or f"{role}@example.test"
 
     def request(self, method, url, **kwargs):
-        # Token baru tiap permintaan karena sebagian tes mengosongkan ACTIVE_SESSIONS
         token = issue_session_token({"id": f"usr-{self._role}", "email": self._email, "role": self._role})
         headers = dict(kwargs.pop("headers", None) or {})
         headers.setdefault("Authorization", f"Bearer {token}")

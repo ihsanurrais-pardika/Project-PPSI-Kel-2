@@ -17,10 +17,10 @@ from app.db.mysql_store import mysql_store
 from app.engine.manual_schedule import normalize_day_name, parse_time_to_minutes
 
 MAX_PERTEMUAN = 16
-JAM_KULIAH_MULAI = 7 * 60 + 30   # 07:30
-JAM_KULIAH_SELESAI = 17 * 60 + 40  # 17:40
-ISHOMA_MULAI = 12 * 60 + 30  # 12:30
-ISHOMA_SELESAI = 13 * 60 + 30  # 13:30
+JAM_KULIAH_MULAI = 7 * 60 + 30
+JAM_KULIAH_SELESAI = 17 * 60 + 40
+ISHOMA_MULAI = 12 * 60 + 30
+ISHOMA_SELESAI = 13 * 60 + 30
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 STATUS_PENGGANTI = "Pengganti"
 
@@ -29,7 +29,6 @@ class PertemuanError(ValueError):
     """Kesalahan validasi yang ditampilkan ke pengguna."""
 
 
-# ── Helper ───────────────────────────────────────────────────────────────────
 def _to_date(v: Any) -> date:
     if isinstance(v, datetime):
         return v.date()
@@ -140,7 +139,6 @@ def _lecturers_for(cursor, kelas_ids: List[int]) -> Dict[int, List[str]]:
     return out
 
 
-# ── Semester aktif (rentang tanggal perkuliahan) ─────────────────────────────
 def get_semester_aktif() -> Dict[str, Any]:
     conn = get_db_connection()
     try:
@@ -171,8 +169,6 @@ def get_semester_aktif() -> Dict[str, Any]:
         return {"semester": None}
 
     tgl_mulai, tgl_selesai = _to_date(ver["tgl_mulai"]), _to_date(ver["tgl_selesai"])
-    # Pertemuan terakhir seluruh jadwal (maks. 16 pertemuan per kelas + jadwal pengganti),
-    # dipakai frontend agar pemilih minggu tidak menampilkan minggu yang pasti kosong.
     terakhir: Optional[date] = None
     for hari in hari_list:
         dates = _meeting_dates(hari, tgl_mulai, tgl_selesai)
@@ -192,7 +188,6 @@ def get_semester_aktif() -> Dict[str, Any]:
     }
 
 
-# ── Jadwal pribadi + daftar pertemuan ────────────────────────────────────────
 def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
     """Jadwal mengajar pribadi dosen per pertemuan (akun selain dosen mendapat daftar kosong)."""
     today = today or date.today()
@@ -203,8 +198,6 @@ def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
             ver = _published_version(cursor)
             if not ver:
                 peran = "mahasiswa" if (user.get("peran") or "").upper() == "MAHASISWA" else ("dosen" if (user.get("peran") or "").upper() == "DOSEN" else "lainnya")
-                # Jadwal belum dipublikasikan: kelas tetap kosong, tetapi rentang semester
-                # aktif tetap dikirim agar pemilih minggu di frontend tetap berupa dropdown.
                 aktif = _active_version(cursor)
                 if not aktif:
                     cursor.execute(
@@ -334,7 +327,6 @@ def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
                     "keterangan": None,
                 })
 
-        # Pertemuan berjalan = pertemuan pertama yang tanggalnya >= hari ini
         upcoming = [m for m in meetings if _to_date(m["tanggal"]) >= today]
         current = upcoming[0]["pertemuan_ke"] if upcoming else (len(meetings) or 1)
 
@@ -373,7 +365,6 @@ def get_jadwal_saya(email: str, today: Optional[date] = None) -> Dict[str, Any]:
     }
 
 
-# ── Ketersediaan ruang pada tanggal tertentu ─────────────────────────────────
 def _busy_room_ids(
     cursor,
     tanggal: date,
@@ -387,7 +378,6 @@ def _busy_room_ids(
     tgl_mulai, tgl_selesai = _to_date(ver["tgl_mulai"]), _to_date(ver["tgl_selesai"])
     hari = HARI[tanggal.weekday()]
 
-    # Pertemuan yang dipindahkan / diganti
     cursor.execute(
         """
         SELECT id_jadwal, pertemuan_ke, id_ruang_aktual, tanggal_pertemuan,
@@ -404,7 +394,6 @@ def _busy_room_ids(
         if _to_date(p["tanggal_pertemuan"]) == tanggal and _overlap(p["jm"], p["js"], jam_mulai, jam_selesai):
             busy.add(int(p["id_ruang_aktual"]))
 
-    # Jadwal rutin mingguan pada hari tersebut (kecuali pertemuannya sudah dipindahkan)
     if tgl_mulai <= tanggal <= tgl_selesai and hari in HARI[:5]:
         cursor.execute(
             """
@@ -422,7 +411,7 @@ def _busy_room_ids(
                 continue
             k = dates.index(tanggal) + 1
             if (int(j["id_jadwal"]), k) in moved:
-                continue  # pertemuan rutin ini sudah dipindahkan, ruang kosong
+                continue
             busy.add(int(j["id_ruang"]))
     return busy
 
@@ -572,7 +561,6 @@ def get_ruang_tersedia(
     return {"tanggal": tgl.isoformat(), "hari": HARI[tgl.weekday()], "jam_mulai": jam_mulai, "jam_selesai": jam_selesai, "rooms": out}
 
 
-# ── Cari ruang kosong per HARI (jadwal rutin mingguan, tanpa tanggal) ────────
 def get_ruang_kosong(
     jam_mulai: str,
     jam_selesai: str,
@@ -683,7 +671,6 @@ def get_ruang_kosong(
     }
 
 
-# ── Simpan jadwal pengganti ke pertemuan_kuliah ──────────────────────────────
 def simpan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
     email = (payload.get("email") or "").strip()
     id_jadwal = int(payload["id_jadwal"])
@@ -703,7 +690,6 @@ def simpan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
         with conn.cursor() as cursor:
             user = _get_user(cursor, email)
             peran, kelas_ids = _kelas_ids_for_user(cursor, user)
-            # Jadwal pengganti hanya dapat diubah oleh dosen pengampu (tanpa persetujuan)
             if peran != "dosen":
                 raise PertemuanError("Hanya dosen pengampu yang dapat mengubah jadwal pengganti.")
             ver = _active_version(cursor)
@@ -740,7 +726,6 @@ def simpan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
             if id_ruang in busy:
                 raise PertemuanError("Ruang sudah terpakai pada tanggal dan jam tersebut. Pilih ruang atau waktu lain.")
 
-            # Dosen tidak boleh mengajar kelas lain pada tanggal/jam pengganti
             _cek_bentrok_dosen(cursor, tgl, jam_mulai, jam_selesai, ver, set(kelas_ids), (id_jadwal, pertemuan_ke))
 
             cursor.execute("SELECT kode_ruang FROM ruang WHERE id_ruang = %s;", (id_ruang,))
@@ -788,7 +773,6 @@ def simpan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-# ── Batalkan jadwal pengganti (kembali ke jadwal semula) ─────────────────────
 def batalkan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
     email = (payload.get("email") or "").strip()
     id_jadwal = int(payload["id_jadwal"])
@@ -833,7 +817,6 @@ def batalkan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
                 raise PertemuanError(f"Pertemuan ke-{pertemuan_ke} tidak ada (total {len(dates)} pertemuan).")
             asli = dates[pertemuan_ke - 1]
 
-            # Jadwal semula yang belum lewat harus masih kosong (ruang & dosen)
             if asli >= date.today():
                 key = (id_jadwal, pertemuan_ke)
                 for sesi in _sessions_on_date(cursor, asli, ver, exclude=key):
@@ -864,7 +847,6 @@ def batalkan_pengganti(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-# ── Okupansi ruang per tanggal (jadwal rutin + pertemuan pengganti) ─────────
 def get_okupansi_tanggal(tanggal: str) -> Dict[str, Any]:
     """Daftar kelas yang menempati ruang pada tanggal tertentu.
 

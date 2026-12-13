@@ -92,7 +92,6 @@ def build_initial_assignments(
         for key in people[c.id]:
             load[key] += max(1, c.sks)
 
-    # Makin sedikit pilihan ruang dan makin sibuk dosen/rombelnya, makin awal ditempatkan
     priority = {
         c.id: 100.0 / max(1, len(rooms_by_course[c.id]))
         + max((load[k] for k in people[c.id]), default=0)
@@ -165,7 +164,6 @@ def find_large_room_shortage(
     courses: List[CourseClass], rooms: List[Room], slots: List[TimeSlot]
 ) -> Optional[str]:
     """Mendeteksi kelas besar yang jumlahnya melebihi daya tampung ruang yang muat."""
-    # Kelas tanpa ruang sama sekali sudah dilaporkan terpisah
     courses = [c for c in courses if any(r.capacity >= c.size for r in rooms)]
     for size in sorted({c.size for c in courses}, reverse=True):
         fitting = [r for r in rooms if r.capacity >= size]

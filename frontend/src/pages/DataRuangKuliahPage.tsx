@@ -17,7 +17,6 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 
-// Ikon tangga (lucide versi terpasang belum punya ikon "stairs"); gaya garis sama dengan ikon lucide
 const StairsIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -35,7 +34,6 @@ const StairsIcon: React.FC<{ className?: string }> = ({ className }) => (
   </svg>
 );
 
-// Lantai & kapasitas: wajib diisi, angka bulat, tidak boleh 0, dalam batas (sama dengan backend)
 const parseRoomNumber = (
   text: string,
   label: string,
@@ -51,10 +49,6 @@ const parseRoomNumber = (
   return { value: n };
 };
 
-/**
- * Kode ruang dibentuk otomatis dari gedung + nama ruang (aturan sama dengan backend `_room_identity`):
- * Gedung H + "1.7" -> kode "H-1.7", lantai 1 (angka pertama nama ruang).
- */
 const buildRoomIdentity = (
   building: string,
   rawName: string
@@ -75,7 +69,6 @@ const buildRoomIdentity = (
   return { code: `${g}-${n}`, name: n, floor };
 };
 
-/** Pratinjau kode & lantai di form tambah/edit ruang */
 const RoomIdentityPreview: React.FC<{ building: string; name: string }> = ({ building, name }) => {
   const id = buildRoomIdentity(building, name);
   if (!name.trim()) return null;
@@ -108,10 +101,8 @@ export const DataRuangKuliahPage: React.FC = () => {
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [roomToDelete, setRoomToDelete] = useState<Room | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  // Isian kapasitas disimpan sebagai teks agar kolom kosong tidak berubah jadi 0
   const [newCapacityText, setNewCapacityText] = useState('45');
   const [editCapacityText, setEditCapacityText] = useState('');
-  // Data ruang selalu dari database; tidak memakai data contoh offline
   const [dbStatus, setDbStatus] = useState<'loading' | 'ok' | 'error'>('loading');
   useEffect(() => {
     let cancelled = false;
@@ -125,7 +116,6 @@ export const DataRuangKuliahPage: React.FC = () => {
   }, []);
   const rooms = dbStatus === 'ok' ? ctxRooms : [];
 
-  // New room form state (sesuai kolom tabel ruang MySQL)
   const [newRoom, setNewRoom] = useState<Partial<Room>>({
     code: '',
     name: '',
@@ -136,14 +126,11 @@ export const DataRuangKuliahPage: React.FC = () => {
     isAccessible: true,
   });
 
-  // Kode gedung (G/H) dari data ruang database, mis. "Gedung G" -> "G"
   const gedungCode = (r: Room) => (r.building || '').replace(/^Gedung\s+/i, '').trim().toUpperCase();
   const countGedungH = rooms.filter((r) => gedungCode(r) === 'H').length;
   const countGedungG = rooms.filter((r) => gedungCode(r) === 'G').length;
 
-  // Filtered rooms
   const filteredRooms = rooms.filter((r) => {
-    // Pencarian hanya di kode ruang, nama ruang (nama_ruang), dan gedung
     const matchesSearch = matchesRoomSearch(searchTerm, {
       code: r.code,
       rawName: rawRoomName(r.name, r.rawName),
@@ -166,7 +153,6 @@ export const DataRuangKuliahPage: React.FC = () => {
       showToast(capacity.error, 'error');
       return;
     }
-    // Kode & lantai dibentuk ulang oleh backend dari gedung + nama ruang
     const ok = await addBackendRoom({
       name: identity.name,
       building: (newRoom.building || 'H').replace(/^Gedung\s+/i, ''),
@@ -192,7 +178,6 @@ export const DataRuangKuliahPage: React.FC = () => {
   const handleSaveEditRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRoom) return;
-    // editingRoom.name berisi nilai asli kolom nama_ruang (lihat handleOpenEdit)
     const identity = buildRoomIdentity(editingRoom.building, editingRoom.name);
     if ('error' in identity) {
       showToast(identity.error, 'error');
@@ -224,7 +209,6 @@ export const DataRuangKuliahPage: React.FC = () => {
     }
   };
 
-  // Form edit memakai nilai asli dari database (nama_ruang "1.2"), bukan label tampilan "Ruang G 1.2"
   const handleOpenEdit = (room: Room) => {
     setEditingRoom({ ...room, name: rawRoomName(room.name, room.rawName) });
     setEditCapacityText(String(room.capacity ?? ''));
@@ -246,7 +230,6 @@ export const DataRuangKuliahPage: React.FC = () => {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-8">
-      {/* 3 Metric KPI Cards (gaya sama dengan Utilisasi & Ketersediaan Ruang) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
@@ -286,7 +269,6 @@ export const DataRuangKuliahPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
       <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[240px]">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -320,7 +302,6 @@ export const DataRuangKuliahPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Room Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filteredRooms.map((room) => {
           return (
@@ -329,7 +310,6 @@ export const DataRuangKuliahPage: React.FC = () => {
               className="bg-white rounded-xl border border-slate-200 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between overflow-hidden"
             >
               <div className="p-4 space-y-3">
-                {/* Header Room Card */}
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-base font-bold text-slate-800 leading-snug">
@@ -341,7 +321,6 @@ export const DataRuangKuliahPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Capacity Badge */}
                 <div className="bg-slate-50 border border-slate-100 rounded-lg p-2.5 flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
                     <Armchair className="w-4 h-4 text-slate-600" />
@@ -349,7 +328,6 @@ export const DataRuangKuliahPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Accessibility */}
                 <div className="pt-1 flex items-center gap-2 text-xs text-slate-500">
                   {room.isAccessible ? (
                     <Accessibility className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -364,7 +342,6 @@ export const DataRuangKuliahPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Action Buttons Footer */}
               <div className="p-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-1">
                 <button
                   onClick={() => handleOpenEdit(room)}
@@ -386,7 +363,6 @@ export const DataRuangKuliahPage: React.FC = () => {
         })}
       </div>
 
-      {/* Ringkasan jumlah (semua data ditampilkan, cukup di-scroll) */}
       <div className="pt-2 text-xs text-slate-500">
         {dbStatus === 'loading' && 'Memuat data ruang...'}
         {dbStatus === 'error' && (
@@ -402,7 +378,6 @@ export const DataRuangKuliahPage: React.FC = () => {
         )}
       </div>
 
-      {/* Modal Tambah Ruang Baru */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
@@ -477,7 +452,6 @@ export const DataRuangKuliahPage: React.FC = () => {
               </div>
 
 
-              {/* Aksesibilitas & Fasilitas Ruangan */}
               <div className="space-y-2.5 pt-1">
                 <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-blue-100 bg-blue-50/50 cursor-pointer">
                   <input
@@ -513,7 +487,6 @@ export const DataRuangKuliahPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Edit Ruang */}
       {editingRoom && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-slate-200">
@@ -587,7 +560,6 @@ export const DataRuangKuliahPage: React.FC = () => {
         </div>
       )}
 
-      {/* Konfirmasi Hapus Ruang */}
       {roomToDelete && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"

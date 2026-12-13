@@ -1,4 +1,3 @@
-/** Ubah kode tahap jadwal dari server (mis. DRAFT_ADMIN) menjadi label yang mudah dibaca. */
 const TAHAP_LABELS: Record<string, string> = {
   DRAFT_ADMIN: 'Draf Admin',
   REVIEW_WADEK: 'Ditinjau Wadek I',

@@ -134,7 +134,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
   const [submissionStatus, setSubmissionStatus] = useState<'Draft' | 'Diajukan ke Fakultas'>('Draft');
   const [deptStatusInfo, setDeptStatusInfo] = useState<DepartemenStatusResponse | null>(null);
 
-  // Persistent DB logs (fallback to local session log if offline)
   const [dbLogs, setDbLogs] = useState<DepartemenLogItem[]>([]);
   const [deptLogs, setDeptLogs] = useState<DeptChangeLog[]>([]);
 
@@ -153,7 +152,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
       setDbLogs(logsRes);
       setCancelledClasses(allWithCancelled.filter((c) => c.status_kelas === 'DIBATALKAN'));
     } catch {
-      // ignore background refresh error
     }
   };
 
@@ -200,7 +198,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
     }));
   }, [backendLecturers, activeDeptCode]);
 
-  // Modal State for Managing Rombels (Connected DB mode)
   const [managingGroup, setManagingGroup] = useState<GroupedDeptCourse | null>(null);
   const [editingClassItem, setEditingClassItem] = useState<BackendClassItem | null>(null);
   const [editClassForm, setEditClassForm] = useState<AdjustClassPayload>({});
@@ -210,14 +207,11 @@ export const DepartemenWorkspacePage: React.FC = () => {
   const [newRombelQuota, setNewRombelQuota] = useState(40);
   const [isSavingAction, setIsSavingAction] = useState(false);
 
-  // Fallback Modal State (Offline mock mode)
   const [classActionCourse, setClassActionCourse] = useState<CourseOffering | null>(null);
-  // Usulan mata kuliah yang menunggu konfirmasi hapus
   const [deleteTargetCourse, setDeleteTargetCourse] = useState<CourseOffering | null>(null);
   const [newClassName, setNewClassName] = useState('Kelas C');
   const [newClassCapacity, setNewClassCapacity] = useState(40);
 
-  // Form Input State (1 MK -> Multi-Rombel)
   const [inputMode, setInputMode] = useState<'curriculum' | 'new'>('curriculum');
   const [selectedPresetCode, setSelectedPresetCode] = useState('');
   const [formCode, setFormCode] = useState('');
@@ -246,12 +240,10 @@ export const DepartemenWorkspacePage: React.FC = () => {
   const [formError, setFormError] = useState('');
   const [existingOfferingHint, setExistingOfferingHint] = useState('');
 
-  // Department Master Courses from DB (for preset picker)
   const deptMasterCourses = useMemo(() => {
     return backendCourses.filter((c) => c.kode_prodi.toUpperCase() === activeDeptCode);
   }, [backendCourses, activeDeptCode]);
 
-  // Group real backendClasses by course_code for active department
   const groupedBackendCourses = useMemo<GroupedDeptCourse[]>(() => {
     const deptClasses = backendClasses.filter(
       (c) => c.department.toUpperCase() === activeDeptCode
@@ -290,13 +282,11 @@ export const DepartemenWorkspacePage: React.FC = () => {
     return result.sort((a, b) => a.semester - b.semester || a.code.localeCompare(b.code));
   }, [backendClasses, activeDeptCode]);
 
-  // Keep managingGroup synced with latest backendClasses updates
   const syncedManagingGroup = useMemo(() => {
     if (!managingGroup) return null;
     return groupedBackendCourses.find((g) => g.code === managingGroup.code) || null;
   }, [groupedBackendCourses, managingGroup]);
 
-  // Filtered list for Connected DB Mode
   const filteredGroupedCourses = useMemo(() => {
     return groupedBackendCourses.filter((g) => {
       if (searchQuery.trim()) {
@@ -317,7 +307,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
     });
   }, [groupedBackendCourses, searchQuery, selectedSemester, selectedType, belowQuotaOnly]);
 
-  // Fallback Mock Courses (when offline)
   const deptMockCourses = useMemo(() => {
     return courses.filter((c) => {
       if (c.department !== activeDept) return false;
@@ -339,7 +328,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
     });
   }, [courses, activeDept, searchQuery, selectedSemester, selectedType, belowQuotaOnly]);
 
-  // Live Statistics
   const totalMk = isConnected ? groupedBackendCourses.length : deptMockCourses.length;
   const totalRombel = isConnected
     ? groupedBackendCourses.reduce((sum, g) => sum + g.classes.length, 0)
@@ -361,7 +349,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
         0
       );
 
-  // SKS Auto-Sync handlers
   const handleTotalSksChange = (newTotal: number) => {
     setFormSks(newTotal);
     const clampedPractice = Math.min(formPracticeSks, newTotal);
@@ -425,7 +412,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
     }
   };
 
-  // Form helper: Add rombel (picks next unused letter)
   const handleAddFormClass = () => {
     const used = new Set(formClasses.map((c) => c.name.replace(/^Kelas\s+/i, '').trim().toUpperCase()));
     let nextChar = String.fromCharCode(65 + formClasses.length);
@@ -459,7 +445,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
     );
   };
 
-  // Submit Form Input
   const handleSaveCourse = async (asDraft: boolean) => {
     setFormError('');
     const cleanCode = formCode.trim().toUpperCase();
@@ -541,7 +526,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
       return;
     }
 
-    // Fallback offline mode
     const specialConstraints: string[] = [];
     if (formAvoidFriday) specialConstraints.push('Hindari Jumat Siang');
     if (formMaxOneSession) specialConstraints.push('Maksimal 1 Sesi / Hari');
@@ -575,7 +559,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
     setView('daftar_mk');
   };
 
-  // Manage Rombels in Connected Mode
   const openManageGroup = (group: GroupedDeptCourse) => {
     setManagingGroup(group);
     const nextChar = String.fromCharCode(65 + group.classes.length);
@@ -657,7 +640,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
     }
   };
 
-  // Real Excel (.xlsx) & PDF (.pdf) export via Modul 4 backend
   const handleExportSpreadsheet = async () => {
     setExportDropdownOpen(false);
     if (backendStatus === 'connected') {
@@ -755,7 +737,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
         />
       )}
 
-      {/* Sidebar Khusus Departemen */}
       <aside
         className={`fixed lg:sticky lg:top-0 inset-y-0 left-0 z-50 w-64 h-screen bg-white border-r border-slate-200 flex flex-col shrink-0 transition-transform lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
@@ -785,7 +766,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
           </button>
         </div>
 
-        {/* Dept Card (Locked to Kadep role) */}
         <div className="p-3">
           <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-100">
             <div className="text-[9px] uppercase tracking-wider font-bold text-blue-600 mb-1 flex items-center justify-between">
@@ -814,7 +794,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Navigation items */}
         <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-1 text-xs">
           <div className="px-3 pb-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
             Kebutuhan Perkuliahan
@@ -905,7 +884,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
           </button>
         </nav>
 
-        {/* User footer */}
         <div className="p-3 border-t border-slate-100">
           <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-200">
             <div className="min-w-0 flex-1">
@@ -923,7 +901,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
         </div>
       </aside>
 
-      {/* Main content body */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         <header className="h-16 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs">
           <div className="flex items-center gap-3">
@@ -979,7 +956,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
         </header>
 
         <main className="p-4 md:p-6 space-y-5 max-w-7xl mx-auto w-full">
-          {/* Quick Metrics Bar */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-[10px] uppercase font-bold text-slate-400">Total Mata Kuliah</div>
@@ -1027,10 +1003,8 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </button>
           </div>
 
-          {/* VIEW: DAFTAR TAWARAN MK */}
           {view === 'daftar_mk' && (
             <div className="space-y-4">
-              {/* Simplified Toolbar */}
               <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 flex-1 min-w-[260px] flex-wrap">
                   <div className="relative flex-1 min-w-[200px]">
@@ -1068,7 +1042,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {/* Unified Export Dropdown */}
                   <div className="relative">
                     <button
                       type="button"
@@ -1113,7 +1086,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Table (Connected DB Grouped Mode vs Offline Mock Fallback) */}
               <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   {isConnected ? (
@@ -1332,7 +1304,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* VIEW: AJUKAN MK BARU */}
           {view === 'input_mk' && (
             <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 md:p-6 space-y-6">
               <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
@@ -1354,7 +1325,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Source Mode Toggle: Curriculum Picker vs New Course */}
               {deptMasterCourses.length > 0 && (
                 <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-100 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1439,7 +1409,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                   />
                 </div>
 
-                {/* SKS Auto-Sync */}
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Total SKS</label>
@@ -1522,7 +1491,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Dosen Pengampu & Tandem */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Dosen Pengampu Utama (PJMK) <span className="text-rose-500">*</span>
@@ -1585,7 +1553,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Rombel Paralel & Estimasi Mahasiswa */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
@@ -1665,7 +1632,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Preferensi Hari & Sesi Waktu */}
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
@@ -1774,7 +1740,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* VIEW: RIWAYAT PERUBAHAN */}
           {view === 'riwayat' && (
             <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -1869,7 +1834,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* VIEW: PEDOMAN & ATURAN PRODI */}
           {view === 'pedoman' && (
             <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
               <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
@@ -1924,7 +1888,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* MODAL KELOLA ROMBEL (Connected DB Mode) */}
           {syncedManagingGroup && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
               <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full border border-slate-200 p-5 space-y-4">
@@ -1946,7 +1909,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* List existing classes */}
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                   {syncedManagingGroup.classes.map((cl) => {
                     const isLow = cl.requires_room && cl.enrolled_count < MIN_CLASS_QUOTA;
@@ -2065,7 +2027,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
                   })}
                 </div>
 
-                {/* Add new rombel to this MK */}
                 <div className="pt-3 border-t border-slate-100 space-y-2">
                   <div className="text-[11px] font-bold text-slate-700">
                     Tambah Kelas Paralel Baru:
@@ -2100,7 +2061,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* MODAL KONFIRMASI PEMBATALAN KELAS DENGAN ALASAN */}
           {cancelTargetClass && (
             <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
               <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-rose-200 p-5 space-y-4">
@@ -2151,7 +2111,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* Modal Konfirmasi Hapus Usulan Mata Kuliah */}
           {deleteTargetCourse && (
             <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
               <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-rose-200 p-5 space-y-4">
@@ -2193,7 +2152,6 @@ export const DepartemenWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* Fallback Class Management Modal (Offline Mode) */}
           {classActionCourse && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
               <div className="bg-white rounded-2xl shadow-xl max-w-md w-full border border-slate-200 p-5 space-y-4">

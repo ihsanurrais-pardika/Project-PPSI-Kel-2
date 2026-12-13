@@ -62,7 +62,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
       setCancelledClasses(allCls.filter((c) => c.status_kelas === 'DIBATALKAN'));
       setDeptLogs(logs);
     } catch {
-      // ignore
     }
   };
 
@@ -77,20 +76,16 @@ export const KebutuhanDepartemenPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'grouped' | 'flat'>('grouped');
   const [expandedCourses, setExpandedCourses] = useState<Record<string, boolean>>({});
 
-  // Header dropdowns & safety modals
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
-  // Modal for class adjustment
   const [editingClass, setEditingClass] = useState<BackendClassItem | null>(null);
   const [editForm, setEditForm] = useState<AdjustClassPayload>({});
 
-  // Modal for safe class cancellation
   const [cancelingClass, setCancelingClass] = useState<BackendClassItem | null>(null);
   const [cancelReason, setCancelReason] = useState('Kuota peserta di bawah batas minimum kelas');
 
-  // Modal for adding a new class
   const [isAddClassModalOpen, setIsAddClassModalOpen] = useState(false);
   const [showAllProdiCourses, setShowAllProdiCourses] = useState(false);
   const [newClassForm, setNewClassForm] = useState({
@@ -128,7 +123,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
     return existingLabelsForNewCourse.some((ex) => ex.toUpperCase() === lbl);
   }, [existingLabelsForNewCourse, newClassForm.class_label]);
 
-  // Known lecturer names from DB lecturers + classes + mock list
   const knownLecturers = useMemo(() => {
     const names = new Set<string>(backendLecturers.map((l) => l.name));
     if (names.size === 0) {
@@ -148,7 +142,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
     setExpandedCourses({});
   };
 
-  // Filter backend classes
   const filteredClasses = useMemo(() => {
     return backendClasses.filter((c) => {
       if (c.department.toUpperCase() !== activeDeptTab) return false;
@@ -193,7 +186,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
     belowQuotaOnly,
   ]);
 
-  // Group filtered classes by course_code for compact view
   const groupedCourses = useMemo(() => {
     const map = new Map<string, BackendClassItem[]>();
     filteredClasses.forEach((cls) => {
@@ -234,7 +226,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
     [backendClasses]
   );
 
-  // Prefix breakdown per active department
   const prefixCounts = useMemo(() => {
     const deptClasses = backendClasses.filter((c) => c.department.toUpperCase() === activeDeptTab);
     const counts: Record<string, number> = { all: deptClasses.length };
@@ -429,7 +420,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Header: judul halaman sudah tampil di navbar; di sini hanya peringatan offline & aksi */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         {backendStatus !== 'connected' ? (
           <span className="w-fit px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
@@ -439,7 +429,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
           <span className="hidden lg:block" />
         )}
 
-        {/* Clean 2 Primary Actions + 1 Overflow Menu */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -450,7 +439,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
             Tambah Kelas ({activeDeptTab})
           </button>
 
-          {/* Unified Export Dropdown */}
           <div className="relative">
             <button
               type="button"
@@ -512,7 +500,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
             )}
           </div>
 
-          {/* Overflow Menu for Secondary / Destructive Actions */}
           <div className="relative">
             <button
               type="button"
@@ -569,7 +556,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 4 Summary Stat Cards (4th card is actionable: Below Minimum Quota) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between gap-2">
@@ -612,7 +598,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Kartu ini sekaligus tombol filter kelas di bawah kuota */}
         <button
           type="button"
           onClick={() => setBelowQuotaOnly((prev) => !prev)}
@@ -641,7 +626,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Department Tabs with Course Code Prefixes */}
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -703,7 +687,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
             </button>
           </div>
 
-          {/* View Mode Switcher: Grouped per MK vs Flat per Class */}
           <div className="inline-flex rounded-xl bg-white p-0.5 border border-slate-200 text-xs shadow-2xs">
             <button
               type="button"
@@ -732,7 +715,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Course Code Prefix Sub-Filter Chips */}
         <div className="flex flex-wrap items-center gap-1.5 py-1 text-xs">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1 flex items-center gap-1">
             <Tag className="w-3 h-3 text-slate-400" />
@@ -830,7 +812,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter Bar */}
       <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-1 min-w-[280px] flex-wrap">
           <div className="relative flex-1 min-w-[220px]">
@@ -933,7 +914,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </div>
       )}
 
-      {/* Main Table: Grouped by MK vs Flat */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           {viewMode === 'grouped' ? (
@@ -1191,7 +1171,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Modal Penyesuaian Kelas */}
       {editingClass && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 p-6 space-y-4">
@@ -1358,7 +1337,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Tambah Kelas Baru */}
       {isAddClassModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 p-6 space-y-4">
@@ -1547,7 +1525,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Konfirmasi Pembatalan Kelas */}
       {cancelingClass && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-rose-200 p-5 space-y-4">
@@ -1598,7 +1575,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Riwayat Perubahan Kebutuhan */}
       {logsModalOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 p-5 space-y-4">
@@ -1656,7 +1632,6 @@ export const KebutuhanDepartemenPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Konfirmasi Reset ke CSV Awal (Destructive Guard) */}
       {confirmResetOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-rose-200 p-5 space-y-4">

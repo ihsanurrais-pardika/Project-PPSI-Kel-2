@@ -86,7 +86,6 @@ export const DashboardAdminPage: React.FC = () => {
 
   const [lecturerCount, setLecturerCount] = useState<number | null>(null);
   const [roomUtil, setRoomUtil] = useState<RoomUtilizationResponse | null>(null);
-  // 'loading' sampai permintaan pertama selesai, agar layar tidak sempat menampilkan 0% saat memuat
   const [roomUtilState, setRoomUtilState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [liveApproval, setLiveApproval] = useState<LiveApprovalStatus | null>(null);
   const [liveAuditItems, setLiveAuditItems] = useState<LiveAuditItem[]>([]);
@@ -94,7 +93,6 @@ export const DashboardAdminPage: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
 
-  // reuseCoreData: data kelas, dosen, dan validasi baru saja dimuat (mis. saat login), jadi tidak perlu diambil ulang.
   const loadRealtimeDashboard = useCallback(async (showFeedback = false, reuseCoreData = false) => {
     setIsRefreshing(true);
     try {
@@ -115,7 +113,6 @@ export const DashboardAdminPage: React.FC = () => {
         setRoomUtil(results[3].value);
         setRoomUtilState('ready');
       } else {
-        // Data lama tetap ditampilkan bila pembaruan berkala gagal
         setRoomUtilState((prev) => (prev === 'ready' ? prev : 'error'));
       }
       if (results[4].status === 'fulfilled') {
@@ -155,7 +152,6 @@ export const DashboardAdminPage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Core counts from live data
   const hardConflictCount = validationReport?.summary?.hard_conflicts_count ?? conflicts.filter((c) => !c.isResolved && c.severity === 'hard').length;
   const softWarningCount = validationReport?.summary?.soft_warnings_count ?? conflicts.filter((c) => !c.isResolved && c.severity !== 'hard').length;
   const unresolvedCount = hardConflictCount + softWarningCount;
@@ -186,7 +182,6 @@ export const DashboardAdminPage: React.FC = () => {
   }, [activeClasses]);
   const displayLecturerCount = lecturerCount ?? uniqueLecturerFallback;
 
-  // Distribusi Rombel per Departemen (Real-Time)
   const deptBreakdown = useMemo(() => {
     const depts = [
       { code: 'IF', label: 'Informatika (IF)', barColor: 'bg-[#082c78]', textColor: 'text-blue-900' },
@@ -209,7 +204,6 @@ export const DashboardAdminPage: React.FC = () => {
     return (totalStudents / activeClasses.length).toFixed(1);
   }, [activeClasses]);
 
-  // Real-time approval & timeline stage
   const effectiveApprovalStatus = liveApproval?.has_schedule
     ? liveApproval.approval_status
     : scheduleApprovalStatus;
@@ -227,18 +221,15 @@ export const DashboardAdminPage: React.FC = () => {
 
   const currentStageNumber = isPublished ? 4 : isApproved ? 4 : hasSchedule ? 3 : submittedDeptCount > 0 ? 2 : 1;
 
-  // Room utilization metrics
   const avgUtilPct = Math.round((roomUtil?.summary?.average_utilization_percentage ?? 0) * 10) / 10;
   const overloadCount = Number(roomUtil?.summary?.overload_classes_count ?? 0);
   const buildingStats = roomUtil?.buildings || [];
 
-  // Compliance / comfort score
   const comfortPct =
     scheduledCount > 0
       ? Math.max(0, Math.round(((scheduledCount - Math.min(scheduledCount, softWarningCount)) / scheduledCount) * 1000) / 10)
       : 100;
 
-  // Dynamic urgent action items
   const urgentActions = useMemo(() => {
     const items: Array<{
       id: string;
@@ -361,7 +352,6 @@ export const DashboardAdminPage: React.FC = () => {
 
   const urgentActionCount = urgentActions.filter((a) => a.id !== 'published-ok').length;
 
-  // Combined real-time audit display rows
   const displayAuditRows = useMemo(() => {
     if (liveAuditItems.length > 0) {
       return liveAuditItems.slice(0, 5).map((item) => ({
@@ -396,7 +386,6 @@ export const DashboardAdminPage: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-8">
-      {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5 mb-1">
@@ -438,7 +427,6 @@ export const DashboardAdminPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter & Status Bar */}
       <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
           <span className="flex items-center gap-1.5 text-slate-500 font-medium">
@@ -474,7 +462,6 @@ export const DashboardAdminPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 6 Core Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs hover:border-blue-300 hover:shadow-sm transition-all group">
           <div className="flex items-center justify-between text-slate-500 mb-1.5">
@@ -593,9 +580,7 @@ export const DashboardAdminPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 3 Analytics Cards: Distribution, Utilization, Compliance */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Col 1: Distribusi Kelas per Departemen */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
@@ -633,7 +618,6 @@ export const DashboardAdminPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Col 2: Utilisasi Ruang Kuliah */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
@@ -698,7 +682,6 @@ export const DashboardAdminPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Col 3: Evaluasi Kepatuhan & Kenyamanan Jadwal */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
@@ -750,9 +733,7 @@ export const DashboardAdminPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Action Center (8 cols) + Timeline Semester (4 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Side: Yang Perlu Dikerjakan (8 cols) */}
         <div className="lg:col-span-8 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3.5">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
@@ -812,7 +793,6 @@ export const DashboardAdminPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Side: Progres Penjadwalan Semester (4 cols) */}
         <div className="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
@@ -826,7 +806,6 @@ export const DashboardAdminPage: React.FC = () => {
             </div>
 
             <div className="space-y-3.5 relative pl-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
-              {/* Stage 1 */}
               <div className="relative">
                 <div className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full text-white flex items-center justify-center text-[10px] font-bold shadow-xs ${submittedDeptCount > 0 ? 'bg-emerald-500' : 'bg-blue-600'}`}>
                   {submittedDeptCount > 0 ? '✓' : '1'}
@@ -840,7 +819,6 @@ export const DashboardAdminPage: React.FC = () => {
                 <p className="text-[10px] text-slate-500 truncate">{totalClassesCount} kelas aktif terdata</p>
               </div>
 
-              {/* Stage 2 */}
               <div className="relative">
                 <div className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shadow-xs ${hasSchedule ? 'bg-emerald-500 text-white' : 'bg-blue-600 text-white ring-4 ring-blue-100'}`}>
                   {hasSchedule ? '✓' : '2'}
@@ -856,7 +834,6 @@ export const DashboardAdminPage: React.FC = () => {
                 </p>
               </div>
 
-              {/* Stage 3 */}
               <div className="relative">
                 <div className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shadow-xs ${
                   isApproved || isPublished
@@ -892,7 +869,6 @@ export const DashboardAdminPage: React.FC = () => {
                 </p>
               </div>
 
-              {/* Stage 4 */}
               <div className="relative">
                 <div className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shadow-xs ${
                   isPublished
@@ -930,7 +906,6 @@ export const DashboardAdminPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Audit Log Table */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-4 pb-3 border-b border-slate-100">
           <div>

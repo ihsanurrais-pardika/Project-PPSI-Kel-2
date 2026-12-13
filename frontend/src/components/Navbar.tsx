@@ -73,7 +73,6 @@ export const Navbar: React.FC = () => {
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs">
-      {/* Title & subtitle breadcrumb */}
       <div>
         <h1 className="text-base font-extrabold text-slate-900 leading-tight">
           {pageInfo.title}
@@ -83,15 +82,12 @@ export const Navbar: React.FC = () => {
         </p>
       </div>
 
-      {/* Right controls */}
       <div className="flex items-center gap-3">
-        {/* Academic year indicator */}
         <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-100 text-blue-900 text-xs font-semibold">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
           <span>{semesterLabel}</span>
         </div>
 
-        {/* Notification bell (Khusus Admin menuju Validasi & Konflik) */}
         {currentUser.role === 'admin' && (
           <button
             onClick={() => setActivePage('validasi_konflik')}
@@ -112,7 +108,6 @@ export const Navbar: React.FC = () => {
           </button>
         )}
 
-        {/* Clean Profile Badge & Dropdown */}
         <div className="relative">
           <button
             onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}

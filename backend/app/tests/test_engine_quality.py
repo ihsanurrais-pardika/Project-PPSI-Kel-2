@@ -67,8 +67,6 @@ def test_clock_overlap_prevention_on_fti_grid():
         StudentGroup(id="g3", name="IF-3", department="IF", semester=1),
         StudentGroup(id="g4", name="IF-4", department="IF", semester=1),
     ]
-    # 4 kelas @ 3 SKS (150 menit/kelas = 600 menit total): satu-satunya cara muat di Senin (1 ruang)
-    # tanpa tabrakan adalah memakai slot 07:30-10:00, 10:00-12:30, 13:30-16:00, 16:00-18:30!
     courses = [
         CourseClass(
             id=f"c{i}",
@@ -185,7 +183,6 @@ def test_accessibility_floor1_enforcement_and_diagnostics():
     assert result.schedule[0].room_id == "r_ground"
     assert result.schedule[0].floor == 1
 
-    # Diagnostik ketika hanya tersedia ruang lantai 3
     diag = ScheduleDiagnostics.run_preflight_checks(
         courses, [rooms_mixed[0]], slots, lecturers, groups
     )
@@ -297,7 +294,6 @@ def test_fix_and_optimize_repairs_and_improves_penalty():
             group_ids=["g1"],
         ),
     ]
-    # Jadwal awal buruk: keduanya di ruang 100 kursi & jam tabrakan (09:10 vs 10:00)
     bad_init = {
         "c1": ("r_huge", "slot_sen_2"),
         "c2": ("r_huge", "slot_sen_3"),
@@ -355,7 +351,7 @@ def test_ga_overlapping_fti_grid_no_keyerror_and_zero_hard_conflicts():
     from app.engine.genetic import GAProblem, apply_genes_to_result, genes_from_result
     from app.engine.params import GAParams
 
-    slots = make_fti_day_slots(["Senin", "Jumat"])  # 12 slot, slot index 11 = Jumat 16:00
+    slots = make_fti_day_slots(["Senin", "Jumat"])
     rooms = [
         Room(id="r1", name="H-1.7", capacity=50, room_type="Umum", floor=1),
         Room(id="r2", name="G-1.1", capacity=70, room_type="Umum", floor=1),
@@ -410,10 +406,8 @@ def test_ga_overlapping_fti_grid_no_keyerror_and_zero_hard_conflicts():
         groups,
         GAParams(population_size=8, generations=5, elite_count=1, tournament_size=2, seed=11),
     )
-    # Pastikan slot terakhir Jumat 16:00 (index 11) valid di domain tanpa memicu KeyError
     assert any(start_idx == 11 for start_idx, _ in problem.domain[0])
 
-    # Uji juga repair saat dua kelas bentrok di jam beririsan (09:10 vs 10:00) pada ruang sama
     clashing_genes = [(1, "r1"), (2, "r1")]
     assert problem.hard_violations(clashing_genes) > 0
     repaired = problem.repair(clashing_genes, __import__("random").Random(5))

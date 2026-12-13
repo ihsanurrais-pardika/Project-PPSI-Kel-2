@@ -45,9 +45,6 @@ class ScheduleDiagnostics:
         total_demand_slot_hours = sum(c.duration for c in courses)
         total_room_slot_hours = len(rooms) * len(slots)
 
-        # -------------------------------------------------------------
-        # 1. Analisis Kapasitas Total vs Beban Jam Total (task.md 7.2)
-        # -------------------------------------------------------------
         utilization_pct = (
             (total_demand_slot_hours / total_room_slot_hours * 100.0)
             if total_room_slot_hours > 0
@@ -61,10 +58,8 @@ class ScheduleDiagnostics:
                 f"total daya tampung ruangan ({total_room_slot_hours} slot-jam)."
             )
 
-        # Jika mode kampus memakai slot beririsan, evaluasi juga beban menit SKS aktual
         if spec.overlap_mode and rooms:
             total_demand_minutes = sum(max(1, c.sks) * 50 for c in courses)
-            # Senin-Kamis (07:30-19:00 = 690m) + Jumat dipotong jeda Sholat (11:55-13:20 = 85m)
             weekly_room_minutes = len(rooms) * (4 * 690 + 605)
             if total_demand_minutes > weekly_room_minutes:
                 is_capacity_sufficient = False
@@ -73,7 +68,6 @@ class ScheduleDiagnostics:
                     f"kapasitas jam efektif ruangan ({weekly_room_minutes} mnt)."
                 )
 
-        # Cek per Tipe Ruang (Teori vs Lab, termasuk ruang 'Umum' yang fleksibel)
         theory_courses = [c for c in courses if c.room_type == RoomType.TEORI.value]
         lab_courses = [c for c in courses if c.room_type == RoomType.LAB.value]
         theory_rooms = [r for r in rooms if r.room_type in (RoomType.TEORI.value, "Umum")]
@@ -93,9 +87,6 @@ class ScheduleDiagnostics:
                 f"[CRITICAL] Permintaan Laboratorium ({lab_demand} slot) melebihi kapasitas Lab ({lab_supply} slot)."
             )
 
-        # -------------------------------------------------------------
-        # 2. Pemeriksaan Kesesuaian Kelas Individu (Kapasitas, Tipe & Aksesibilitas)
-        # -------------------------------------------------------------
         accessible_courses = [c for c in courses if c.requires_accessibility]
         accessible_rooms = [r for r in rooms if room_supports_accessibility(r)]
         acc_demand = sum(c.duration for c in accessible_courses)
@@ -132,9 +123,6 @@ class ScheduleDiagnostics:
         if large_room_shortage:
             conflict_notes.append(f"[LARGE_ROOM_SHORTAGE] {large_room_shortage}")
 
-        # -------------------------------------------------------------
-        # 3. Pemeriksaan Batas Durasi Harian & Jeda Jumat (Day Boundary Feasibility)
-        # -------------------------------------------------------------
         max_daily_slots = max((len(s_list) for s_list in spec.slots_by_day.values()), default=0)
         for c in courses:
             has_valid_slot = any(
@@ -149,9 +137,6 @@ class ScheduleDiagnostics:
                 if c.id not in unassigned_candidates:
                     unassigned_candidates.append(c.id)
 
-        # -------------------------------------------------------------
-        # 4. Beban Mengajar Dosen vs Ketersediaan (task.md 7.3)
-        # -------------------------------------------------------------
         lecturers_map = {d.id: d for d in lecturers}
         lecturer_teaching_demand: Dict[str, int] = defaultdict(int)
         for c in courses:
@@ -170,9 +155,6 @@ class ScheduleDiagnostics:
                     f"namun hanya memiliki {available_slots} slot waktu tersedia."
                 )
 
-        # -------------------------------------------------------------
-        # 5. Beban Kelompok Mahasiswa / Rombel Wajib (Group Conflict Bottleneck)
-        # -------------------------------------------------------------
         group_demand: Dict[str, int] = defaultdict(int)
         for c in courses:
             if not c.is_mandatory:
@@ -190,7 +172,6 @@ class ScheduleDiagnostics:
                     f"melebihi seluruh slot waktu dalam seminggu ({total_slots_count} slot)."
                 )
 
-        # Estimasi ketersediaan dosen per slot
         peak_lecturer_load_per_slot: Dict[str, int] = {}
         for s in slots:
             available_lect_count = sum(

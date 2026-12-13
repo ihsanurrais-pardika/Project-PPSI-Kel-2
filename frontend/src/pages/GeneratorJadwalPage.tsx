@@ -73,12 +73,10 @@ export const GeneratorJadwalPage: React.FC = () => {
   const [isRunningSolver, setIsRunningSolver] = useState(false);
   const [solverProgress, setSolverProgress] = useState(0);
 
-  // Filter pratinjau jadwal (Step 2)
   const [previewSearch, setPreviewSearch] = useState('');
   const [previewDayFilter, setPreviewDayFilter] = useState<string>('ALL');
   const [showAllPreviewRows, setShowAllPreviewRows] = useState(false);
 
-  // Genetic Algorithm (Step 3)
   const [gaParams, setGaParams] = useState<GAParamsDTO>(DEFAULT_GA_PARAMS);
   const [showGaParamsEditor, setShowGaParamsEditor] = useState(false);
   const [autoRetryGa, setAutoRetryGa] = useState(true);
@@ -110,7 +108,6 @@ export const GeneratorJadwalPage: React.FC = () => {
       if (paramsRes) setGaParams(paramsRes);
       if (Array.isArray(runsRes)) setGaRuns(runsRes);
     } catch {
-      // Abaikan bila backend belum siap
     }
   };
 
@@ -129,7 +126,6 @@ export const GeneratorJadwalPage: React.FC = () => {
     }
   };
 
-  // Data ringkasan & status jadwal aktif
   const activeClasses = backendClasses.filter(
     (c) => c.requires_room && c.status_kelas !== 'DIBATALKAN'
   );
@@ -482,7 +478,6 @@ export const GeneratorJadwalPage: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-8">
-      {/* Header & Kontrol Versi */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-end gap-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs">
@@ -520,7 +515,6 @@ export const GeneratorJadwalPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Stepper 3 Langkah yang Jelas & Terarah */}
       <nav aria-label="Tahapan penyusunan jadwal" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
           {
@@ -587,9 +581,6 @@ export const GeneratorJadwalPage: React.FC = () => {
         })}
       </nav>
 
-      {/* =====================================================================
-          LANGKAH 1: SUSUN JADWAL AWAL (CP-SAT)
-         ===================================================================== */}
       {wizardStep === 1 && (
         <section className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
           {isNewVersionMode && (
@@ -622,7 +613,6 @@ export const GeneratorJadwalPage: React.FC = () => {
               </p>
             </div>
 
-            {/* Pemilih Cakupan Departemen */}
             <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 self-start">
               {(['ALL', 'TK', 'SI', 'IF'] as const).map((scope) => (
                 <button
@@ -643,7 +633,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Info Ringkas Target Data */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80">
               <div className="text-[11px] font-medium text-slate-500">Target Kelas</div>
@@ -666,7 +655,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Progress Saat CP-SAT Berjalan */}
           {isRunningSolver && (
             <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
               <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
@@ -690,7 +678,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
           )}
 
-          {/* Tombol Aksi Langkah 1 */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <button
               type="button"
@@ -718,7 +705,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Banner Sukses + Tombol Next ke Pratinjau Jadwal */}
           {!isRunningSolver && canEnterPreview && solverSuccess && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all">
               <div className="flex items-start gap-3">
@@ -759,7 +745,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
           )}
 
-          {/* Kelas yang belum mendapat ruang/waktu beserta alasannya */}
           {!isRunningSolver && canEnterPreview && unplacedClasses.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
               <div className="flex items-start gap-3">
@@ -792,12 +777,8 @@ export const GeneratorJadwalPage: React.FC = () => {
         </section>
       )}
 
-      {/* =====================================================================
-          LANGKAH 2: PRATINJAU & EVALUASI JADWAL
-         ===================================================================== */}
       {wizardStep === 2 && canEnterPreview && (
         <section className="space-y-5">
-          {/* 4 Kartu Metrik Ringkas */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="bg-white p-4 rounded-xl border border-slate-200">
               <div className="text-xs font-medium text-slate-500">Kelas Terjadwal</div>
@@ -844,7 +825,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Tabel Pratinjau Jadwal + Pencarian Cepat */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
@@ -866,7 +846,6 @@ export const GeneratorJadwalPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Filter Toolbar */}
             <div className="flex flex-col sm:flex-row gap-2.5">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -973,7 +952,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             )}
           </div>
 
-          {/* Kartu Pilihan Langkah Selanjutnya */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
@@ -1021,12 +999,8 @@ export const GeneratorJadwalPage: React.FC = () => {
         </section>
       )}
 
-      {/* =====================================================================
-          LANGKAH 3: OPTIMASI OTOMATIS (GENETIC ALGORITHM) & AJUKAN
-         ===================================================================== */}
       {wizardStep === 3 && canEnterPreview && (
         <section className="space-y-5">
-          {/* Panel Jalankan GA */}
           <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
               <div className="flex items-start gap-3">
@@ -1076,7 +1050,6 @@ export const GeneratorJadwalPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Opsi Auto-Retry sampai dapat hasil lebih baik */}
             <label className="flex items-start gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -1095,7 +1068,6 @@ export const GeneratorJadwalPage: React.FC = () => {
               </div>
             </label>
 
-            {/* Live Progress GA */}
             {isRunningGa && (
               <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-blue-950">
@@ -1114,7 +1086,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             )}
           </div>
 
-          {/* Hasil Perbandingan & Penerapan Hasil GA */}
           {gaReport && (
             <div className="space-y-4">
               {gaReport.improvement_pct > 0 ? (
@@ -1168,7 +1139,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
           )}
 
-          {/* Riwayat Run GA */}
           {gaRuns.length > 0 && (
             <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
               <div className="flex items-center justify-between">
@@ -1228,7 +1198,6 @@ export const GeneratorJadwalPage: React.FC = () => {
             </div>
           )}
 
-          {/* Action Bar Final */}
           <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <button
               type="button"
@@ -1271,7 +1240,6 @@ export const GeneratorJadwalPage: React.FC = () => {
         </section>
       )}
 
-      {/* Modal Pengaturan Parameter GA */}
       {showGaParamsEditor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full border border-slate-200 overflow-hidden">

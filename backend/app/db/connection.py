@@ -20,13 +20,10 @@ import pymysql.cursors
 
 from app.core.config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
 
-# Jumlah maksimum koneksi menganggur yang disimpan untuk dipakai ulang.
 DB_POOL_SIZE = int(os.environ.get("DB_POOL_SIZE", 20))
 
 _idle: "queue.LifoQueue[pymysql.connections.Connection]" = queue.LifoQueue(maxsize=DB_POOL_SIZE)
 
-# TLS ke MySQL di mesin yang sama hanya menambah biaya handshake dan enkripsi tanpa manfaat keamanan.
-# Untuk server database lain TLS tetap dipakai. Dapat dipaksa lewat DB_SSL=1 (aktif) atau DB_SSL=0 (mati).
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _db_ssl_env = os.environ.get("DB_SSL", "").strip().lower()
 if _db_ssl_env in ("1", "true", "yes", "on"):
@@ -72,7 +69,6 @@ class PooledConnection:
         if conn is None:
             return
         try:
-            # Sama seperti menutup koneksi: perubahan yang belum di-commit dibatalkan dan lock dilepas.
             conn.rollback()
             _idle.put_nowait(conn)
         except Exception:
@@ -105,7 +101,6 @@ def get_db_connection() -> PooledConnection:
             conn.ping(reconnect=False)
             return PooledConnection(conn)
         except Exception:
-            # Koneksi menganggur sudah putus (mis. MySQL dimulai ulang / wait_timeout): buang dan coba lagi.
             try:
                 conn.close()
             except Exception:

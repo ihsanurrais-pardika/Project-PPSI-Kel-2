@@ -85,7 +85,6 @@ class RoomPayload(BaseModel):
     nama_ruang: Optional[str] = None
     building: Optional[str] = None
     gedung: Optional[str] = None
-    # Angka divalidasi di store (wajib diisi, bilangan bulat, tidak boleh 0, dalam batas)
     floor: Optional[Union[int, float, str]] = None
     lantai: Optional[Union[int, float, str]] = None
     capacity: Optional[Union[int, float, str]] = None

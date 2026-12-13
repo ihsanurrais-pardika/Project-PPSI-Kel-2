@@ -7,7 +7,6 @@ import sys
 import os
 import pytest
 
-# Pastikan backend ada di path
 backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
@@ -25,7 +24,6 @@ klien_mahasiswa = KlienPeran(app, "mahasiswa")
 
 class TestSchedulingAPI:
     def setup_method(self):
-        # Reset memory store ke state CSV asli sebelum setiap test
         data_store.reset_to_csv()
 
     def test_health_check(self):
@@ -39,37 +37,31 @@ class TestSchedulingAPI:
         assert data["total_slots"] == 30
 
     def test_list_classes_and_filtering(self):
-        # 1. Ambil semua kelas
         response = client.get("/api/classes")
         assert response.status_code == 200
         classes = response.json()
         assert len(classes) == 196
 
-        # 2. Filter per Prodi TK
         res_tk = client.get("/api/classes?department=TK")
         assert res_tk.status_code == 200
         tk_classes = res_tk.json()
         assert len(tk_classes) > 0
         assert all(c["department"] == "TK" for c in tk_classes)
 
-        # 3. Filter per Semester
         res_sem1 = client.get("/api/classes?semester=1")
         assert res_sem1.status_code == 200
         assert all(c["semester"] == 1 for c in res_sem1.json())
 
-        # 4. Search query
         res_search = client.get("/api/classes?search=Fisika")
         assert res_search.status_code == 200
         assert any("Fisika" in c["name"] for c in res_search.json())
 
     def test_adjust_class_prd_f14_f15(self):
-        # Ambil salah satu kelas
         target_id = "SCE61101-A"
         res_before = client.get(f"/api/classes/{target_id}")
         assert res_before.status_code == 200
         orig = res_before.json()
 
-        # Lakukan penyesuaian (F-14): ubah kapasitas dari 50 ke 35 dan ubah tipe ruang
         adjust_payload = {
             "enrolled_count": 35,
             "sks": 3,
@@ -82,26 +74,21 @@ class TestSchedulingAPI:
         assert updated["sks"] == 3
         assert updated["room_type_needed"] == "Lab"
 
-        # Verifikasi kembali via GET
         res_verify = client.get(f"/api/classes/{target_id}")
         assert res_verify.json()["enrolled_count"] == 35
 
     def test_delete_and_reset_classes(self):
         target_id = "SCE61101-A"
-        # Hapus kelas
         res_del = client.delete(f"/api/classes/{target_id}")
         assert res_del.status_code == 200
 
-        # Verifikasi sudah terhapus
         res_get = client.get(f"/api/classes/{target_id}")
         assert res_get.status_code == 404
 
-        # Reset dari CSV
         res_reset = client.post("/api/classes/reset-csv")
         assert res_reset.status_code == 200
         assert res_reset.json()["total_classes"] == 196
 
-        # Verifikasi kelas kembali ada
         res_back = client.get(f"/api/classes/{target_id}")
         assert res_back.status_code == 200
 
@@ -118,7 +105,6 @@ class TestSchedulingAPI:
         assert len(slots) == 30
 
     def test_schedule_generation_cpsat(self):
-        # Jalankan CP-SAT untuk batch 15 kelas
         payload = {
             "max_classes": 15,
             "max_time_seconds": 10.0,
@@ -137,7 +123,6 @@ class TestSchedulingAPI:
         assert result["wall_time_seconds"] > 0
         assert result["penalty_breakdown"] is not None
 
-        # Verifikasi GET /api/schedule/latest
         res_latest = client.get("/api/schedule/latest")
         assert res_latest.status_code == 200
         latest = res_latest.json()
@@ -236,28 +221,24 @@ class TestSchedulingAPI:
         assert duplicate_decision.status_code == 400
 
     def test_export_classes_csv(self):
-        # 1. Export all
         res_all = client.get("/api/classes/export-csv")
         assert res_all.status_code == 200
         assert "text/csv" in res_all.headers["content-type"]
         assert "classes_fti_all_2026.csv" in res_all.headers["content-disposition"]
         lines = res_all.text.strip().split("\n")
-        assert len(lines) == 197  # Header + 196 rows
+        assert len(lines) == 197
 
-        # 2. Export per Prodi TK
         res_tk = client.get("/api/classes/export-csv?department=TK")
         assert res_tk.status_code == 200
         tk_lines = res_tk.text.strip().split("\n")
-        assert len(tk_lines) == 69  # Header + 68 rows
+        assert len(tk_lines) == 69
 
-        # 3. Export pure only (CCE/ECS/SCE)
         res_tk_pure = client.get("/api/classes/export-csv?department=TK&pure_only=true")
         assert res_tk_pure.status_code == 200
         pure_lines = res_tk_pure.text.strip().split("\n")
-        assert len(pure_lines) == 62  # Header + 61 rows
+        assert len(pure_lines) == 62
 
     def test_manual_edit_conflict_rejection_and_atomic_swap(self):
-        # Generate small valid schedule first
         res_gen = client.post(
             "/api/schedule/generate",
             json={"max_classes": 12, "max_time_seconds": 10.0},
@@ -276,7 +257,6 @@ class TestSchedulingAPI:
             sched[1],
         )
 
-        # 1. Non-admin actor must be blocked (403)
         res_forbidden = klien_dosen.put(
             f"/api/schedule/items/{item_a['class_id']}",
             json={
@@ -288,7 +268,6 @@ class TestSchedulingAPI:
         )
         assert res_forbidden.status_code == 403
 
-        # 2. Moving item_a directly onto item_b's occupied room+slot must be rejected (409)
         res_conflict = client.put(
             f"/api/schedule/items/{item_a['class_id']}",
             json={
@@ -301,7 +280,6 @@ class TestSchedulingAPI:
         detail = res_conflict.json()["detail"]
         assert "conflicts" in detail and len(detail["conflicts"]) >= 1
 
-        # 3. Moving to a room whose capacity is smaller than enrolled students must fail (409)
         oversized = next((s for s in sched if s["size"] > 45), None)
         small_room = next((r for r in client.get("/api/rooms").json() if r["capacity"] == 45), None)
         if oversized and small_room:
@@ -315,7 +293,6 @@ class TestSchedulingAPI:
             )
             assert res_cap.status_code == 409
 
-        # 4. Atomic swap endpoint: non-admin rejected (403)
         res_swap_forb = klien_mahasiswa.post(
             "/api/schedule/swap",
             json={
@@ -325,7 +302,6 @@ class TestSchedulingAPI:
         )
         assert res_swap_forb.status_code == 403
 
-        # 5. Find a conflict-free swappable pair among scheduled classes (same duration, safe rooms)
         swapped_ok = False
         for i, cand_a in enumerate(sched):
             for cand_b in sched[i + 1 :]:
@@ -354,21 +330,18 @@ class TestSchedulingAPI:
         assert swapped_ok is True
 
     def test_validation_scan_resolve_and_autofix(self):
-        # Generate small schedule in memory store
         res_gen = client.post(
             "/api/schedule/generate",
             json={"max_classes": 12, "max_time_seconds": 10.0},
         )
         assert res_gen.status_code == 200
 
-        # 1. Scan initial validation report
         res_val = client.get("/api/schedule/validation")
         assert res_val.status_code == 200
         report = res_val.json()
         assert "summary" in report and "issues" in report
         assert report["summary"]["scheduled_classes"] == 12
 
-        # 2. Simulate an actual overlap conflict on the in-memory schedule to verify detection & auto-fix
         sched_items = data_store.latest_schedule_result.schedule
         sched_items[0].day = "Senin"
         sched_items[0].start_time = "10:00"
@@ -387,21 +360,18 @@ class TestSchedulingAPI:
         assert hard_issue is not None
         assert len(hard_issue["suggestions"]) >= 1
 
-        # 3. Attempting to ignore a hard conflict must return 400
         res_ignore_hard = client.post(
             f"/api/schedule/validation/{hard_issue['conflict_id']}/resolve",
             json={"decision": "TOLERANSI_DITERIMA"},
         )
         assert res_ignore_hard.status_code == 400
 
-        # 4. Non-admin auto-fix must be blocked (403)
         res_forb = klien_dosen.post(
             "/api/schedule/validation/auto-fix",
             json={},
         )
         assert res_forb.status_code == 403
 
-        # 5. Admin auto-fix must eliminate hard conflict and drop count to 0
         res_fix = client.post(
             "/api/schedule/validation/auto-fix",
             json={},

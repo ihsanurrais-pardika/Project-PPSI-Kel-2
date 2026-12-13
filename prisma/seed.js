@@ -167,7 +167,6 @@ const OFFICIAL_ROLES_SEED = [
 ];
 
 async function main() {
-  // 1. Ambil nilai konfigurasi Superadmin dari .env
   const superadminName = process.env.SUPERADMIN_NAME || 'Admin';
   const superadminUsername = process.env.SUPERADMIN_USERNAME || 'admin';
   const superadminEmail = process.env.SUPERADMIN_EMAIL || 'admin@it.unand.ac.id';
@@ -182,7 +181,6 @@ async function main() {
   console.log(`   - NIP      : ${superadminNip}`);
   console.log(`   - Password : ${superadminPassword}`);
 
-  // 2. Upsert Program Studi (hanya 3 prodi resmi: SI, IF, TK)
   const prodis = [
     { kode_prodi: 'SI', nama_prodi: 'Sistem Informasi', nama_departemen: 'Departemen Sistem Informasi' },
     { kode_prodi: 'IF', nama_prodi: 'Informatika', nama_departemen: 'Departemen Informatika' },
@@ -204,17 +202,15 @@ async function main() {
   }
   console.log('  ✓ Program Studi (SI, IF, TK) berhasil diinisialisasi.');
 
-  // 3. Hash Password Superadmin
   const superadminHash = await bcrypt.hash(superadminPassword, 10);
 
-  // Cari apakah superadmin sudah ada (berdasarkan email, username, atau peran SUPERADMIN)
   const existingSuperadmin = await prisma.pengguna.findFirst({
     where: {
       OR: [
         { email: superadminEmail },
         { username: superadminUsername },
         { username: superadminNip },
-        { email: 'admin@gmail.com' }, // update dari seed lama jika ada
+        { email: 'admin@gmail.com' },
         { peran: 'SUPERADMIN' },
       ],
     },
@@ -250,7 +246,6 @@ async function main() {
     console.log(`  ✓ Akun Superadmin dibuat: ${superadminUser.email} (username: ${superadminUser.username})`);
   }
 
-  // Daftarkan NIP Superadmin ke tabel Dosen agar dapat diverifikasi via NIP di sistem
   await prisma.dosen.upsert({
     where: { id_pengguna: superadminUser.id_pengguna },
     update: {
@@ -268,7 +263,6 @@ async function main() {
     },
   });
 
-  // 4. Seeding Akun Resmi Lainnya (Wadek 1, Kadep SI, IF, TK, Dosen, Mahasiswa)
   const pengajuByProdi = {};
   for (const acc of OFFICIAL_ROLES_SEED) {
     const pwHash = await bcrypt.hash(acc.password, 10);
@@ -338,7 +332,6 @@ async function main() {
     console.log(`  ✓ Akun resmi disinkronkan: ${acc.email} (${acc.peran})`);
   }
 
-  // 5. Seeding Mata Kuliah (hasil seleksi & deduplikasi dari CSV FTI Ganjil 2026)
   const { mataKuliahList, kelasList, audit } = loadCsvSeedData();
   const mkIdByKode = {};
   for (const mk of mataKuliahList) {
@@ -368,7 +361,6 @@ async function main() {
   }
   console.log(`  ✓ ${mataKuliahList.length} Mata Kuliah unik berhasil diseleksi dari ${audit.totalCsvRows} baris CSV.`);
 
-  // 6. Seeding Semester Akademik & Penawaran Kelas dari CSV
   const semesterPayload = {
     tahun_ajaran: '2026/2027',
     jenis_semester: 'Ganjil',
@@ -450,13 +442,11 @@ async function main() {
   }
   console.log(`  ✓ Semester ${semesterRecord.tahun_ajaran} (${semesterRecord.jenis_semester}) & ${kelasList.length} Kelas berhasil disinkronkan.`);
 
-  // Bersihkan baris lama 'FTI' dari program_studi karena FTI adalah Fakultas, bukan Program Studi
   const deletedFti = await prisma.programStudi.deleteMany({ where: { kode_prodi: 'FTI' } });
   if (deletedFti.count > 0) {
     console.log('  ✓ Entri non-prodi (FTI) dihapus dari tabel program_studi.');
   }
 
-  // 7. Seeding Master Ruang Fisik (Gedung H & Gedung G)
   const roomsSeed = [
     { kode_ruang: 'H-1.6', nama_ruang: '1.6', gedung: 'H', lantai: 1, kapasitas: 45 },
     { kode_ruang: 'H-1.7', nama_ruang: '1.7', gedung: 'H', lantai: 1, kapasitas: 45 },

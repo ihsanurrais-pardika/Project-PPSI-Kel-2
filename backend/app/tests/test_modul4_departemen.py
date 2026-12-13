@@ -39,7 +39,6 @@ class TestModul4Departemen:
         assert all(l["department"] == "SI" for l in lecs)
 
     def test_create_offering_validation_and_multi_rombel(self):
-        # 1. Validasi SKS teori + praktik tidak cocok -> 400
         bad_sks = client.post(
             "/api/departemen/offerings",
             json={
@@ -56,7 +55,6 @@ class TestModul4Departemen:
         )
         assert bad_sks.status_code == 400
 
-        # 2. Validasi label kelas duplikat -> 400
         bad_dup = client.post(
             "/api/departemen/offerings",
             json={
@@ -76,7 +74,6 @@ class TestModul4Departemen:
         )
         assert bad_dup.status_code == 400
 
-        # 3. Simpan usulan valid 2 rombel (1 di bawah kuota minimum 15) + dosen tandem
         ok_res = client.post(
             "/api/departemen/offerings",
             json={
@@ -106,15 +103,13 @@ class TestModul4Departemen:
         assert len(body["created_classes"]) == 2
         assert body["created_classes"][0]["room_type_needed"] == "Lab"
         assert "Dr. Eng. Rahmad, M.T." in body["created_classes"][0]["lecturer_names"]
-        assert len(body["warnings"]) == 1  # Kelas B (10 mhs) < 15
+        assert len(body["warnings"]) == 1
 
-        # Pastikan log tercatat
         logs_res = client.get("/api/departemen/logs?department=SI")
         assert logs_res.status_code == 200
         logs = logs_res.json()
         assert any(l["kode_mk"] == "DSI99901" and l["jenis_aksi"] == "TAMBAH_USULAN" for l in logs)
 
-        # 4. Mode update_existing=True (pilih dari kurikulum yang sudah punya A, B lalu update & tambah C)
         upsert_res = client.post(
             "/api/departemen/offerings",
             json={
@@ -138,7 +133,6 @@ class TestModul4Departemen:
         assert len(upsert_res.json()["created_classes"]) == 3
 
     def test_below_quota_cancel_restore_and_adjust_rombels(self):
-        # Buat kelas kecil (< 15)
         client.post(
             "/api/departemen/offerings",
             json={
@@ -157,18 +151,15 @@ class TestModul4Departemen:
             },
         )
 
-        # Cek daftar di bawah kuota
         res_below = client.get("/api/classes/below-quota?department=IF")
         assert res_below.status_code == 200
         below_data = res_below.json()
         assert below_data["kuota_minimum_kelas"] == 15
         assert any(c["id"] == "DIF88801-B" for c in below_data["classes"])
 
-        # Batalkan tanpa alasan cukup -> 400
         bad_cancel = client.post("/api/classes/DIF88801-B/cancel", json={"reason": ""})
         assert bad_cancel.status_code == 400
 
-        # Batalkan dengan alasan -> 200, hilang dari daftar aktif, tampil jika include_cancelled=true
         ok_cancel = client.post(
             "/api/classes/DIF88801-B/cancel",
             json={"reason": "Peserta kurang dari kuota minimum 15 mahasiswa", "actor_email": "kadepif@it.unand.ac.id"},
@@ -182,12 +173,10 @@ class TestModul4Departemen:
         all_if = client.get("/api/classes?department=IF&include_cancelled=true").json()
         assert any(c["id"] == "DIF88801-B" and c["status_kelas"] == "DIBATALKAN" for c in all_if)
 
-        # Pulihkan kembali
         ok_restore = client.post("/api/classes/DIF88801-B/restore", json={"actor_email": "kadepif@it.unand.ac.id"})
         assert ok_restore.status_code == 200
         assert ok_restore.json()["status_kelas"] == "TERBUKA"
 
-        # Sesuaikan jumlah rombel menjadi 3 kelas
         res_adj = client.post(
             "/api/departemen/offerings/DIF88801/adjust-rombels",
             json={"target_count": 3, "default_capacity": 35, "reason": "Lonjakan pendaftar"},
@@ -195,7 +184,6 @@ class TestModul4Departemen:
         assert res_adj.status_code == 200
         assert len(res_adj.json()["classes"]) == 3
 
-        # Ajukan ke fakultas & cek status
         res_sub = client.post(
             "/api/departemen/submit",
             json={"department": "IF", "actor_email": "kadepif@it.unand.ac.id"},
@@ -204,7 +192,6 @@ class TestModul4Departemen:
         assert res_sub.json()["status_pengajuan"] == "DIAJUKAN"
 
     def test_export_excel_and_pdf_valid_outputs(self):
-        # 1. Ekspor Excel (.xlsx)
         res_xlsx = client.get("/api/classes/export-excel?department=SI")
         assert res_xlsx.status_code == 200
         assert "spreadsheetml.sheet" in res_xlsx.headers["content-type"]
@@ -215,7 +202,6 @@ class TestModul4Departemen:
         assert ws["A1"].value is not None
         assert ws.max_row > 5
 
-        # 2. Ekspor PDF (.pdf)
         res_pdf = client.get("/api/classes/export-pdf?department=SI")
         assert res_pdf.status_code == 200
         assert res_pdf.headers["content-type"].startswith("application/pdf")

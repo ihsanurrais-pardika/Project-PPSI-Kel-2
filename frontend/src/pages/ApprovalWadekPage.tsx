@@ -41,7 +41,6 @@ export const ApprovalWadekPage: React.FC = () => {
   const isDraft = latestCPSATResult?.tahap === 'DRAFT_ADMIN';
   const effectiveRevisionNote = latestCPSATResult?.revision_note || wadekRevisionNote;
   const hasWadekRevisionNote = Boolean(effectiveRevisionNote.trim());
-  // Draf yang dikembalikan Wadek I bisa dikirim ulang dari halaman ini, asal tidak ada bentrok mutlak
   const isRevision = scheduleApprovalStatus === 'Revisi';
   const hardConflicts = validationReport?.summary?.hard_conflicts_count ?? 0;
 
@@ -147,7 +146,6 @@ export const ApprovalWadekPage: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Kolom kiri: ringkasan jadwal yang diajukan */}
         <div className="lg:col-span-8 space-y-5">
           <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 space-y-3">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
@@ -181,7 +179,6 @@ export const ApprovalWadekPage: React.FC = () => {
           />
         </div>
 
-        {/* Kolom kanan: keputusan */}
         <div className="lg:col-span-4">
           <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 space-y-4">
             <div>
@@ -250,7 +247,6 @@ export const ApprovalWadekPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Modal Catatan Revisi */}
       {showRevisionModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4 border border-slate-200 animate-in fade-in zoom-in-95 duration-150">

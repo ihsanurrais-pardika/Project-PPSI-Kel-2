@@ -353,7 +353,6 @@ export const mockCourses: CourseOffering[] = [
 ];
 
 export const mockScheduleGrid: ScheduleItem[] = [
-  // SENIN
   {
     id: 'sch-1',
     courseCode: 'SI211',
@@ -412,7 +411,6 @@ export const mockScheduleGrid: ScheduleItem[] = [
     status: 'OK',
   },
 
-  // SELASA
   {
     id: 'sch-4',
     courseCode: 'SI204',
@@ -452,7 +450,6 @@ export const mockScheduleGrid: ScheduleItem[] = [
     status: 'OK',
   },
 
-  // RABU
   {
     id: 'sch-6',
     courseCode: 'IF202',
@@ -492,7 +489,6 @@ export const mockScheduleGrid: ScheduleItem[] = [
     status: 'OK',
   },
 
-  // KAMIS
   {
     id: 'sch-8',
     courseCode: 'IF210',
@@ -515,7 +511,6 @@ export const mockScheduleGrid: ScheduleItem[] = [
     note: 'Kelas dengan tim dosen tandem',
   },
 
-  // JUMAT
   {
     id: 'sch-9',
     courseCode: 'SI101',

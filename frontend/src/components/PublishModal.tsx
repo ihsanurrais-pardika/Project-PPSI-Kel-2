@@ -34,7 +34,6 @@ export const PublishModal: React.FC = () => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden animate-scale-up">
-        {/* Header */}
         <div className="bg-blue-600 text-white px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-white/20 rounded-lg">
@@ -53,9 +52,7 @@ export const PublishModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Content */}
         <div className="p-6 space-y-4">
-          {/* Status Persetujuan Check */}
           <div className={`p-4 rounded-xl border ${
             isApprovedByWadek
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -80,7 +77,6 @@ export const PublishModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Metrics */}
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
               <div className="text-xs text-slate-500">Total Sesi Kelas</div>

@@ -22,12 +22,11 @@ class TestDiagnostics:
         """
         Diagnostik 7.2: Total beban jam melebihi total slot-ruangan yang tersedia.
         """
-        slots = create_slots(["Senin"], slots_per_day=2)  # Total 2 slot
-        rooms = [Room(id="r1", name="R101", capacity=50)]  # 1 ruang * 2 slot = 2 slot-jam
+        slots = create_slots(["Senin"], slots_per_day=2)
+        rooms = [Room(id="r1", name="R101", capacity=50)]
         lecturers = [Lecturer(id="d1", name="Dr. A", department="SI")]
         groups = [StudentGroup(id="g1", name="SI-1", department="SI", semester=1)]
 
-        # Butuh 3 slot padahal cuma ada 2 slot-jam
         courses = [
             CourseClass(
                 id="c1",
@@ -37,7 +36,7 @@ class TestDiagnostics:
                 department="SI",
                 semester=1,
                 size=30,
-                duration=3,  # 3 > 2
+                duration=3,
                 lecturer_ids=["d1"],
                 group_ids=["g1"],
             )
@@ -57,11 +56,10 @@ class TestDiagnostics:
         Diagnostik: Kelas dengan jumlah mahasiswa melebihi kapasitas seluruh ruangan yang ada.
         """
         slots = create_slots(["Senin"], slots_per_day=4)
-        rooms = [Room(id="r1", name="R101", capacity=30)]  # Kapasitas maks 30
+        rooms = [Room(id="r1", name="R101", capacity=30)]
         lecturers = [Lecturer(id="d1", name="Dr. A", department="SI")]
         groups = [StudentGroup(id="g1", name="SI-1", department="SI", semester=1)]
 
-        # Kelas berukuran 55 mahasiswa
         courses = [
             CourseClass(
                 id="c_huge",
@@ -89,12 +87,11 @@ class TestDiagnostics:
         Memastikan kelas yang muat tetap dijadwalkan, dan kelas yang tidak muat
         dilaporkan beserta alasannya.
         """
-        slots = create_slots(["Senin"], slots_per_day=2)  # Hanya 2 slot
+        slots = create_slots(["Senin"], slots_per_day=2)
         rooms = [Room(id="r1", name="R101", capacity=50)]
         lecturers = [Lecturer(id="d1", name="Dr. A", department="SI")]
         groups = [StudentGroup(id="g1", name="SI-1", department="SI", semester=1)]
 
-        # 2 kelas masing-masing butuh 2 slots di 1 ruangan yang hanya punya 2 slots total (butuh 4, supply 2)
         courses = [
             CourseClass(
                 id="c1",

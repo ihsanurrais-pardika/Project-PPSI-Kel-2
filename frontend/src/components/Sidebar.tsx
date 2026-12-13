@@ -95,7 +95,6 @@ export const Sidebar: React.FC = () => {
     },
   ];
 
-  // Dosen dedicated menu sections
   const dosenMenuSections: MenuSection[] = [
     {
       title: 'LAYANAN PERKULIAHAN',
@@ -106,8 +105,6 @@ export const Sidebar: React.FC = () => {
     },
   ];
 
-  // Mahasiswa dedicated menu sections
-  // (Jadwal kuliah pribadi mahasiswa di luar scope: sistem tidak mengelola KRS)
   const mahasiswaMenuSections: MenuSection[] = [
     {
       title: 'LAYANAN KAMPUS',
@@ -117,7 +114,6 @@ export const Sidebar: React.FC = () => {
     },
   ];
 
-  // WD1 receives a focused workspace for review and decision making.
   const wadekMenuSections: MenuSection[] = [
     {
       title: 'TINJAUAN AKADEMIK',
@@ -169,7 +165,6 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 select-none h-screen sticky top-0 overflow-y-auto">
-      {/* Brand & Logo */}
       <div className="p-5 border-b border-slate-100 flex items-center gap-3">
         <img
           src="/LOGO_FTI_SOSMED-03.png"
@@ -186,7 +181,6 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
 
-      {/* Navigation Sections */}
       <nav className="flex-1 px-3 py-4 space-y-5 text-xs">
         {menuSections.map((sec, idx) => (
           <div key={idx}>
@@ -246,7 +240,6 @@ export const Sidebar: React.FC = () => {
         ))}
       </nav>
 
-      {/* User Profile Card at Bottom (matches screenshot) */}
       <div className="p-3 border-t border-slate-200 bg-slate-50/70">
         <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-slate-200 shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">

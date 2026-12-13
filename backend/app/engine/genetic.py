@@ -32,7 +32,7 @@ from app.engine.evaluator import (
 from app.engine.params import GAParams
 from app.models.domain import TimeSlot
 
-Gene = Tuple[int, str]  # (start_slot_index, room_id)
+Gene = Tuple[int, str]
 
 
 @dataclass
@@ -71,7 +71,6 @@ class GAProblem:
         self.slots_by_day: Dict[str, List[TimeSlot]] = self.spec.slots_by_day
         self.locked: set = set()
 
-        # Precompute placement jam aktual per (course_idx, start_slot_index)
         self._placements: Dict[Tuple[int, int], CoursePlacement] = {}
         self.domain: List[List[Gene]] = []
         empty = []
@@ -147,7 +146,6 @@ class GAProblem:
         )
         return maximum_soft_score + 1
 
-    # ------------------------------------------------------------------ hard
     def _cells(self, i: int, start: int, room: str):
         c = self.courses[i]
         pl = self._placement_for(i, start)
@@ -191,7 +189,7 @@ class GAProblem:
                     continue
                 s, r = genes[i]
                 if not any(occ[k] > 1 for k in self._cells(i, s, r)):
-                    continue  # sudah beres karena kelas lain pindah
+                    continue
                 for k in self._cells(i, s, r):
                     occ[k] -= 1
                 dom = self.domain[i]
@@ -217,7 +215,6 @@ class GAProblem:
                 break
         return genes
 
-    # ------------------------------------------------------------------ soft
     def penalty(self, genes: List[Gene]) -> Dict[str, float]:
         group_day_cps: Dict[Tuple[str, str], Set[int]] = defaultdict(set)
         lecturer_days: Set[Tuple[str, str]] = set()
@@ -275,7 +272,6 @@ class GAProblem:
             "weighted": weighted,
         }
 
-    # ------------------------------------------------------------------- GA
     def _ind(self, genes: List[Gene]) -> Individual:
         hard = self.hard_violations(genes)
         pen = self.penalty(genes)
@@ -286,7 +282,7 @@ class GAProblem:
             if i in self.locked or rng.random() >= rate:
                 continue
             dom = self.domain[i]
-            if rng.random() < 0.5:  # geser waktu, ruang tetap
+            if rng.random() < 0.5:
                 same_room = [g for g in dom if g[1] == genes[i][1]]
                 if same_room:
                     genes[i] = same_room[rng.randrange(len(same_room))]
@@ -352,7 +348,7 @@ class GAProblem:
             if stagnant >= p.stagnation_limit or (should_stop and should_stop()):
                 break
 
-        if base.fitness <= best.fitness:  # jaminan tidak lebih buruk dari draf
+        if base.fitness <= best.fitness:
             best = base
         if best.hard > 0 and base.hard == 0:
             best = base
@@ -367,7 +363,6 @@ class GAProblem:
         )
 
 
-# ---------------------------------------------------------------- konversi
 def genes_from_result(problem: GAProblem, result, rng: Optional[random.Random] = None) -> List[Gene]:
     """Ubah SolverResultOutput (draf CP-SAT) menjadi kromosom."""
     rng = rng or random.Random(0)

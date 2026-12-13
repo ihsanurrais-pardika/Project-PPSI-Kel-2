@@ -27,9 +27,7 @@ DAY_ORDER: Dict[str, int] = {
     "Jumat": 5,
 }
 
-# Jam jeda Sholat Jumat FTI: 11:55 - 13:20 WIB
 FRIDAY_PRAYER_BREAK: Tuple[int, int] = (11 * 60 + 55, 13 * 60 + 20)
-# Batas akhir perkuliahan kampus reguler: 19:00 WIB
 CAMPUS_MAX_END_MIN: int = 19 * 60
 
 PREF_DAY_PENALTY_UNIT: int = 5
@@ -204,7 +202,6 @@ def resolve_course_placement(
             checkpoint_keys=checkpoints,
         )
 
-    # Mode kampus dengan slot awal beririsan (FTI)
     start_rng = spec.slot_ranges.get(start_slot.id)
     if start_rng is None:
         return None
@@ -427,27 +424,22 @@ def evaluate_assignments(
         if placement is None:
             continue
 
-        # 5.2 P_Pref
         pref_val += compute_slot_preference_cost(
             c, start_slot, placement.occupied_slots, lecturers_map
         )
 
-        # 5.4 P_RoomWaste
         wasted = room.capacity - c.size
         if wasted > 0:
             waste_val += wasted
 
-        # 5.3 P_Spread tracking
         for d_id in c.lecturer_ids:
             lect_days[d_id].add(start_slot.day)
 
-        # 5.1 P_Gap tracking (untuk rombel wajib, sesuai CP-SAT)
         if c.is_mandatory:
             for g_id in c.group_ids:
                 for day, cp in placement.checkpoint_keys:
                     group_occupied[(g_id, day)].add(cp)
 
-    # Hitung P_Gap identik dengan has_prev & has_next pada day_checkpoints
     gap_val = 0
     for g in groups:
         for day, cps in spec.day_checkpoints.items():
@@ -464,7 +456,6 @@ def evaluate_assignments(
                 if cps[idx] not in occ_set:
                     gap_val += 1
 
-    # Hitung P_Spread
     spread_val = sum(len(days) for days in lect_days.values())
 
     total_weighted = (

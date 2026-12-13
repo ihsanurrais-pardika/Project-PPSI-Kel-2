@@ -1,10 +1,3 @@
-/**
- * Cetak jadwal dengan kop surat FTI Universitas Andalas:
- * - jadwal mengajar pribadi dosen (`cetakJadwalPribadi`)
- * - jadwal perkuliahan master hasil filter admin (`cetakJadwalMaster`)
- * Dokumen dibuat di iframe tersembunyi lalu dicetak lewat dialog cetak browser
- * (bisa juga disimpan sebagai PDF dari dialog tersebut).
- */
 import type { JadwalSayaKelas } from '../services/api';
 
 export interface CetakJadwalParams {
@@ -12,7 +5,6 @@ export interface CetakJadwalParams {
   nama: string;
   nomorInduk: string;
   departemen: string;
-  /** Label semester dari database, mis. "2026/2027 Ganjil" */
   semesterLabel: string | null;
   kelas: JadwalSayaKelas[];
 }
@@ -34,7 +26,6 @@ const tglPanjang = (iso: string) =>
     year: 'numeric',
   });
 
-/** "2026/2027 Ganjil" -> "Semester Ganjil Tahun Akademik 2026/2027" */
 export const formatSemester = (label: string | null) => {
   if (!label) return '';
   const tahun = label.match(/\d{4}\/\d{4}/)?.[0];
@@ -43,7 +34,6 @@ export const formatSemester = (label: string | null) => {
 };
 
 
-/** CSS dokumen cetak (A4 lanskap, gaya surat resmi) */
 const BASE_CSS = `  @page { size: A4 landscape; margin: 14mm 14mm 16mm; }
   * { box-sizing: border-box; }
   body { font-family: "Times New Roman", Times, serif; color: #000; font-size: 11pt; margin: 0; }
@@ -69,7 +59,6 @@ const BASE_CSS = `  @page { size: A4 landscape; margin: 14mm 14mm 16mm; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 `;
 
-/** Kop surat FTI Universitas Andalas */
 const kopHtml = () => {
   const logo = `${window.location.origin}/LOGO_FTI_SOSMED-03.png`;
   return `  <div class="kop">
@@ -173,7 +162,6 @@ ${kopHtml()}
 </body></html>`;
 }
 
-/** Cetak dokumen HTML lewat iframe tersembunyi (setelah logo kop termuat). */
 function cetakHtml(html: string): void {
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
@@ -195,7 +183,6 @@ function cetakHtml(html: string): void {
     win.print();
     setTimeout(() => iframe.remove(), 1000);
   };
-  // Tunggu logo kop termuat agar ikut tercetak
   const img = doc.querySelector('img');
   if (img && !img.complete) {
     img.addEventListener('load', cetak, { once: true });
@@ -205,12 +192,9 @@ function cetakHtml(html: string): void {
   }
 }
 
-/** Buka dialog cetak untuk jadwal pribadi. */
 export function cetakJadwalPribadi(p: CetakJadwalParams): void {
   cetakHtml(buildHtml(p));
 }
-
-// ─── Jadwal perkuliahan master (admin) ───────────────────────────────────────
 
 export interface CetakMasterItem {
   courseCode: string;
@@ -218,7 +202,6 @@ export interface CetakMasterItem {
   classLabel: string;
   semester?: number;
   sks: number;
-  /** Nama hari, boleh huruf besar (mis. "SENIN") */
   day: string;
   timeStart: string;
   timeEnd: string;
@@ -228,15 +211,11 @@ export interface CetakMasterItem {
 }
 
 export interface CetakJadwalMasterParams {
-  /** Nama departemen, mis. "Sistem Informasi" */
   departemen: string;
-  /** Label semester akademik dari database, mis. "2026/2027 Ganjil" */
   semesterLabel: string | null;
-  /** Semester paket yang difilter (null = semua semester) */
   semesterPaket: number | null;
   versiLabel: string | null;
   statusLabel: string | null;
-  /** Keterangan filter tambahan yang sedang aktif (SKS, hari, pencarian) */
   filterLain: string[];
   items: CetakMasterItem[];
 }
@@ -257,7 +236,6 @@ function buildMasterHtml(p: CetakJadwalMasterParams): string {
   const totalSks = items.reduce((n, k) => n + (k.sks || 0), 0);
   const dicetak = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
-  // Baris dikelompokkan per hari
   let no = 0;
   const baris = HARI_URUT.filter((h) => items.some((it) => it.day === h))
     .map((hari) => {
@@ -326,7 +304,6 @@ ${kopHtml()}
 </body></html>`;
 }
 
-/** Buka dialog cetak untuk jadwal perkuliahan master (sesuai filter yang tampil). */
 export function cetakJadwalMaster(p: CetakJadwalMasterParams): void {
   cetakHtml(buildMasterHtml(p));
 }

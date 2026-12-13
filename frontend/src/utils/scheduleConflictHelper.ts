@@ -60,7 +60,7 @@ export interface SwapEvaluation {
 
 export interface SafeSlotSuggestion {
   id: string;
-  day: string; // Title case e.g. 'Selasa'
+  day: string;
   dayUpper: 'SENIN' | 'SELASA' | 'RABU' | 'KAMIS' | 'JUMAT';
   sessionIndex: number;
   startTime: string;
@@ -625,7 +625,6 @@ export function suggestConflictFreeSlots(
     });
   };
 
-  // 1. Prioritas tertinggi: pindah ke ruang lain yang kosong di hari & jam yang sama
   const sortedRooms = [...rooms].sort((a, b) => a.capacity - b.capacity);
   const desiredSlotIdx = matchSessionIndex(desiredStartTime, 1);
   for (const r of sortedRooms) {
@@ -633,14 +632,12 @@ export function suggestConflictFreeSlots(
     tryCandidate(normDesiredDay, desiredSlotIdx, desiredStartTime, r, 'same_time_room');
   }
 
-  // 2. Prioritas kedua: jam kosong di hari yang sama pada ruang pilihan (atau ruang lain)
   for (const slot of CAMPUS_SESSION_SLOTS) {
     if (preferredRoom) {
       tryCandidate(normDesiredDay, slot.id, slot.startTime, preferredRoom, 'same_room_time');
     }
   }
 
-  // 3. Prioritas ketiga: hari & sesi lain yang bebas bentrok
   for (const candDay of WEEKDAYS_TITLE) {
     for (const slot of CAMPUS_SESSION_SLOTS) {
       if (preferredRoom) {

@@ -48,14 +48,12 @@ export const LoginPage: React.FC = () => {
     setIsLoading(true);
 
     try {
-      // Request ke Backend API Server (Membaca data riil dari tabel database MySQL Laragon)
       let response: Response | null = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: trimmedUser, password: trimmedPw }),
       }).catch(() => null);
 
-      // Fallback koneksi langsung ke port 8000 jika proxy vite belum aktif
       if (!response) {
         response = await fetch('http://127.0.0.1:8000/api/auth/login', {
           method: 'POST',
@@ -66,8 +64,6 @@ export const LoginPage: React.FC = () => {
 
       if (!response?.ok) setIsLoading(false);
 
-      // Hanya 400/401 yang berarti kredensial salah. Status lain (mis. proxy 500/502/504 saat backend mati,
-      // atau 503 saat database tidak aktif) berarti sistem sedang tidak dapat diakses.
       if (response && !response.ok && response.status !== 400 && response.status !== 401) {
         response = null;
       }
@@ -79,7 +75,6 @@ export const LoginPage: React.FC = () => {
           showToast(data.message || `Login berhasil sebagai ${data.role}`, 'success');
           return;
         } else {
-          // Status 401 Unauthorized dari database (Data tidak ditemukan, kosong, atau password salah)
           const errData = await response.json().catch(() => ({}));
           const detailMsg = errData.detail || 'Sandi atau NIP/NIM/Email Anda salah.';
           setErrorMsg(detailMsg);
@@ -88,7 +83,6 @@ export const LoginPage: React.FC = () => {
           return;
         }
       } else {
-        // Jika server backend belum dijalankan
         const failMsg = 'Sistem sedang tidak dapat diakses. Silakan coba beberapa saat lagi atau hubungi admin fakultas.';
         setErrorMsg(failMsg);
         setShowErrorPopup(true);
@@ -108,7 +102,6 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-100/80 flex items-center justify-center p-4 md:p-8 font-sans selection:bg-blue-600 selection:text-white">
-      {/* ── POPUP MODAL NOTIFIKASI JIKA SALAH KREDENSIAL ── */}
       {showErrorPopup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-rose-100 text-center animate-in zoom-in-95 duration-150 relative">
@@ -145,11 +138,8 @@ export const LoginPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── CARD LOGIN UTAMA ── */}
       <div className="bg-white rounded-2xl shadow-xl max-w-5xl w-full grid grid-cols-1 lg:grid-cols-12 overflow-hidden border border-slate-200/80">
-        {/* Left Side: Institutional Blue Brand Hero (6 cols) */}
         <div className="lg:col-span-6 bg-[#082c78] p-8 md:p-10 text-white flex flex-col justify-between relative overflow-hidden">
-          {/* Top Brand Identity */}
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-3 mb-6">
               <div className="flex items-center gap-3">
@@ -182,7 +172,6 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Middle: Campus Illustration / Limau Manis Card */}
           <div className="relative z-10 my-6 bg-[#172554]/90 rounded-xl p-4 border border-blue-300/20">
             <div className="h-28 rounded-lg bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 border border-white/10 relative overflow-hidden flex items-end p-3 shadow-inner">
               <div className="absolute inset-0 opacity-30 bg-[radial-gradient(#3b82f6_1px,transparent_1px)] [background-size:12px_12px]" />
@@ -197,7 +186,6 @@ export const LoginPage: React.FC = () => {
               </div>
             </div>
 
-            {/* 3 Metric Sub-boxes */}
             <div className="grid grid-cols-3 gap-2 pt-3 text-center border-t border-white/10 mt-3">
               <div className="bg-white/5 rounded-lg p-2">
                 <div className="text-[10px] text-blue-200">Jadwal Kuliah</div>
@@ -225,14 +213,12 @@ export const LoginPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Bottom Footer */}
           <div className="relative z-10 flex items-center justify-between text-[11px] text-blue-200/80 pt-2 border-t border-white/10">
             <span>© {new Date().getFullYear()} Universitas Andalas</span>
             <span className="text-[10px]">Fakultas Teknologi Informasi</span>
           </div>
         </div>
 
-        {/* Right Side: SSO Login Form (6 cols) */}
         <div className="lg:col-span-6 p-8 md:p-10 flex flex-col bg-white">
           <div className="flex-1 flex flex-col justify-center py-6">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 mb-2">
@@ -246,7 +232,6 @@ export const LoginPage: React.FC = () => {
               Masuk dengan akun Anda untuk melihat dan mengelola jadwal sesuai peran Anda.
             </p>
 
-            {/* Error Message Inline (selain Popup) */}
             {errorMsg && (
               <div className="mt-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -254,7 +239,6 @@ export const LoginPage: React.FC = () => {
               </div>
             )}
 
-            {/* Form Input */}
             <form onSubmit={handleSubmit} className="mt-7 space-y-5">
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1.5">
@@ -342,7 +326,6 @@ export const LoginPage: React.FC = () => {
             </form>
           </div>
 
-          {/* Bottom Help */}
           <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-[11px] text-slate-500">
             <span>UPT TIK UNAND &bull; FTI Kampus Limau Manis</span>
             <span className="text-slate-400">Butuh bantuan? Hubungi admin fakultas</span>

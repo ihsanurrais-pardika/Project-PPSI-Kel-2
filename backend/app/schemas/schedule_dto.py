@@ -88,7 +88,7 @@ class RoomSlotDetail(BaseModel):
     time_label: str
     start_time: str
     end_time: str
-    status: str = "free"  # "free" | "occupied" | "overload" | "break"
+    status: str = "free"
     class_id: Optional[str] = None
     course_code: Optional[str] = None
     course_name: Optional[str] = None
@@ -98,7 +98,6 @@ class RoomSlotDetail(BaseModel):
     lecturer_names: List[str] = []
     enrolled_count: Optional[int] = None
     capacity: Optional[int] = None
-    # Jam kuliah sebenarnya dari jadwal (start_time/end_time di atas adalah jam slot)
     class_start_time: Optional[str] = None
     class_end_time: Optional[str] = None
 

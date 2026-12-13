@@ -47,13 +47,11 @@ interface CourseScheduleCell {
   roomName: string;
   sessionTime: string;
   type?: string;
-  // Data pertemuan dari database (pertemuan_kuliah)
   idJadwal?: number;
   pertemuanKe?: number;
   tanggalAsli?: string;
   isPengganti?: boolean;
   sks?: number;
-  /** Menit sejak 00:00 untuk posisi pada garis waktu heatmap */
   startMin?: number;
   endMin?: number;
 }
@@ -62,14 +60,13 @@ interface RoomDefinition {
   id: string;
   code: string;
   name: string;
-  /** Nilai asli kolom nama_ruang di database (dipakai untuk pencarian) */
   rawName?: string;
   type: 'Teori' | 'Lab' | 'Seminar';
   building: string;
   floor: number;
   capacity: number;
-  dept: 'SI' | 'IF' | 'TK' | 'GKB'; // Department ownership / priority
-  isShared?: boolean; // Ruang bersama (tanpa departemen pengelola di database)
+  dept: 'SI' | 'IF' | 'TK' | 'GKB';
+  isShared?: boolean;
   accentColor: string;
   facilities: string[];
   schedules: {
@@ -81,12 +78,10 @@ interface RoomDefinition {
       sesi5?: CourseScheduleCell;
     };
   };
-  /** Semua kelas per hari dengan jam sebenarnya (untuk heatmap garis waktu) */
   timeline: { [day: string]: CourseScheduleCell[] };
 }
 
 
-// ─── Mapping data ruang & jadwal dari database (via AppContext) ────────────────
 const HEATMAP_SESSIONS: Array<{ key: 'sesi1' | 'sesi2' | 'sesi3' | 'sesi4' | 'sesi5'; start: string; end: string }> = [
   { key: 'sesi1', start: '07:30', end: '09:10' },
   { key: 'sesi2', start: '09:20', end: '11:00' },
@@ -100,17 +95,11 @@ const toMinutes = (t: string) => {
   return (h || 0) * 60 + (m || 0);
 };
 
-// ─── Garis waktu heatmap: 07:30–17:40, pembagian 50 menit (1 SKS), ishoma 12:30–13:30 ──
-const TIMELINE_START = 7 * 60 + 30; // 07:30
-const TIMELINE_END = 17 * 60 + 40; // 17:40
+const TIMELINE_START = 7 * 60 + 30;
+const TIMELINE_END = 17 * 60 + 40;
 const TIMELINE_STEP = 50;
-const ISHOMA = { start: 12 * 60 + 30, end: 13 * 60 + 30 }; // 12:30–13:30
+const ISHOMA = { start: 12 * 60 + 30, end: 13 * 60 + 30 };
 const toHHMM = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-/**
- * Slot 50 menit:
- * - pagi  : 07:30, 08:20, 09:10, 10:00, 10:50, 11:40 (s.d. 12:30)
- * - siang : 13:30, 14:20, 15:10, 16:00, 16:50 (s.d. 17:40)
- */
 const TIMELINE_SLOTS: Array<{ start: number; end: number }> = (() => {
   const out: Array<{ start: number; end: number }> = [];
   for (const [from, to] of [[TIMELINE_START, ISHOMA.start], [ISHOMA.end, TIMELINE_END]]) {
@@ -130,7 +119,6 @@ const DEPT_ACCENT: Record<'SI' | 'IF' | 'TK' | 'GKB', string> = {
   GKB: 'bg-amber-500',
 };
 
-// Departemen kelas: nilai dari database (prodi pengaju kelas); awalan kode MK hanya cadangan
 const classDept = (dbDept: string | undefined, courseCode: string): 'SI' | 'IF' | 'TK' => {
   const d = String(dbDept || '').trim().toUpperCase();
   return d === 'SI' || d === 'IF' || d === 'TK' ? d : resolveDepartment(dbDept, courseCode);
@@ -157,8 +145,6 @@ function buildRoomsFromDb(rooms: Room[], schedule: ScheduleItem[]): RoomDefiniti
         const [startRaw, endRaw] = (s.timeLabel || s.time || '').split('-').map((x) => x.trim());
         const sStart = toMinutes(startRaw);
         const sEnd = toMinutes(endRaw);
-        // Tandai SEMUA sesi heatmap yang beririsan dengan jam kuliah sebenarnya
-        // (mis. kuliah 3 SKS 07:30-10:00 menempati Sesi 1 dan Sesi 2).
         let sessions = HEATMAP_SESSIONS.filter(
           (ses) => sStart < toMinutes(ses.end) && sEnd > toMinutes(ses.start)
         );
@@ -211,7 +197,6 @@ function buildRoomsFromDb(rooms: Room[], schedule: ScheduleItem[]): RoomDefiniti
   });
 }
 
-// Ganti jadwal hari terpilih dengan okupansi nyata pada tanggal tersebut
 function applyDateOccupancy(baseRooms: RoomDefinition[], items: OkupansiItem[], day: string): RoomDefinition[] {
   return baseRooms.map((room) => {
     const daySched: RoomDefinition['schedules'][string] = {};
@@ -254,7 +239,6 @@ function applyDateOccupancy(baseRooms: RoomDefinition[], items: OkupansiItem[], 
 }
 
 
-// ─── Pop-up Cari Ruang Kosong (Admin): per tanggal & jam, langsung dari database ──
 const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const hariDariTanggal = (iso: string) => {
   const [y, m, d] = (iso || '').split('-').map(Number);
@@ -269,7 +253,6 @@ const AdminCariRuangKosongModal: React.FC<{
   const [date, setDate] = useState<string>(clampSearchDate(defaultDate));
   const [timeStart, setTimeStart] = useState('07:30');
   const [timeEnd, setTimeEnd] = useState('09:10');
-  // Disimpan sebagai teks agar kolom bisa dikosongkan saat mengetik (kosong = tanpa batas)
   const [minCapacityText, setMinCapacityText] = useState('');
   const [building, setBuilding] = useState<'Semua' | 'G' | 'H'>('Semua');
   const [accessibleOnly, setAccessibleOnly] = useState(false);
@@ -280,7 +263,6 @@ const AdminCariRuangKosongModal: React.FC<{
   const dayName = hariDariTanggal(date);
   const isWeekend = dayName === 'Sabtu' || dayName === 'Minggu';
 
-  // Peringatan per kolom (tampil di bawah kolomnya masing-masing, langsung saat nilai dipilih)
   const [fieldErrors, setFieldErrors] = useState<{ date?: string; start?: string; end?: string }>({});
   const startRef = useRef<InputJamHandle>(null);
   const endRef = useRef<InputJamHandle>(null);
@@ -290,13 +272,11 @@ const AdminCariRuangKosongModal: React.FC<{
     if (namaHari === 'Sabtu' || namaHari === 'Minggu') return `Hari ${namaHari}. Pilih tanggal Senin sampai Jumat.`;
     return undefined;
   };
-  // Jam mulai berubah: cek jam mulai, lalu cek ulang jam selesai terhadap jam mulai yang baru
   const commitStart = (v: string) => {
     setTimeStart(v);
     const errStart = cekJamMulai(v);
     const errEnd = timeEnd && formatJamSah(timeEnd) ? cekJamSelesai(timeEnd, v) : fieldErrors.end;
     setFieldErrors((f) => ({ ...f, start: errStart, end: errEnd }));
-    // Arahkan pengguna langsung ke kolom yang perlu diperbaiki
     if (errStart) startRef.current?.focus();
     else if (errEnd && formatJamSah(timeEnd)) endRef.current?.focus();
   };
@@ -354,7 +334,6 @@ const AdminCariRuangKosongModal: React.FC<{
       aria-labelledby="admin-cari-ruang-title"
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
-        {/* Header — gaya sama dengan modal sistem lain (navy) */}
         <div className="bg-[#082c78] text-white px-5 py-4 flex items-start justify-between gap-4 shrink-0">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
@@ -535,34 +514,24 @@ export const KetersediaanRuangPage: React.FC = () => {
     latestCPSATResult,
   } = useApp();
 
-  // Data ruang & jadwal diambil dari database (MySQL) saat backend terhubung.
   const isDbConnected = backendStatus === 'connected';
-  // Semua peran (termasuk admin) memakai jadwal nyata per tanggal: rutin + pertemuan pengganti.
   const baseRooms = useMemo<RoomDefinition[]>(() => {
-    // Tanpa koneksi database tidak ada data yang ditampilkan (tidak memakai data contoh)
     if (!isDbConnected) return [];
     return buildRoomsFromDb(ctxRooms, latestCPSATResult ? ctxSchedule : []);
   }, [isDbConnected, ctxRooms, ctxSchedule, latestCPSATResult]);
 
-  // Active prodi filter: for Dosen & Mahasiswa, this is locked to their own prodi,
-  // but we provide a demo switcher so evaluators can test how IF & TK look!
   const [activeProdiView, setActiveProdiView] = useState<'SI' | 'IF' | 'TK' | 'ALL'>(
     'ALL'
   );
 
-  // Minggu perkuliahan & hari terpilih (default: minggu dan hari ini)
   const todayName = (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'] as const)[new Date().getDay() - 1];
   const [weekStart, setWeekStart] = useState<string>(() => mondayOf(todayIso()));
   const [selectedDay, setSelectedDay] = useState<HariKerja>(todayName || 'Senin');
   const dayDateMapping = useMemo(() => weekDateMappingFrom(weekStart), [weekStart]);
   const selectedDate = dayDateMapping[selectedDay].dateStr;
   const [searchQuery, setSearchQuery] = useState<string>('');
-  // Minggu yang sudah lewat / tanggal sebelum hari ini: slot kosong tidak bisa dipakai untuk kelas pengganti
   const isPastDate = isBeforeToday(selectedDate);
 
-  // Daftar minggu perkuliahan dari semester aktif di database: sampai tgl_selesai
-  // semester, karena minggu setelah pertemuan ke-16 tetap dibutuhkan dosen untuk
-  // mencari ruang kosong bagi jadwal pengganti.
   const [semesterWeeks, setSemesterWeeks] = useState<MingguKuliah[]>([]);
   useEffect(() => {
     if (!isDbConnected) return;
@@ -573,12 +542,10 @@ export const KetersediaanRuangPage: React.FC = () => {
           setSemesterWeeks([]);
           return;
         }
-        // Seluruh minggu semester; tampilan awal tetap minggu berjalan
         setSemesterWeeks(buildSemesterWeeks(res.semester.tgl_mulai, res.semester.tgl_selesai));
       })
       .catch(() => setSemesterWeeks([]));
   }, [isDbConnected]);
-  // Minggu terpilih dijaga tetap di dalam masa semester
   useEffect(() => {
     if (!semesterWeeks.length) return;
     const first = semesterWeeks[0].start;
@@ -587,8 +554,6 @@ export const KetersediaanRuangPage: React.FC = () => {
     else if (weekStart > last) setWeekStart(last);
   }, [semesterWeeks, weekStart]);
 
-  // Okupansi ruang pada tanggal terpilih (jadwal rutin + pertemuan pengganti dari database)
-  // Data disimpan bersama tanggalnya agar data tanggal lain tidak pernah ditampilkan.
   const [okupansi, setOkupansi] = useState<{ tanggal: string; items: OkupansiItem[] } | null>(null);
   const [okupansiError, setOkupansiError] = useState<string | null>(null);
   const [okupansiVersion, setOkupansiVersion] = useState(0);
@@ -611,18 +576,13 @@ export const KetersediaanRuangPage: React.FC = () => {
   }, [isDbConnected, selectedDate, okupansiVersion]);
   const isOkupansiReady = okupansi?.tanggal === selectedDate;
 
-  // Heatmap SELALU memakai jadwal nyata tanggal terpilih (jadwal rutin + pertemuan pengganti,
-  // tanpa pertemuan yang sudah dipindahkan). Jadwal rutin mingguan tidak pernah dipakai langsung.
   const allRooms = useMemo<RoomDefinition[]>(
     () => applyDateOccupancy(baseRooms, isOkupansiReady ? okupansi!.items : [], selectedDay),
     [baseRooms, isOkupansiReady, okupansi, selectedDay]
   );
 
-  // Kelas milik akun dosen = kelas yang diampu (dari database).
-  // Mahasiswa tidak disorot: jadwal pribadi mahasiswa di luar scope (tanpa KRS).
   const [myClasses, setMyClasses] = useState<JadwalSayaKelas[]>([]);
   const myJadwalIds = useMemo(() => new Set(myClasses.map((c) => c.id_jadwal)), [myClasses]);
-  // Hari pada minggu ini yang berisi pertemuan kelas milik akun (sudah memperhitungkan jadwal pengganti)
   const myClassDays = useMemo(() => {
     const out: Record<string, string> = {};
     (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'] as const).forEach((d) => {
@@ -647,18 +607,16 @@ export const KetersediaanRuangPage: React.FC = () => {
     loadMyClasses();
   }, [refreshOkupansi, loadMyClasses]);
 
-  // Form slot kosong (dosen): kelas & pertemuan dari database
   const [slotClassId, setSlotClassId] = useState<number | null>(null);
   const [slotMeeting, setSlotMeeting] = useState<number>(1);
   const [isSavingSlot, setIsSavingSlot] = useState(false);
 
-  // Modal states
   const [selectedCourseDetail, setSelectedCourseDetail] = useState<CourseScheduleCell | null>(null);
   const [replacementTarget, setReplacementTarget] = useState<PertemuanTarget | null>(null);
   const [isGeneralSearchModalOpen, setIsGeneralSearchModalOpen] = useState(false);
   const [selectedSlotForBooking, setSelectedSlotForBooking] = useState<{
     room: RoomDefinition;
-    start: string; // "HH:MM" awal slot 50 menit yang diklik
+    start: string;
     end: string;
   } | null>(null);
 
@@ -670,21 +628,17 @@ export const KetersediaanRuangPage: React.FC = () => {
     'Jumat',
   ];
 
-  // ── FILTERING: GEDUNG G & H ONLY (TANPA GKB & LAB) ──
   const visibleRooms = useMemo(() => {
-    // Selama jadwal tanggal terpilih belum termuat, jangan tampilkan slot (bisa menyesatkan)
     if (!isOkupansiReady) return [];
     return allRooms.filter((room) => {
       if (room.building === 'GKB' || room.type === 'Lab') {
         return false;
       }
 
-      // 1. Prodi Filter Rule (ruang bersama tetap ditampilkan)
       if (activeProdiView !== 'ALL' && room.dept !== activeProdiView && room.dept !== 'GKB') {
         return false;
       }
 
-      // 2. Pencarian: hanya kode ruang, nama ruang, dan gedung (sama dengan halaman Inventaris)
       if (
         !matchesRoomSearch(searchQuery, {
           code: room.code,
@@ -699,7 +653,6 @@ export const KetersediaanRuangPage: React.FC = () => {
     });
   }, [allRooms, activeProdiView, searchQuery, isOkupansiReady]);
 
-  // Unduh matriks pemakaian ruang dari database (Excel, semua gedung)
   const [isDownloadingMatrix, setIsDownloadingMatrix] = useState(false);
   const handleDownloadMatrix = async () => {
     if (isDownloadingMatrix) return;
@@ -718,10 +671,8 @@ export const KetersediaanRuangPage: React.FC = () => {
     }
   };
 
-  // Calculate dynamic metrics based on visible rooms
   const totalVisibleRooms = visibleRooms.length;
 
-  // Slot 50 menit (07:30–17:40) yang beririsan dengan kelas dihitung terisi
   const isSlotBusy = (items: CourseScheduleCell[], slot: { start: number; end: number }) =>
     items.some((c) => (c.startMin ?? 0) < slot.end && (c.endMin ?? 0) > slot.start);
   const totalPossibleSlots = totalVisibleRooms * TIMELINE_SLOTS.length;
@@ -731,7 +682,6 @@ export const KetersediaanRuangPage: React.FC = () => {
   }, 0);
   const freeSlotsCount = Math.max(0, totalPossibleSlots - occupiedSlotsCount);
 
-  // Klik slot kosong (dosen): tanggal = tanggal heatmap, jam mulai = awal slot 50 menit
   const handleSlotClick = (room: RoomDefinition, start: string, end: string) => {
     if (isBeforeToday(selectedDate)) return;
     setSelectedSlotForBooking({ room, start, end });
@@ -743,9 +693,7 @@ export const KetersediaanRuangPage: React.FC = () => {
     }
   };
 
-  // Kelas & rentang waktu pengganti dari slot yang diklik: durasi = SKS × 50 menit
   const slotClass = myClasses.find((c) => c.id_jadwal === slotClassId) || null;
-  // Jadwal pengganti aktif milik pertemuan terpilih (bila ada)
   const slotActiveReplacement =
     slotClass?.meetings.find((m) => m.pertemuan_ke === slotMeeting && m.is_pengganti) || null;
   const [confirmMove, setConfirmMove] = useState(false);
@@ -760,7 +708,6 @@ export const KetersediaanRuangPage: React.FC = () => {
       error = validasiRentangPengganti(jamMulai, jamSelesai);
     }
     if (!error) {
-      // Ruang harus kosong selama seluruh durasi (kecuali pertemuan yang dipindahkan itu sendiri)
       const s = toMinutes(jamMulai);
       const e = toMinutes(jamSelesai);
       const bentrok = (selectedSlotForBooking.room.timeline[selectedDay] || []).find(
@@ -776,7 +723,6 @@ export const KetersediaanRuangPage: React.FC = () => {
     return { jamMulai, jamSelesai, error };
   }, [selectedSlotForBooking, slotClass, slotMeeting, selectedDate, selectedDay]);
 
-  // Simpan jadwal pengganti dari slot kosong ke pertemuan_kuliah
   const handleConfirmDosenReplacement = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSlotForBooking || !slotClass || !slotPlan) return;
@@ -784,7 +730,6 @@ export const KetersediaanRuangPage: React.FC = () => {
       showToast(slotPlan.error, 'warning');
       return;
     }
-    // Pertemuan sudah punya jadwal pengganti aktif: minta konfirmasi pemindahan dulu
     if (slotActiveReplacement && !confirmMove) {
       setConfirmMove(true);
       return;
@@ -809,11 +754,9 @@ export const KetersediaanRuangPage: React.FC = () => {
       .finally(() => setIsSavingSlot(false));
   };
 
-  // Kelas yang diampu dosen pemilik akun (dari database)
   const isOwnClass = (item: CourseScheduleCell): boolean =>
     item.idJadwal !== undefined && myJadwalIds.has(item.idJadwal);
 
-  // Helper for pastel card style based on Department (Exact KetersediaanRuangPage Pastel Design)
   const getDeptCardStyle = (dept: 'SI' | 'IF' | 'TK' | 'GKB') => {
     switch (dept) {
       case 'SI':
@@ -829,11 +772,8 @@ export const KetersediaanRuangPage: React.FC = () => {
     }
   };
 
-  // Helper component for schedule cell (Pastel card, click for details)
   const RenderCourseCell: React.FC<{ item: CourseScheduleCell; fill?: boolean }> = ({ item, fill }) => {
-    // fill: isi penuh tinggi blok pada garis waktu
     const sizing = fill ? 'h-full overflow-hidden' : 'min-h-[58px]';
-    // Filter departemen: kelas departemen lain tetap ditandai terisi, tapi diredam
     if (activeProdiView !== 'ALL' && item.dept !== activeProdiView) {
       const deptName = item.dept === 'GKB' ? 'Bersama' : getProdiFullName(item.dept);
       return (
@@ -886,7 +826,6 @@ export const KetersediaanRuangPage: React.FC = () => {
     );
   };
 
-  // Helper component for empty slot (Clean, hover-only "+ Pilih Ruang")
   const RenderEmptySlot: React.FC<{
     room: RoomDefinition;
     start: string;
@@ -919,8 +858,6 @@ export const KetersediaanRuangPage: React.FC = () => {
     );
   };
 
-  // Filter departemen: admin & mahasiswa. Mahasiswa melihat jadwal semua departemen
-  // (default), dan bisa menyaring ke departemennya sendiri.
   const showDeptFilter = currentRole === 'admin' || currentRole === 'mahasiswa';
   const ownDeptCode =
     currentRole === 'mahasiswa' && ['SI', 'IF', 'TK'].includes((currentUser.departmentCode || '').toUpperCase())
@@ -937,7 +874,6 @@ export const KetersediaanRuangPage: React.FC = () => {
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-8">
 
-      {/* ── Metric Cards + Filter Departemen ───────────────── */}
       <div className={`grid grid-cols-1 gap-3.5 ${showDeptFilter ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
@@ -969,7 +905,6 @@ export const KetersediaanRuangPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Filter per departemen (sejajar dengan kartu metrik) – admin & mahasiswa */}
         {showDeptFilter && (
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
@@ -997,7 +932,6 @@ export const KetersediaanRuangPage: React.FC = () => {
         )}
       </div>
 
-      {/* ── Bar: hari (memanjang) + pencarian, unduh matriks, cari ruang kosong ── */}
       <RoomScheduleToolbar
         dateSelector={
           <>
@@ -1036,7 +970,6 @@ export const KetersediaanRuangPage: React.FC = () => {
               <Search className="w-3.5 h-3.5" />
               <span>Cari Ruang Kosong</span>
             </button>
-            {/* Petunjuk Cari Jadwal Pengganti (khusus dosen) */}
             {currentRole === 'dosen' && (
               <button
                 type="button"
@@ -1052,10 +985,6 @@ export const KetersediaanRuangPage: React.FC = () => {
         }
       />
 
-      {/* ── Heatmap Garis Waktu 07:30–17:40 (pembagian 50 menit) ───── */}
-      {/* isolate: z-index judul tabel hanya berlaku di dalam kotak ini (tidak menutupi header halaman).
-          Scroll dua arah di dalam kotak: judul waktu menempel di atas, kolom ruang menempel di kiri.
-          Garis sel sticky memakai inset shadow karena border pada border-collapse tidak ikut bergerak. */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden isolate">
         <div className="overflow-auto max-h-[75vh]">
           <table className="w-full border-collapse text-left">
@@ -1065,7 +994,6 @@ export const KetersediaanRuangPage: React.FC = () => {
                   Ruang Perkuliahan
                 </th>
                 <th className="py-3 px-4 sticky top-0 z-20 bg-slate-50 shadow-[inset_0_-1px_0_#e2e8f0]">
-                  {/* Label waktu tiap 50 menit (07:30–17:40) + ishoma 12:30–13:30 */}
                   <div className="relative h-5 min-w-[1040px]">
                     <span
                       className="absolute top-0 bottom-0 flex items-center justify-center text-[9px] font-bold text-amber-700 bg-amber-50 rounded normal-case tracking-normal"
@@ -1103,7 +1031,6 @@ export const KetersediaanRuangPage: React.FC = () => {
                 const items = [...(room.timeline[selectedDay] || [])].sort(
                   (a, b) => (a.startMin ?? 0) - (b.startMin ?? 0)
                 );
-                // Kelas yang tumpang tindih di ruang yang sama ditumpuk pada baris (lane) berbeda
                 const laneEnds: number[] = [];
                 const placed = items.map((item) => {
                   let lane = laneEnds.findIndex((end) => end <= (item.startMin ?? 0));
@@ -1115,13 +1042,10 @@ export const KetersediaanRuangPage: React.FC = () => {
                   return { item, lane };
                 });
                 const laneCount = Math.max(1, laneEnds.length);
-                // Tinggi baris seragam untuk semua ruang, cukup untuk kartu yang memakai label:
-                // padding 16 + label 16 + nama 15 + kelas/dosen 17 + jam 15 ≈ 79px (kartu = LANE_H - 8)
                 const LANE_H = 88;
 
                 return (
                   <tr key={room.id} className="hover:bg-slate-50/50 transition-colors">
-                    {/* Room Header Info Cell */}
                     <td className="p-3 whitespace-nowrap min-w-[200px] sticky left-0 bg-white z-10 shadow-[inset_-1px_0_0_#f1f5f9]">
                       <div className="flex items-center gap-2">
                         <div>
@@ -1146,10 +1070,8 @@ export const KetersediaanRuangPage: React.FC = () => {
                       </div>
                     </td>
 
-                    {/* Garis waktu 07:30–17:40 */}
                     <td className="p-3 align-top">
                       <div className="relative min-w-[1040px]" style={{ height: laneCount * LANE_H }}>
-                        {/* Ishoma 12:30–13:30 (bukan slot kuliah) */}
                         <div
                           className="absolute top-0 bottom-0 bg-amber-50/70 border-x border-amber-100 flex items-center justify-center"
                           style={{ left: `${pctOf(ISHOMA.start)}%`, width: `${pctOf(ISHOMA.end) - pctOf(ISHOMA.start)}%` }}
@@ -1160,7 +1082,6 @@ export const KetersediaanRuangPage: React.FC = () => {
                           </span>
                         </div>
 
-                        {/* Garis bantu tiap 50 menit */}
                         {TIMELINE_SLOTS.map((slot) => (
                           <div
                             key={`g-${slot.start}`}
@@ -1170,7 +1091,6 @@ export const KetersediaanRuangPage: React.FC = () => {
                           />
                         ))}
 
-                        {/* Slot 50 menit yang kosong */}
                         {TIMELINE_SLOTS.filter((slot) => !isSlotBusy(items, slot)).map((slot) => (
                           <div
                             key={`e-${slot.start}`}
@@ -1181,7 +1101,6 @@ export const KetersediaanRuangPage: React.FC = () => {
                           </div>
                         ))}
 
-                        {/* Kelas pada jam sebenarnya */}
                         {placed.map(({ item, lane }) => (
                           <div
                             key={`${item.id}-${item.startMin}`}
@@ -1231,7 +1150,6 @@ export const KetersediaanRuangPage: React.FC = () => {
         )}
       </div>
 
-      {/* ── Indikator heatmap (di bawah heatmap) ── */}
       <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 shadow-xs">
         <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
           <div className="flex items-center gap-1.5">
@@ -1263,7 +1181,6 @@ export const KetersediaanRuangPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Modal 1: Kelas Pengganti dari Slot Kosong (Khusus Dosen) ─────────── */}
       {selectedSlotForBooking && currentRole === 'dosen' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
@@ -1284,7 +1201,6 @@ export const KetersediaanRuangPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Ruang & waktu terpilih */}
             <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200 flex items-center justify-between gap-3 text-xs">
               <div>
                 <span className="text-[10px] font-bold text-blue-700 uppercase">Ruang Terpilih</span>
@@ -1421,7 +1337,6 @@ export const KetersediaanRuangPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── Modal / Popover: Detail Lengkap Mata Kuliah ─────────────── */}
       {selectedCourseDetail && (
         <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4">
           <div
@@ -1430,7 +1345,6 @@ export const KetersediaanRuangPage: React.FC = () => {
           />
 
           <div className="relative bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4 animate-in zoom-in-95 duration-150">
-            {/* Modal Header */}
             <div className="flex items-start justify-between pb-3 border-b border-slate-100">
               <div className="pr-4">
                 <div className="flex items-center gap-2 mb-1">
@@ -1461,7 +1375,6 @@ export const KetersediaanRuangPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Modal Specs */}
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
@@ -1484,7 +1397,6 @@ export const KetersediaanRuangPage: React.FC = () => {
                 <div className="font-bold text-slate-800 mt-0.5">{selectedCourseDetail.lecturer}</div>
               </div>
 
-              {/* Kapasitas bar */}
               <div className="p-3 rounded-lg bg-blue-50/50 border border-blue-100 space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-700">Kapasitas Peserta</span>
@@ -1503,7 +1415,6 @@ export const KetersediaanRuangPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Modal Actions */}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 onClick={() => setSelectedCourseDetail(null)}
@@ -1512,7 +1423,6 @@ export const KetersediaanRuangPage: React.FC = () => {
                 Tutup
               </button>
 
-              {/* Cari Jadwal Pengganti – hanya dosen; aktif untuk kelas yang diampu */}
               {currentRole === 'dosen' &&
                 (isOwnClass(selectedCourseDetail) && selectedCourseDetail.idJadwal && selectedCourseDetail.pertemuanKe ? (
                   <button
@@ -1554,7 +1464,6 @@ export const KetersediaanRuangPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── Pop-up: Cari Jadwal Pengganti untuk pertemuan yang diklik ── */}
       {replacementTarget && currentRole === 'dosen' && (
         <JadwalPenggantiModal
           course={replacementTarget}
@@ -1565,7 +1474,6 @@ export const KetersediaanRuangPage: React.FC = () => {
         />
       )}
 
-      {/* ── Pop-up: Cari Ruang Kosong (sama untuk semua peran) ── */}
       {isGeneralSearchModalOpen && (
         <AdminCariRuangKosongModal
           defaultDate={selectedDate || dayDateMapping[selectedDay].dateStr}

@@ -12,7 +12,6 @@ from fastapi import Header, HTTPException, status
 
 from app.db.connection import get_db_connection
 
-# Active server-side session store: token -> user_data dict
 ACTIVE_SESSIONS: Dict[str, Dict[str, Any]] = {}
 
 
@@ -126,7 +125,6 @@ def verify_password(plain_password: str, stored_hash: str) -> bool:
             stored_hash.encode("utf-8"),
         )
     except (ValueError, TypeError):
-        # Hash rusak/tidak valid
         return False
 
 
@@ -261,7 +259,6 @@ def authenticate_from_database(identifier: str, password: str):
             "departemen_if": "kebutuhan_departemen",
             "departemen_tk": "kebutuhan_departemen",
             "dosen": "jadwal_kuliah",
-            # Jadwal pribadi mahasiswa di luar scope (tanpa KRS): satu-satunya menu mahasiswa
             "mahasiswa": "ketersediaan_ruang",
             "admin": "dashboard_admin",
         }

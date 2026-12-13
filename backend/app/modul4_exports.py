@@ -84,7 +84,6 @@ def build_offerings_excel(
     thin_side = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
-    # Judul Dokumen
     ws.merge_cells("A1:L1")
     ws["A1"] = "REKAPITULASI KEBUTUHAN PERKULIAHAN - FTI UNIVERSITAS ANDALAS"
     ws["A1"].font = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
@@ -172,7 +171,6 @@ def build_offerings_excel(
                 cell.fill = warn_fill
         row_idx += 1
 
-    # Summary row
     ws.cell(row=row_idx, column=1, value="TOTAL").font = Font(name="Calibri", size=10, bold=True)
     ws.cell(row=row_idx, column=4, value=f"{len(classes)} Kelas").font = Font(name="Calibri", size=10, bold=True)
     ws.cell(row=row_idx, column=9, value=total_mhs).font = Font(name="Calibri", size=10, bold=True)
@@ -185,7 +183,6 @@ def build_offerings_excel(
     for col_idx, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(col_idx)].width = w
 
-    # Sheet 2: Ringkasan per Mata Kuliah
     ws2 = wb.create_sheet(title="Ringkasan per MK")
     ws2.merge_cells("A1:H1")
     ws2["A1"] = f"RINGKASAN MATA KULIAH - {meta['name'].upper()}"
@@ -286,7 +283,6 @@ def build_offerings_pdf(
     pdf.set_margins(12, 12, 12)
     pdf.add_page()
 
-    # Meta surat
     pdf.set_font("Helvetica", "", 9.5)
     pdf.set_text_color(15, 23, 42)
     pdf.cell(28, 5, "Nomor", border=0)
@@ -308,7 +304,6 @@ def build_offerings_pdf(
     pdf.cell(0, 5, "Wakil Dekan I & Tim Penjadwalan Akademik FTI Universitas Andalas", ln=True)
     pdf.ln(3)
 
-    # Ringkasan singkat
     pdf.set_fill_color(239, 246, 255)
     pdf.set_draw_color(191, 219, 254)
     pdf.set_font("Helvetica", "", 9)
@@ -320,7 +315,6 @@ def build_offerings_pdf(
     pdf.cell(0, 7, _safe_ascii(summary_text), border=1, ln=True, fill=True, align="C")
     pdf.ln(4)
 
-    # Header Tabel
     col_w = [8, 21, 56, 9, 9, 13, 13, 16, 41]
     headers = ["No", "Kode MK", "Nama Mata Kuliah", "Sem", "SKS", "Kelas", "Mhs", "Ruang", "Dosen Pengampu"]
 
@@ -369,7 +363,6 @@ def build_offerings_pdf(
             pdf.cell(w, 5.5, val, border=1, align=al, fill=True)
         pdf.ln()
 
-    # Tanda tangan
     if pdf.get_y() > 235:
         pdf.add_page()
     pdf.ln(8)

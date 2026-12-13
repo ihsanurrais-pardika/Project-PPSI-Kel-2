@@ -80,7 +80,6 @@ export const ValidasiKonflikPage: React.FC = () => {
   const [submittingWadek, setSubmittingWadek] = useState(false);
   const hasAutoSelectedDept = useRef(false);
 
-  // Muat hasil validasi nyata dari database saat halaman dibuka
   useEffect(() => {
     if (backendStatus === 'connected' && !validationReport) {
       void fetchValidationReport(false);
@@ -89,7 +88,6 @@ export const ValidasiKonflikPage: React.FC = () => {
 
   const issues: ValidationIssueDTO[] = validationReport?.issues ?? [];
 
-  // Hitung jumlah bentrok aktif per jurusan (bentrok lintas prodi muncul di kedua tab terkait)
   const deptUnresolvedCounts = useMemo(() => {
     const map: Record<DeptScope, number> = { SI: 0, IF: 0, TK: 0, ALL: 0 };
     for (const iss of issues) {
@@ -102,7 +100,6 @@ export const ValidasiKonflikPage: React.FC = () => {
     return map;
   }, [issues]);
 
-  // Saat pertama kali report masuk, arahkan ke jurusan pertama yang masih punya catatan aktif
   useEffect(() => {
     if (!validationReport || hasAutoSelectedDept.current) return;
     hasAutoSelectedDept.current = true;
@@ -114,12 +111,10 @@ export const ValidasiKonflikPage: React.FC = () => {
     }
   }, [validationReport, deptUnresolvedCounts]);
 
-  // Reset jumlah kartu tampil setiap filter berubah agar tampilan tetap ringan
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
   }, [deptFilter, activeTab, searchQuery]);
 
-  // Ringkasan menyeluruh FTI (dari DB)
   const globalCounts = useMemo(() => {
     const unresolved = issues.filter((i) => !i.is_resolved);
     return {
@@ -142,13 +137,11 @@ export const ValidasiKonflikPage: React.FC = () => {
     compliance_pct: 100,
   };
 
-  // Issue sesuai jurusan yang sedang dibuka
   const deptScopedIssues = useMemo(() => {
     if (deptFilter === 'ALL') return issues;
     return issues.filter((iss) => getIssueDepartments(iss).includes(deptFilter));
   }, [issues, deptFilter]);
 
-  // Hitungan status khusus jurusan yang sedang aktif
   const scopedCounts = useMemo(() => {
     const unresolved = deptScopedIssues.filter((i) => !i.is_resolved);
     return {
@@ -271,7 +264,6 @@ export const ValidasiKonflikPage: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto space-y-5 pb-10">
-      {/* Header Ringkas */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <p className="text-xs text-slate-500 mt-1">
@@ -317,7 +309,6 @@ export const ValidasiKonflikPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 3 Ringkasan Kesiapan FTI */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div
           className={`rounded-2xl border p-4 flex items-center justify-between gap-3 ${
@@ -400,13 +391,11 @@ export const ValidasiKonflikPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Perbandingan Penalti Sebelum & Sesudah Optimasi (Admin) */}
       <OptimizationComparisonCard
         comparison={validationReport?.optimization_comparison}
         audience="admin"
       />
 
-      {/* Bar Auto-Fix ringkas (muncul hanya jika ada bentrok wajib) */}
       {hasHardConflicts && (
         <div className="rounded-2xl bg-blue-50/80 border border-blue-200 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -434,7 +423,6 @@ export const ValidasiKonflikPage: React.FC = () => {
         </div>
       )}
 
-      {/* Filter Terpusat: Row 1 Tab Jurusan, Row 2 Status & Pencarian */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -520,7 +508,6 @@ export const ValidasiKonflikPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Daftar Catatan Ringkas & Bertahap (8 per tampil) */}
       {filteredIssues.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-9 text-center space-y-3">
           <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
@@ -589,7 +576,6 @@ export const ValidasiKonflikPage: React.FC = () => {
                       : 'border-amber-200'
                 }`}
               >
-                {/* Baris Judul, Jurusan, & Status */}
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
@@ -620,7 +606,6 @@ export const ValidasiKonflikPage: React.FC = () => {
                   <p className="text-xs text-slate-600 leading-relaxed">{issue.description}</p>
                 </div>
 
-                {/* Perbandingan Ringkas Kelas Terlibat */}
                 {(issue.item_1 || issue.item_2) && (
                   <div
                     className={`rounded-xl bg-slate-50 border border-slate-200/80 grid grid-cols-1 ${
@@ -665,7 +650,6 @@ export const ValidasiKonflikPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* Tindak Lanjut Nyata */}
                 {!issue.is_resolved && (
                   <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -719,7 +703,6 @@ export const ValidasiKonflikPage: React.FC = () => {
             );
           })}
 
-          {/* Kontrol Paginasi Ringan */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 px-1 text-xs text-slate-500">
             <span className="tabular-nums">
               Menampilkan <strong className="text-slate-700">{visibleIssues.length}</strong> dari{' '}

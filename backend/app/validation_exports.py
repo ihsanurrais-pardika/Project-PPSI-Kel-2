@@ -33,7 +33,6 @@ def build_validation_berita_acara_pdf(
     pdf.set_margins(15, 14, 15)
     pdf.add_page()
 
-    # Kop Surat Resmi FTI UNAND
     pdf.set_font("Helvetica", "B", 10)
     pdf.cell(0, 5, "KEMENTERIAN PENDIDIKAN TINGGI, SAINS, DAN TEKNOLOGI", new_x="LMARGIN", new_y="NEXT", align="C")
     pdf.set_font("Helvetica", "B", 12)
@@ -55,7 +54,6 @@ def build_validation_berita_acara_pdf(
     pdf.line(15, pdf.get_y() + 3.2, 195, pdf.get_y() + 3.2)
     pdf.ln(7)
 
-    # Judul Dokumen
     pdf.set_font("Helvetica", "B", 12)
     pdf.cell(0, 6, "BERITA ACARA PENGECEKAN & VALIDASI JADWAL PERKULIAHAN", new_x="LMARGIN", new_y="NEXT", align="C")
     ver_num = report.get("version_number") or 1
@@ -77,7 +75,6 @@ def build_validation_berita_acara_pdf(
     header_style = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(8, 44, 120))
     sub_header_style = FontFace(emphasis="BOLD", color=(15, 23, 42), fill_color=(241, 245, 249))
 
-    # 1. Tabel Ringkasan Validasi
     pdf.set_font("Helvetica", "B", 10)
     pdf.cell(0, 6, "1. Ringkasan Hasil Validasi Jadwal", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 9)
@@ -120,7 +117,6 @@ def build_validation_berita_acara_pdf(
 
     pdf.ln(5)
 
-    # 2. Tabel Rekap Kelas Terjadwal per Departemen
     sched_list = schedule_items or []
     dept_counts = Counter(_safe_ascii(it.get("department") or "SI").upper() for it in sched_list)
     pdf.set_font("Helvetica", "B", 10)
@@ -164,7 +160,6 @@ def build_validation_berita_acara_pdf(
 
     pdf.ln(5)
 
-    # 3. Tabel Catatan Pengecekan & Konflik
     pdf.set_font("Helvetica", "B", 10)
     pdf.cell(0, 6, "3. Daftar Catatan Pengecekan Jadwal", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 8.5)
@@ -201,7 +196,6 @@ def build_validation_berita_acara_pdf(
                 r.cell(desc)
                 r.cell(st, align="C")
 
-    # 4. Tabel Daftar Kelas Terjadwal (jika tersedia)
     if sched_list:
         pdf.ln(5)
         pdf.set_font("Helvetica", "B", 10)
@@ -233,7 +227,6 @@ def build_validation_berita_acara_pdf(
                 r.cell(_safe_ascii(f"{sc.get('day')} {sc.get('start_time')}-{sc.get('end_time')}"))
                 r.cell(_safe_ascii(sc.get("room_name")))
 
-    # Blok Tanda Tangan
     pdf.ln(8)
     if pdf.get_y() > 245:
         pdf.add_page()

@@ -1,6 +1,3 @@
-// Schema Prisma - Sistem Informasi Penjadwalan Perkuliahan & Manajemen Ruang Terintegrasi FTI
-// Database: MySQL
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -9,10 +6,6 @@ datasource db {
   provider = "mysql"
   url      = env("DATABASE_URL")
 }
-
-// ============================================================
-// MASTER DATA
-// ============================================================
 
 model ProgramStudi {
   id_prodi         Int    @id @default(autoincrement()) @db.SmallInt
@@ -144,10 +137,6 @@ model Ruang {
   @@map("ruang")
 }
 
-// ============================================================
-// KELAS & PENGAMPU
-// ============================================================
-
 model Kelas {
   id_kelas            Int     @id @default(autoincrement())
   id_semester         Int     @db.SmallInt
@@ -208,10 +197,6 @@ model PreferensiDosen {
   @@index([id_semester])
   @@map("preferensi_dosen")
 }
-
-// ============================================================
-// PENJADWALAN & OPTIMASI
-// ============================================================
 
 model JadwalVersi {
   id_versi         Int       @id @default(autoincrement())
@@ -323,10 +308,6 @@ model JadwalKuliah {
   @@map("jadwal_kuliah")
 }
 
-// ============================================================
-// PELAKSANAAN, PERUBAHAN & BENTROK
-// ============================================================
-
 model PertemuanKuliah {
   id_pertemuan         BigInt   @id @default(autoincrement())
   id_jadwal            BigInt
@@ -394,10 +375,6 @@ model DeteksiBentrok {
   @@index([id_penindak])
   @@map("deteksi_bentrok")
 }
-
-// ============================================================
-// MODUL 4: KEBUTUHAN DEPARTEMEN (PENGAJUAN & LOG PERUBAHAN)
-// ============================================================
 
 model PengajuanDepartemen {
   id_pengajuan     Int      @id @default(autoincrement())

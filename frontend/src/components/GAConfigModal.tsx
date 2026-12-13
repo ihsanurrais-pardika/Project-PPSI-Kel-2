@@ -47,7 +47,6 @@ export const GAConfigModal: React.FC = () => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden animate-scale-up">
-        {/* Header */}
         <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-blue-600/30 rounded-lg text-blue-400">
@@ -66,7 +65,6 @@ export const GAConfigModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Body */}
         <form onSubmit={handleSave} className="p-6 space-y-4">
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-900 leading-relaxed flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
@@ -75,7 +73,6 @@ export const GAConfigModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 1: Prioritas Kenyamanan Jadwal */}
           <div>
             <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-blue-600" />
@@ -144,7 +141,6 @@ export const GAConfigModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 2: Kapasitas Komputasi */}
           <div className="pt-2 border-t border-slate-100">
             <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5 text-blue-600" />

@@ -1,17 +1,10 @@
 import React from 'react';
 import { Download, Search, X } from 'lucide-react';
 
-/**
- * Bar di atas heatmap ruang — dipakai bersama oleh halaman Ketersediaan Ruang & Utilisasi Ruang
- * agar ukuran dan tata letaknya seragam, dalam satu baris:
- * [ pemilih tanggal (minggu + hari) ] [ pencarian | tombol unduh | aksi tambahan ]
- * Filter gedung hanya tampil bila `buildingOptions` & `onBuildingChange` diberikan.
- */
 export interface RoomScheduleToolbarProps {
-  /** Pemilih tanggal di sisi kiri (mis. pemilih minggu + dropdown hari) */
   dateSelector: React.ReactNode;
 
-  buildingOptions?: string[]; // termasuk 'Semua'
+  buildingOptions?: string[];
   building?: string;
   onBuildingChange?: (value: string) => void;
 
@@ -27,7 +20,6 @@ export interface RoomScheduleToolbarProps {
     onClick: () => void;
   };
 
-  /** Tombol tambahan di kanan tombol unduh (mis. "Cari Ruang Kosong") */
   extraActions?: React.ReactNode;
 }
 
@@ -42,10 +34,8 @@ export const RoomScheduleToolbar: React.FC<RoomScheduleToolbarProps> = ({
   extraActions,
 }) => (
   <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center gap-2">
-    {/* Pemilih tanggal di kiri (ukuran tetap), sisanya mengisi ruang */}
     <div className="flex items-center gap-2 shrink-0">{dateSelector}</div>
 
-    {/* Filter gedung, pencarian, unduh, aksi tambahan */}
     <div className="flex items-center gap-2 flex-1 min-w-0">
       {buildingOptions && onBuildingChange && (
         <select

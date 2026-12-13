@@ -27,16 +27,13 @@ import {
   X,
 } from 'lucide-react';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
 type SlotType = 'occupied' | 'free' | 'break' | 'overload' | 'maintenance';
 
 interface SlotData {
   type: SlotType;
-  /** ID kelas & jam slot dari API (untuk menghitung rentang jam kuliah sebenarnya) */
   classId?: string;
   startTime?: string;
   endTime?: string;
-  /** Jam mulai & selesai kuliah sebenarnya (dari jadwal di database) */
   classStart?: string;
   classEnd?: string;
   code?: string;
@@ -47,16 +44,14 @@ interface SlotData {
   dept?: 'SI' | 'IF' | 'TK';
   capacity?: number;
   enrolled?: number;
-  unit?: string; // 'Mahasiswa' | 'PC' | 'Meja'
+  unit?: string;
 }
 
 interface RoomRow {
   id: string;
-  /** Kode ruang di database (kolom kode_ruang, mis. "G-1.1") — dipakai untuk pencarian */
   code: string;
   name: string;
   fullName: string;
-  /** Nilai asli kolom nama_ruang di database (mis. "1.2") */
   rawName?: string;
   type: 'Teori' | 'Lab Software' | 'Lab Hardware';
   building: string;
@@ -66,15 +61,13 @@ interface RoomRow {
   utilPct: number;
   accentColor: string;
   isOverload?: boolean;
-  slots: SlotData[]; // indices 0-7: 07:30, 08:30, 09:30, 10:30, 11:30, [12:30 BREAK], 13:30, 14:30
+  slots: SlotData[];
 }
 
 
-// Jam kuliah "mulai – selesai"; bila tidak tersedia, pakai jam kolom sebagai cadangan
 const classTimeLabel = (slot: SlotData, fallback: string) =>
   slot.classStart && slot.classEnd ? `${slot.classStart} – ${slot.classEnd}` : fallback;
 
-// ─── Time columns (aligned with backend SLOT_TIMES) ──────────────────────────
 const TIME_COLS = [
   { time: '07:30', label: '07:30' },
   { time: '09:10', label: '09:10' },
@@ -91,12 +84,9 @@ export const PemakaianRuangPage: React.FC = () => {
     showToast,
     currentRole,
   } = useApp();
-  // Ruang alternatif untuk kelas overload hanya untuk Admin (WD1 cukup memantau)
   const isAdminView = currentRole === 'admin';
 
-  // Data ruang selalu dari database (tanpa data contoh)
   const [rooms, setRooms] = useState<RoomRow[]>([]);
-  // Hari awal = hari ini (Sabtu/Minggu -> Senin)
   const [selectedDay, setSelectedDay] = useState<string>(() => {
     const today = dayNameOf(todayIso());
     return (HARI_KERJA as string[]).includes(today) ? today : 'Senin';
@@ -105,7 +95,6 @@ export const PemakaianRuangPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedRoomDetail, setSelectedRoomDetail] = useState<RoomRow | null>(null);
 
-  // Tooltip state on hover
   const [tooltip, setTooltip] = useState<{
     roomName: string;
     col: string;
@@ -114,7 +103,6 @@ export const PemakaianRuangPage: React.FC = () => {
     y: number;
   } | null>(null);
 
-  // Selected items for Modals
   const [selectedOccupiedSlot, setSelectedOccupiedSlot] = useState<{
     room: RoomRow;
     colTime: string;
@@ -122,7 +110,6 @@ export const PemakaianRuangPage: React.FC = () => {
   } | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
 
-  // Kelas yang melebihi kapasitas ruang (data nyata dari slot yang diklik)
   const [overloadInfo, setOverloadInfo] = useState<{
     room: RoomRow;
     slot: SlotData;
@@ -133,27 +120,22 @@ export const PemakaianRuangPage: React.FC = () => {
   const [overloadAltError, setOverloadAltError] = useState<string | null>(null);
 
   const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
-  // Minggu perkuliahan terpilih (default: minggu ini) & tanggal Senin–Jumat-nya
   const [weekStart, setWeekStart] = useState<string>(() => mondayOf(todayIso()));
   const weekDates = React.useMemo(() => weekDateMappingFrom(weekStart), [weekStart]);
-  // Data utilisasi memakai jadwal nyata pada tanggal hari terpilih (rutin + pertemuan pengganti)
   const selectedDate = weekDates[selectedDay as HariKerja]?.dateStr;
   const isPastDate = isBeforeToday(selectedDate);
 
-  // Daftar minggu perkuliahan dari semester aktif di database
   const [semesterWeeks, setSemesterWeeks] = useState<MingguKuliah[]>([]);
   useEffect(() => {
     apiService
       .getSemesterAktif()
       .then((res) =>
-        // Seluruh minggu semester; tampilan awal tetap minggu berjalan
         setSemesterWeeks(
           res.semester ? buildSemesterWeeks(res.semester.tgl_mulai, res.semester.tgl_selesai) : []
         )
       )
       .catch(() => setSemesterWeeks([]));
   }, []);
-  // Minggu terpilih dijaga tetap di dalam masa semester
   useEffect(() => {
     if (!semesterWeeks.length) return;
     const first = semesterWeeks[0].start;
@@ -162,7 +144,6 @@ export const PemakaianRuangPage: React.FC = () => {
     else if (weekStart > last) setWeekStart(last);
   }, [semesterWeeks, weekStart]);
 
-  // ── API Integration (UC-16: Real-time + Auto-refresh + Error Fallback) ──
   const [apiData, setApiData] = useState<RoomUtilizationResponse | null>(null);
   const [isLoadingApi, setIsLoadingApi] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -177,11 +158,9 @@ export const PemakaianRuangPage: React.FC = () => {
     ];
 
     return data.rooms.map((r, idx) => {
-      // Map slots from API ke format TIME_COLS (8 kolom per hari)
       const mappedSlots: SlotData[] = TIME_COLS.map((col) => {
         if (col.isBreak) return { type: 'break' as SlotType };
 
-        // Cari slot API yang cocok dengan jam kolom ini
         const apiSlot = r.slots.find(
           (s) => s.start_time === col.time || s.time_label.startsWith(col.time)
         );
@@ -213,7 +192,6 @@ export const PemakaianRuangPage: React.FC = () => {
         r.room_type === 'Lab Software' ? 'Lab Software' :
         r.room_type === 'Lab Hardware' ? 'Lab Hardware' : 'Teori';
 
-      // Nama tampilan disamakan dengan halaman Inventaris: "Ruang {gedung} {nama_ruang}" (dari database)
       const gedungCode = (r.building || '').replace(/^Gedung\s+/i, '').trim();
       const displayName = r.room_name
         ? `Ruang ${gedungCode ? `${gedungCode} ` : ''}${r.room_name}`
@@ -238,10 +216,7 @@ export const PemakaianRuangPage: React.FC = () => {
     });
   }, []);
 
-  // Status muat terakhir: bila gagal, pemeriksaan berikutnya mencoba memuat ulang
   const lastFetchFailedRef = useRef(false);
-  // Nomor permintaan terakhir: jawaban permintaan lama (mis. minggu sebelum
-  // pemilih minggu menyesuaikan diri) diabaikan agar tidak menimpa data terbaru
   const latestRequestRef = useRef(0);
 
   const fetchUtilization = useCallback(async (isSilent = false) => {
@@ -262,23 +237,17 @@ export const PemakaianRuangPage: React.FC = () => {
       setLastUpdatedAt(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch {
       if (isStale()) return;
-      // UC-16 EF-1: Pertahankan tampilan terakhir & tampilkan pesan galat
       lastFetchFailedRef.current = true;
       setApiError('Gagal mengambil data pemakaian ruang terbaru. Menampilkan data terakhir dan mencoba lagi otomatis.');
     } finally {
-      // Indikator muat dimatikan oleh permintaan terbaru saja
       if (!isStale()) setIsLoadingApi(false);
     }
   }, [selectedDay, selectedDate, mapApiToRoomRows]);
 
-  // Muat data saat halaman dibuka atau hari berganti
   useEffect(() => {
     fetchUtilization(false);
   }, [fetchUtilization]);
 
-  // UC-16 AF-3: Auto-sync hanya saat data di database berubah.
-  // Tiap 30 detik cukup memeriksa penanda perubahan (ringan); data lengkap dimuat ulang
-  // hanya jika penandanya berbeda dari sebelumnya, atau jika pemuatan terakhir gagal.
   const fingerprintRef = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -290,7 +259,6 @@ export const PemakaianRuangPage: React.FC = () => {
         fingerprintRef.current = fp;
         if (changed || lastFetchFailedRef.current) fetchUtilization(true);
       } catch {
-        // Server belum bisa dihubungi; coba lagi pada pemeriksaan berikutnya
       }
     };
     void checkForChanges();
@@ -315,11 +283,9 @@ export const PemakaianRuangPage: React.FC = () => {
     }
   };
 
-  // Filtering UC-16 AF-1 (Hari, Tipe, Pencarian)
   const filteredRooms = rooms.filter((r) => {
     if (filterType === 'Teori' && r.type !== 'Teori') return false;
     if (filterType === 'Lab' && r.type === 'Teori') return false;
-    // Pencarian hanya di kode ruang, nama ruang, dan gedung (sama dengan halaman Inventaris)
     if (!matchesRoomSearch(searchQuery, { code: r.code, rawName: r.rawName, building: r.building })) {
       return false;
     }
@@ -330,9 +296,6 @@ export const PemakaianRuangPage: React.FC = () => {
   const freeSlotsCount = apiData?.summary?.total_free_slots ?? rooms.reduce((acc, r) => acc + r.slots.filter((s) => s.type === 'free').length, 0);
   const overloadCount = apiData?.summary?.overload_classes_count ?? rooms.filter((r) => r.isOverload).length;
 
-  // Handle slot click
-  // Kelas melebihi kapasitas: tampilkan data kelas sebenarnya + ruang kosong yang cukup besar
-  // pada hari & jam yang sama (dari database, sebagai rekomendasi relokasi)
   const openOverload = async (room: RoomRow, slot: SlotData) => {
     const sameClass = room.slots.filter((s) => s.type !== 'free' && s.type !== 'break' && s.classId && s.classId === slot.classId);
     const toMin = (t?: string) => {
@@ -341,7 +304,6 @@ export const PemakaianRuangPage: React.FC = () => {
     };
     const starts = sameClass.map((s) => s.startTime).filter(Boolean) as string[];
     const ends = sameClass.map((s) => s.endTime).filter(Boolean) as string[];
-    // Utamakan jam kuliah sebenarnya dari database; perkiraan dari slot hanya cadangan
     const startTime = slot.classStart || starts.sort((a, b) => toMin(a) - toMin(b))[0] || slot.startTime || '';
     const endTime = slot.classEnd || ends.sort((a, b) => toMin(b) - toMin(a))[0] || slot.endTime || '';
     setOverloadInfo({ room, slot, startTime, endTime });
@@ -369,7 +331,6 @@ export const PemakaianRuangPage: React.FC = () => {
       return;
     }
 
-    // Slot kosong: admin hanya memantau (tidak ada pemesanan dari halaman ini)
     if (slot.type === 'free') return;
 
     if (slot.type === 'overload') {
@@ -377,7 +338,6 @@ export const PemakaianRuangPage: React.FC = () => {
       return;
     }
 
-    // Occupied
     setSelectedOccupiedSlot({ room, colTime: col.time, slot });
     setIsDetailModalOpen(true);
   };
@@ -385,7 +345,6 @@ export const PemakaianRuangPage: React.FC = () => {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-8">
-      {/* ── 4 Metric Summary Cards ──────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
@@ -434,7 +393,6 @@ export const PemakaianRuangPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Bar: hari (memanjang) + pencarian, unduh laporan ── */}
       <RoomScheduleToolbar
         dateSelector={
           <>
@@ -463,7 +421,6 @@ export const PemakaianRuangPage: React.FC = () => {
         }}
       />
 
-      {/* ── UC-16 EF-1: Error Banner (Pertahankan tampilan terakhir) ───── */}
       {apiError && (
         <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -480,7 +437,6 @@ export const PemakaianRuangPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── Utilisasi Ruang FTI (Card Grid ala Wadek 1 + Hover Detail) ── */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -599,7 +555,6 @@ export const PemakaianRuangPage: React.FC = () => {
                     />
                   </div>
 
-                  {/* Indikator sesi per jam (diperlebar + hover tooltip ala matriks sebelumnya) */}
                   <div className="mt-3 grid grid-cols-6 gap-1.5">
                     {TIME_COLS.filter((c) => !c.isBreak).slice(0, 6).map((col, idx) => {
                       const colIdx = TIME_COLS.findIndex((t) => t.time === col.time);
@@ -665,7 +620,6 @@ export const PemakaianRuangPage: React.FC = () => {
         </div>
       </section>
 
-      {/* ── Hover Tooltip (Desain Pop-up Detail Jadwal Perkuliahan Admin) ── */}
       {tooltip && tooltip.slot.type !== 'free' && tooltip.slot.type !== 'break' && (
         <div
           className="fixed z-50 w-72 rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden pointer-events-none"
@@ -712,7 +666,6 @@ export const PemakaianRuangPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── UC-16 AF-2: Modal Detail Jadwal Pemakaian Ruang ─────────────── */}
       {selectedRoomDetail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden">
@@ -795,7 +748,6 @@ export const PemakaianRuangPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── MODAL 3: Detail Perkuliahan (Klik Sel Biru) ─────────────── */}
       {isDetailModalOpen && selectedOccupiedSlot && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
@@ -895,7 +847,6 @@ export const PemakaianRuangPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── MODAL 4: Kelas Melebihi Kapasitas Ruang (data nyata) ───────── */}
       {overloadInfo && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"

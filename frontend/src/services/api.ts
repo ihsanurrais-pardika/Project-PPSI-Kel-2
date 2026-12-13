@@ -1,7 +1,3 @@
-/**
- * Layanan Komunikasi API Backend SIPRAMA FTI UNAND (MySQL + Google OR-Tools CP-SAT).
- */
-
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
 function authHeaders(): HeadersInit {
@@ -9,7 +5,6 @@ function authHeaders(): HeadersInit {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-/** Dikirim ke window saat server menolak token yang tersimpan (sesi habis atau server dimulai ulang). */
 export const SESSION_EXPIRED_EVENT = 'siprama:sesi-berakhir';
 
 async function fetchWithToken(url: string, init: RequestInit): Promise<Response> {
@@ -22,16 +17,13 @@ async function fetchWithToken(url: string, init: RequestInit): Promise<Response>
   return res;
 }
 
-/** GET yang sedang berjalan, agar permintaan identik yang datang bersamaan memakai satu request. */
 const inflightGets = new Map<string, Promise<Response>>();
 
-/** fetch ke backend yang selalu membawa token login. */
 async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const method = (init.method || 'GET').toUpperCase();
   if (method !== 'GET' || init.body || init.signal) {
     return fetchWithToken(url, init);
   }
-  // Hanya permintaan yang masih berjalan yang dibagi; setelah selesai, permintaan berikutnya tetap mengambil data baru.
   const key = `${sessionStorage.getItem('siprama_auth_token') || ''}|${url}|${JSON.stringify(init.headers || {})}`;
   let pending = inflightGets.get(key);
   if (!pending) {
@@ -48,12 +40,10 @@ async function parseError(res: Response, fallback: string): Promise<string> {
     if (data && typeof data.detail === 'string') return data.detail;
     if (data && data.detail && typeof data.detail.message === 'string') return data.detail.message;
   } catch {
-    // ignore
   }
   return `${fallback}: ${res.statusText || `HTTP ${res.status}`}`;
 }
 
-/** Unduh file dari endpoint backend dan simpan di browser; mengembalikan nama file. */
 async function downloadFromApi(path: string, fallbackName: string, errorMessage: string): Promise<string> {
   const res = await apiFetch(`${API_BASE_URL}${path}`);
   if (!res.ok) throw new Error(await parseError(res, errorMessage));
@@ -82,7 +72,6 @@ export interface AvailableRoomByDay {
 }
 
 export interface AvailableRoomsByDayResponse {
-  /** Terisi bila pencarian memakai tanggal (jadwal nyata) */
   tanggal: string | null;
   hari: string;
   jam_mulai: string;
@@ -103,7 +92,6 @@ async function fetchWithFallback(path: string, init?: RequestInit): Promise<Resp
       try {
         return await apiFetch(`http://127.0.0.1:8000${path}`, init);
       } catch {
-        // lanjutkan ke pesan error yang jelas
       }
     }
     const reason = err instanceof Error ? err.message : String(err);
@@ -130,7 +118,7 @@ export interface BackendCourseItem {
 export interface BackendClassItem {
   id: string;
   course_code: string;
-  department: string; // 'TK' | 'SI' | 'IF'
+  department: string;
   semester: number;
   name: string;
   class_label: string;
@@ -721,15 +709,12 @@ export const apiService = {
     return res.json();
   },
 
-  /** Unduh inventaris ruang (tabel `ruang`) sebagai file Excel. */
   async exportRoomsExcel(): Promise<string> {
     return downloadFromApi('/api/rooms/export-excel', 'inventaris_ruang_fti.xlsx', 'Gagal mengekspor data ruang');
   },
 
-  /** Unduh matriks pemakaian ruang (Excel, satu sheet per hari); `hari` dibuka sebagai sheet pertama. */
   async exportRoomMatrixExcel(params: { hari?: string; building?: string; tanggal?: string }): Promise<string> {
     const qs = new URLSearchParams();
-    // tanggal: Senin–Jumat pada minggu tanggal ini memakai jadwal nyata per tanggal
     if (params.tanggal) qs.set('tanggal', params.tanggal);
     if (params.hari) qs.set('hari', params.hari);
     if (params.building && params.building !== 'Semua') qs.set('building', params.building);
@@ -741,7 +726,6 @@ export const apiService = {
     );
   },
 
-  /** Unduh laporan utilisasi ruang (PDF) untuk hari & gedung terpilih. */
   async exportUtilizationPdf(params: { day?: string; building?: string; tanggal?: string }): Promise<string> {
     const qs = new URLSearchParams();
     if (params.tanggal) qs.set('tanggal', params.tanggal);
@@ -755,7 +739,6 @@ export const apiService = {
     );
   },
 
-  /** Penanda perubahan data utilisasi; hanya berubah bila data ruang/jadwal di database berubah. */
   async getUtilizationFingerprint(): Promise<string> {
     const res = await apiFetch(`${API_BASE_URL}/api/rooms/utilization/fingerprint`);
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memeriksa perubahan data utilisasi'));
@@ -763,10 +746,6 @@ export const apiService = {
     return data.fingerprint;
   },
 
-  /**
-   * Cari ruang kosong pada rentang jam tertentu.
-   * `tanggal` (YYYY-MM-DD): jadwal nyata tanggal itu (rutin + pengganti); `hari`: jadwal rutin mingguan.
-   */
   async findAvailableRoomsByDay(params: {
     tanggal?: string;
     hari?: string;
@@ -914,7 +893,6 @@ export const apiService = {
     URL.revokeObjectURL(objUrl);
   },
 
-  /** Simpan log aktivitas ke database. Pelaku dan perannya diisi server dari sesi login. */
   async addActivityLog(payload: {
     category: string;
     activity: string;
@@ -1054,13 +1032,11 @@ export const apiService = {
     return res.json();
   },
 
-  // ── Modul 3: Room Utilization & Statistics (Issue #64) ──────────────────────
   async getRoomUtilization(params?: {
     version_id?: number;
     day?: string;
     building?: string;
     department?: string;
-    /** YYYY-MM-DD: jadwal nyata tanggal itu (rutin + pengganti) */
     tanggal?: string;
   }): Promise<RoomUtilizationResponse> {
     const query = new URLSearchParams();
@@ -1075,13 +1051,11 @@ export const apiService = {
     return res.json();
   },
 
-  // ── Jadwal per pertemuan & jadwal pengganti (tabel pertemuan_kuliah) ──────
   async getSemesterAktif(): Promise<{
     semester: {
       label: string;
       tgl_mulai: string;
       tgl_selesai: string;
-      /** Tanggal pertemuan terakhir seluruh jadwal (termasuk pengganti); null bila belum ada jadwal */
       tgl_pertemuan_terakhir?: string | null;
     } | null;
   }> {
@@ -1096,7 +1070,6 @@ export const apiService = {
     return res.json();
   },
 
-  /** token: kirim token tertentu bila token sesi sudah dihapus dari penyimpanan sebelum permintaan ini dikirim. */
   async logout(token?: string): Promise<void> {
     const res = await apiFetch(`${API_BASE_URL}/api/auth/logout`, {
       method: 'POST',
@@ -1162,7 +1135,6 @@ export const apiService = {
   },
 
 
-  // ── Genetic Algorithm (GA) Optimization Endpoints ───────────────────────────
   async getGAParams(): Promise<GAParamsDTO> {
     const res = await apiFetch(`${API_BASE_URL}/api/ga/params`);
     if (!res.ok) throw new Error(await parseError(res, 'Gagal memuat pengaturan penyempurnaan jadwal'));
@@ -1325,7 +1297,6 @@ export interface GARunSummaryDTO {
   started_at?: number | string;
 }
 
-// ── Room Utilization Types (Issue #64) ────────────────────────────────────────
 export interface RoomSlotDetail {
   slot_id: string;
   day: string;
@@ -1343,7 +1314,6 @@ export interface RoomSlotDetail {
   lecturer_names?: string[];
   enrolled_count?: number;
   capacity?: number;
-  /** Jam kuliah sebenarnya (start_time/end_time adalah jam slot) */
   class_start_time?: string;
   class_end_time?: string;
 }
@@ -1416,7 +1386,6 @@ export interface RoomStatisticsResponse {
   approval_status?: string;
 }
 
-// ── Jadwal per pertemuan ─────────────────────────────────────────────────────
 export interface PertemuanItem {
   pertemuan_ke: number;
   tanggal_asli: string;

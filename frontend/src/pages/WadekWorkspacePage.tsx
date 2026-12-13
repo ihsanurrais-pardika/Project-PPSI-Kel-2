@@ -129,7 +129,6 @@ export const WadekWorkspacePage: React.FC = () => {
 
   const unresolvedConflicts = conflicts.filter(c => !c.isResolved);
 
-  // Persetujuan tidak bisa dibatalkan dari sisi Wadek I, jadi minta konfirmasi dulu
   const approve = () => {
     if (scheduleApprovalStatus === 'Disetujui' || scheduleApprovalStatus === 'Resmi') return showToast('Persetujuan jadwal ini sudah tercatat.', 'info');
     setShowApproveConfirm(true);
@@ -145,7 +144,6 @@ export const WadekWorkspacePage: React.FC = () => {
 
   return <div className="fixed inset-0 z-40 flex bg-slate-50 text-slate-900 font-sans">
     {mobileNav && <button aria-label="Tutup menu" onClick={() => setMobileNav(false)} className="fixed inset-0 bg-slate-950/30 lg:hidden" />}
-    {/* Sidebar — ukuran & gaya disamakan dengan Sidebar admin/dosen (components/Sidebar.tsx) */}
     <aside className={`fixed lg:static inset-y-0 left-0 z-50 flex w-64 h-screen shrink-0 select-none flex-col overflow-y-auto border-r border-slate-200 bg-white transition-transform lg:translate-x-0 ${mobileNav ? 'translate-x-0' : '-translate-x-full'}`}>
       <div className="p-5 border-b border-slate-100 flex items-center gap-3">
         <img src="/LOGO_FTI_SOSMED-03.png" alt="Logo FTI UNAND" className="w-10 h-10 object-contain rounded-xl shrink-0" />
@@ -184,7 +182,6 @@ export const WadekWorkspacePage: React.FC = () => {
       </div>
     </aside>
     <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      {/* Header — ukuran & gaya disamakan dengan Navbar admin/dosen (components/Navbar.tsx) */}
       <header className="h-16 shrink-0 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center justify-between gap-3 z-30 shadow-xs">
         <div className="flex min-w-0 items-center gap-3">
           <button onClick={() => setMobileNav(true)} className="lg:hidden"><Menu size={20} /></button>
@@ -253,7 +250,6 @@ export const WadekWorkspacePage: React.FC = () => {
   </div>;
 };
 
-/* ─────────────── KALENDER VIEW (NEW) ─────────────── */
 const CalendarView: React.FC<{
   rows: any[];
   query: string;
@@ -328,7 +324,6 @@ const CalendarView: React.FC<{
   const pendingCount = filtered.length - approvedCount - revisiCount;
 
   return <div className="space-y-4">
-    {/* Toolbar */}
     <section className="rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -346,7 +341,6 @@ const CalendarView: React.FC<{
         </div>
       </div>
 
-      {/* Stats bar */}
       <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
         <span className="rounded-full bg-blue-100 px-2.5 py-1 font-semibold text-blue-800">{filtered.length} kelas total</span>
         <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">{approvedCount} disetujui</span>
@@ -354,7 +348,6 @@ const CalendarView: React.FC<{
         <span className="rounded-full bg-blue-50 px-2.5 py-1 font-semibold text-blue-700">{pendingCount} menunggu review</span>
       </div>
 
-      {/* Bulk action bar */}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 border border-slate-100 px-3 py-2">
         <button onClick={selectAll} className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
           {selectedIds.size === filtered.length && filtered.length > 0 ? <CheckSquare size={14} className="text-blue-600" /> : <Square size={14} />}
@@ -372,7 +365,6 @@ const CalendarView: React.FC<{
       </div>
     </section>
 
-    {/* Calendar Grid */}
     <section className="overflow-x-auto rounded-xl border border-slate-100 bg-white shadow-sm">
       <table className="w-full min-w-[900px] border-collapse text-[10px]">
         <thead>
@@ -403,14 +395,12 @@ const CalendarView: React.FC<{
                           dc.bg
                         } hover:shadow-md`}
                     >
-                      {/* Selection checkbox */}
                       <button
                         onClick={e => { e.stopPropagation(); toggleSelect(item.id); }}
                         className="absolute right-1.5 top-1.5 rounded p-0.5 text-slate-400 hover:text-blue-600"
                       >
                         {isSelected ? <CheckSquare size={14} className="text-blue-600" /> : <Square size={14} />}
                       </button>
-                      {/* Status dot */}
                       <div className="flex items-center gap-1.5 mb-1">
                         <span className={`h-2 w-2 rounded-full ${statusDot(item)}`} />
                         <span className={`font-bold ${dc.text}`}>{item.courseCode}</span>
@@ -433,7 +423,6 @@ const CalendarView: React.FC<{
       </table>
     </section>
 
-    {/* Legend */}
     <div className="flex flex-wrap gap-4 rounded-lg bg-white border border-slate-100 px-4 py-2.5 text-[10px] text-slate-600">
       <span className="font-bold text-slate-800">Legenda:</span>
       <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-blue-400" />Menunggu</span>
@@ -444,7 +433,6 @@ const CalendarView: React.FC<{
       <span className="flex items-center gap-1.5">☑️ Centang = Pilih untuk disetujui/direvisi</span>
     </div>
 
-    {/* Detail Panel (shows below calendar when an item is clicked) */}
     {detailItem && <section className="rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -473,7 +461,6 @@ const CalendarView: React.FC<{
       </div>
     </section>}
 
-    {/* Revision Modal */}
     {revisionModal && <div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/40 p-4">
       <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
         <div className="flex items-center justify-between">
@@ -500,7 +487,6 @@ const CalendarView: React.FC<{
   </div>;
 };
 
-/* ─────────────── SCHEDULE TABLE VIEW ─────────────── */
 const ScheduleView: React.FC<{ rows: any[]; query: string; setQuery: (v: string) => void; onReview: (id: string, decision: 'Disetujui' | 'Revisi', note?: string) => void }> = ({ rows, query, setQuery, onReview }) => {
   const [selected, setSelected] = useState<any>(null);
   const [revisionTarget, setRevisionTarget] = useState<any>(null);
@@ -520,7 +506,6 @@ const ScheduleView: React.FC<{ rows: any[]; query: string; setQuery: (v: string)
   </div>;
 };
 
-/* ─────────────── CONFLICT VIEW (NEW) ─────────────── */
 const ConflictView: React.FC<{ conflicts: any[] }> = ({ conflicts }) => {
   const unresolved = conflicts.filter(c => !c.isResolved);
   const resolved = conflicts.filter(c => c.isResolved);
@@ -585,7 +570,6 @@ const ConflictView: React.FC<{ conflicts: any[] }> = ({ conflicts }) => {
   </div>;
 };
 
-/* ─────────────── VALIDATION VIEW ─────────────── */
 const ValidationView: React.FC<{
   rows: any[];
   validationReport: ValidationReportResponse | null;
@@ -601,7 +585,6 @@ const ValidationView: React.FC<{
 
   return (
     <div className="space-y-4">
-      {/* Header & Refresh */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-bold text-blue-950">Laporan Pengecekan Jadwal</h2>
@@ -622,7 +605,6 @@ const ValidationView: React.FC<{
         </button>
       </div>
 
-      {/* 3 Kartu Hard Constraint Riil */}
       <div className="grid gap-3 md:grid-cols-3">
         {[
           ['Bentrok ruang', roomConflicts],
@@ -642,13 +624,11 @@ const ValidationView: React.FC<{
         })}
       </div>
 
-      {/* Perbandingan Penalti Sebelum & Sesudah Optimasi (WD1) */}
       <OptimizationComparisonCard
         comparison={validationReport?.optimization_comparison}
         audience="wadek1"
       />
 
-      {/* Ringkasan Pemeriksaan Akademik */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <h2 className="font-bold text-blue-950">Ringkasan Pengecekan</h2>
         <p className="mt-1 text-xs text-slate-500">
@@ -691,5 +671,4 @@ const ValidationView: React.FC<{
   );
 };
 
-/* ─────────────── HISTORY VIEW ─────────────── */
 const HistoryView: React.FC<{ rows: any[] }> = ({ rows }) => <section className="rounded-xl border bg-white p-5"><div className="flex items-center gap-2"><History size={18} className="text-blue-800" /><h2 className="font-bold text-blue-950">Riwayat Keputusan Wadek I</h2></div><p className="mt-1 text-xs text-slate-500">Daftar keputusan persetujuan dan catatan revisi pada sesi aplikasi ini. Informasi ini langsung tersedia di sistem Admin Penjadwalan.</p>{rows.length === 0 ? <div className="mt-5 rounded-lg border border-dashed p-10 text-center text-sm text-slate-500">Belum ada keputusan yang dicatat.</div> : <div className="mt-5 space-y-3">{rows.map((log: any) => <div key={log.id} className="flex gap-3 rounded-lg border border-slate-100 p-4"><span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${log.status === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{log.status === 'success' ? <Check size={15} /> : <FileText size={15} />}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap justify-between gap-2"><b className="text-xs">{log.activity}</b><span className="text-[10px] text-slate-500">{log.timestamp}</span></div><p className="mt-1 text-xs text-slate-600">{log.description}</p><div className="mt-2 text-[10px] text-slate-400">{log.actorName} · {log.actorRole}</div></div></div>)}</div>}</section>;

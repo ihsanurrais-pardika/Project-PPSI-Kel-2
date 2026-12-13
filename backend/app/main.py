@@ -11,7 +11,6 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-# Pastikan direktori backend ada dalam path bila file dieksekusi langsung
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
@@ -71,11 +70,9 @@ async def global_exception_handler(request: Request, exc: Exception):
         },
     )
 
-# Tanpa login: hanya info status API dan login/logout.
 app.include_router(health.router)
 app.include_router(auth.router)
 
-# Selain itu wajib login (401). Pembatasan peran (403) diatur di tiap endpoint.
 wajib_login = [Depends(get_session_user)]
 app.include_router(courses.router, dependencies=wajib_login)
 app.include_router(departemen.router, dependencies=wajib_login)

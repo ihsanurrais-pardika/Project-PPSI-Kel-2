@@ -59,7 +59,6 @@ class CPSATSchedulerModel:
         self.groups = groups
         self.weights = weights or ObjectiveWeights()
 
-        # Inisialisasi timeline & lookup maps melalui evaluator terpadu
         self.spec: TimelineSpec = build_timeline_spec(slots)
         self.courses_map: Dict[str, CourseClass] = {c.id: c for c in courses}
         self.rooms_map: Dict[str, Room] = {r.id: r for r in rooms}
@@ -69,26 +68,21 @@ class CPSATSchedulerModel:
         self.lecturers_map: Dict[str, Lecturer] = {d.id: d for d in lecturers}
         self.groups_map: Dict[str, StudentGroup] = {g.id: g for g in groups}
 
-        # CP-SAT Model instance
         self.model = cp_model.CpModel() if ORTOOLS_AVAILABLE else None
 
-        # Variabel keputusan y[c_id, r_id, s_id] = 1 jika kelas c mulai di ruang r pada slot s
         self.y: Dict[Tuple[str, str, str], cp_model.IntVar] = {}
         self.class_assignments: Dict[str, List[cp_model.IntVar]] = defaultdict(list)
 
-        # Pemetaan checkpoint (resource_id, day, checkpoint) -> [IntVar]
         self.room_cp_vars: Dict[Tuple[str, str, int], List[cp_model.IntVar]] = defaultdict(list)
         self.lect_cp_vars: Dict[Tuple[str, str, int], List[cp_model.IntVar]] = defaultdict(list)
         self.group_cp_vars: Dict[Tuple[str, str, int], List[cp_model.IntVar]] = defaultdict(list)
         self.lect_day_vars: Dict[Tuple[str, str], List[cp_model.IntVar]] = defaultdict(list)
 
-        # State untuk Fix-and-Optimize (kelas yang dikunci sementara)
         self.fixed_assignments: Dict[str, Tuple[str, str]] = {}
         self.fixed_group_checkpoints: Set[Tuple[str, str, int]] = set()
         self.fixed_lect_days: Set[Tuple[str, str]] = set()
         self._placement_cache: Dict[Tuple[str, str], CoursePlacement] = {}
 
-        # Koleksi term penalti untuk batasan lunak
         self.gap_vars: List[cp_model.IntVar] = []
         self.pref_terms: List[Tuple[int, cp_model.IntVar]] = []
         self.u_spread_vars: List[cp_model.IntVar] = []
@@ -163,7 +157,6 @@ class CPSATSchedulerModel:
             ):
                 continue
 
-            # Jika penugasan terkunci bentrok sesama kelas terkunci, biarkan tetap unlocked agar diperbaiki solver
             clashes_existing = any(
                 (r_id, day, cp) in fixed_room_cps
                 or any((d_id, day, cp) in fixed_lect_cps for d_id in c.lecturer_ids)
@@ -212,7 +205,6 @@ class CPSATSchedulerModel:
             locked_assignments
         )
 
-        # Precompute placement valid per kelas agar tidak dihitung berulang per ruang
         valid_slots_by_course: Dict[str, List[Tuple[TimeSlot, CoursePlacement]]] = {}
         for c in self.courses:
             if c.id in self.fixed_assignments:
@@ -226,9 +218,6 @@ class CPSATSchedulerModel:
                     valid_list.append((s, pl))
             valid_slots_by_course[c.id] = valid_list
 
-        # -------------------------------------------------------------
-        # 1. Inisialisasi Variabel Keputusan y[c, r, s] & Pemetaan Checkpoint
-        # -------------------------------------------------------------
         hint_active_pairs: Set[Tuple[str, str, str]] = set()
         hint_group_cps: Set[Tuple[str, str, int]] = set(self.fixed_group_checkpoints)
         hint_lect_days: Set[Tuple[str, str]] = set(self.fixed_lect_days)
@@ -245,7 +234,6 @@ class CPSATSchedulerModel:
 
             for r in eligible_rooms:
                 for s, pl in valid_slot_pls:
-                    # Prune jika menabrak jadwal kelas yang sudah dikunci (LNS Fix-and-Optimize)
                     if fixed_room_cps or fixed_lect_cps or fixed_group_cps:
                         hits_locked = any(
                             (r.id, day, cp) in fixed_room_cps
@@ -283,19 +271,12 @@ class CPSATSchedulerModel:
                     for d_id in c.lecturer_ids:
                         self.lect_day_vars[(d_id, s.day)].append(y_var)
 
-        # Terapkan hint untuk y jika tersedia
         if effective_hints and hint_active_pairs:
             for key, y_var in self.y.items():
                 self.model.AddHint(y_var, 1 if key in hint_active_pairs else 0)
 
-        # -------------------------------------------------------------
-        # 2. Batasan Keras (Hard Constraints)
-        # -------------------------------------------------------------
         self._add_hard_constraints(allow_unplaced=allow_unplaced)
 
-        # -------------------------------------------------------------
-        # 3. Batasan Lunak & Fungsi Tujuan (Soft Constraints & Objective)
-        # -------------------------------------------------------------
         if allow_unplaced:
             bonus = len(self.courses) + 1
             self.model.Maximize(
@@ -317,7 +298,6 @@ class CPSATSchedulerModel:
         Penerapan Batasan Keras 4.1 - 4.4 berbasis checkpoint waktu aktual.
         (4.5, 4.6, 4.7 sudah dipenuhi pada tahap pemangkasan domain variabel).
         """
-        # 4.1 Alokasi Tunggal: Setiap kelas c (yang tidak terkunci) terjadwal persis 1 kali
         for c in self.courses:
             if c.id in self.fixed_assignments:
                 continue
@@ -332,17 +312,14 @@ class CPSATSchedulerModel:
             else:
                 self.model.Add(sum(possible) == 1)
 
-        # 4.2 Larangan Tumpang Tindih Ruang pada checkpoint jam aktual
         for r_vars in self.room_cp_vars.values():
             if len(r_vars) > 1:
                 self.model.Add(sum(r_vars) <= 1)
 
-        # 4.3 Larangan Bentrok Jadwal Dosen pada checkpoint jam aktual
         for l_vars in self.lect_cp_vars.values():
             if len(l_vars) > 1:
                 self.model.Add(sum(l_vars) <= 1)
 
-        # 4.4 Larangan Bentrok Jadwal Mahasiswa pada checkpoint jam aktual
         for g_vars in self.group_cp_vars.values():
             if len(g_vars) > 1:
                 self.model.Add(sum(g_vars) <= 1)
@@ -356,9 +333,6 @@ class CPSATSchedulerModel:
         Penerapan Batasan Lunak 5.1 - 5.5:
         min Z = W1*P_Gap + W2*P_Pref + W3*P_Spread + W4*P_RoomWaste
         """
-        # -------------------------------------------------------------
-        # 5.1 Student Gap / Idle Time Penalty (P_Gap)
-        # -------------------------------------------------------------
         for g in self.groups:
             for day, checkpoints in self.spec.day_checkpoints.items():
                 m = len(checkpoints)
@@ -397,7 +371,6 @@ class CPSATSchedulerModel:
                 if not any_unlocked:
                     continue
 
-                # Prefix & Suffix indicators
                 has_prev: List[cp_model.IntVar] = [self.model.NewConstant(0)]
                 prev_hints: List[int] = [0]
                 for i in range(1, m):
@@ -431,9 +404,6 @@ class CPSATSchedulerModel:
                         self.model.AddHint(gap_var, gh)
                     self.gap_vars.append(gap_var)
 
-        # -------------------------------------------------------------
-        # 5.2 Lecturer & Course Time/Day Preference Penalty (P_Pref)
-        # -------------------------------------------------------------
         for (c_id, _r_id, s_id), y_var in self.y.items():
             course = self.courses_map[c_id]
             start_slot = self.slots_map[s_id]
@@ -446,14 +416,10 @@ class CPSATSchedulerModel:
             if total_pref_cost > 0:
                 self.pref_terms.append((total_pref_cost, y_var))
 
-        # -------------------------------------------------------------
-        # 5.3 Lecturer Teaching Days Spread Penalty (P_Spread)
-        # -------------------------------------------------------------
         for (d_id, day), day_y_vars in self.lect_day_vars.items():
             if not day_y_vars:
                 continue
             if (d_id, day) in self.fixed_lect_days:
-                # Hari ini sudah ditempati kelas terkunci; tambahan kelas di hari sama gratis spread
                 continue
             u_dh = self.model.NewBoolVar(f"u_{d_id}_{day}")
             self.model.AddMaxEquality(u_dh, day_y_vars)
@@ -461,9 +427,6 @@ class CPSATSchedulerModel:
                 self.model.AddHint(u_dh, 1 if (d_id, day) in hint_lect_days else 0)
             self.u_spread_vars.append(u_dh)
 
-        # -------------------------------------------------------------
-        # 5.4 Room Utilization / Waste Penalty (P_RoomWaste)
-        # -------------------------------------------------------------
         for (c_id, r_id, _s_id), y_var in self.y.items():
             course = self.courses_map[c_id]
             room = self.rooms_map[r_id]
@@ -471,10 +434,6 @@ class CPSATSchedulerModel:
             if wasted_seats > 0:
                 self.waste_terms.append((wasted_seats, y_var))
 
-        # -------------------------------------------------------------
-        # 5.5 Formulasi Fungsi Tujuan Utama (Objective Minimization)
-        # min Z = W1*P_Gap + W2*P_Pref + W3*P_Spread + W4*P_RoomWaste
-        # -------------------------------------------------------------
         objective_expr = []
 
         if self.gap_vars and self.weights.w_gap > 0:

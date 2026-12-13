@@ -179,7 +179,6 @@ def build_room_matrix_excel(
             used = 0
             for s_idx, (_, s_start, s_end) in enumerate(MATRIX_SESSIONS):
                 col = 4 + s_idx
-                # Semua kelas yang beririsan dengan sesi ini (kuliah 3 SKS bisa melintasi dua sesi)
                 hits = sorted(
                     (
                         it for it in day_items
@@ -349,15 +348,13 @@ def build_utilization_pdf(
     pdf.set_margins(15, 12, 15)
     pdf.set_auto_page_break(auto=True, margin=18)
     pdf.add_page()
-    full_w = pdf.w - pdf.l_margin - pdf.r_margin  # 180 mm
+    full_w = pdf.w - pdf.l_margin - pdf.r_margin
 
-    # Judul dokumen
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Helvetica", "BU", 12)
     pdf.cell(0, 6, "LAPORAN UTILISASI RUANG PERKULIAHAN", new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
     pdf.ln(3)
 
-    # Identitas laporan
     if tanggal:
         y, m, d = tanggal.split("-")
         waktu = f"{day + ', ' if day else ''}{int(d)} {_BULAN[int(m) - 1]} {y}"
@@ -374,7 +371,6 @@ def build_utilization_pdf(
         pdf.cell(0, 5.5, _latin1(value), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(3)
 
-    # A. Ringkasan (kotak 2 kolom)
     _section_title(pdf, "A. Ringkasan Utilisasi")
     items = [
         ("Rata-rata utilisasi", f"{float(summary.get('average_utilization_percentage') or 0):.1f}%"),
@@ -396,7 +392,6 @@ def build_utilization_pdf(
         pdf.ln()
     pdf.ln(5)
 
-    # B. Utilisasi per ruang
     _section_title(pdf, "B. Utilisasi per Ruang")
     room_cols = [("No", 9, "C"), ("Nama Ruang", 28, "L"), ("Gedung", 20, "L"), ("Lantai", 13, "C"),
                  ("Kapasitas", 18, "C"), ("Terpakai", 17, "C"), ("Kosong", 16, "C"),
@@ -416,7 +411,6 @@ def build_utilization_pdf(
     pdf.cell(0, 5, "Baris berwarna merah muda: ada kelas dengan peserta melebihi kapasitas ruang.", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(4)
 
-    # C. Rincian kelas terjadwal (satu baris per kelas, jam kuliah sebenarnya)
     detail_rows, detail_fills, seen = [], [], set()
     for r in rooms:
         for s in (r.get("slots") or []):

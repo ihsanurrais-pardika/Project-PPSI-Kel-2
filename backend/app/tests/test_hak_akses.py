@@ -73,7 +73,6 @@ MATRIKS = {
     ("GET", "/api/ga/runs/{run_id}/report"): ADMIN,
     ("POST", "/api/ga/runs/{run_id}/cancel"): ADMIN,
     ("POST", "/api/ga/runs/{run_id}/apply"): ADMIN,
-    # Setiap peran mencatat aktivitasnya sendiri; pelaku diambil dari sesi
     ("POST", "/api/activity-logs"): SEMUA_PERAN,
 }
 
@@ -190,7 +189,6 @@ def test_departemen_hanya_mengubah_data_sendiri():
         ).status_code
         == 403
     )
-    # Mengaku SI tetapi menimpa kelas milik IF
     res = si.post(
         "/api/departemen/offerings",
         json={
@@ -241,10 +239,8 @@ def test_log_aktivitas_pelaku_dari_sesi():
 
     KlienPeran(app, "dosen", email="dosen.a@example.test").post("/api/activity-logs", json=isi)
 
-    # Peran non-pengelola hanya melihat log miliknya sendiri
     milik_si = si.get("/api/activity-logs").json()["items"]
     assert [lg["actor_email"] for lg in milik_si] == ["kadep.si@example.test"]
-    # Admin dan Wakil Dekan I melihat seluruh log, terbaru lebih dulu
     semua = KlienPeran(app, "admin").get("/api/activity-logs").json()["items"]
     assert [lg["actor_email"] for lg in semua] == ["dosen.a@example.test", "kadep.si@example.test"]
     assert KlienPeran(app, "wadek1").get("/api/activity-logs").json()["total"] == 2

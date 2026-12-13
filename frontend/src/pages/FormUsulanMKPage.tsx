@@ -32,18 +32,15 @@ export const FormUsulanMKPage: React.FC = () => {
   const [sks, setSks] = useState<number>(3);
   const [isMandatory, setIsMandatory] = useState<boolean>(true);
 
-  // Classes
   const [classes, setClasses] = useState<ClassRombel[]>([
     { id: 'cl-1', name: 'Kelas A', capacity: 40, enrolled: 40 },
     { id: 'cl-2', name: 'Kelas B', capacity: 40, enrolled: 40 },
     { id: 'cl-3', name: 'Kelas C', capacity: 40, enrolled: 40 },
   ]);
 
-  // Lecturers
   const [primaryLecturerId, setPrimaryLecturerId] = useState('lec-1');
   const [tandemIds, setTandemIds] = useState<string[]>(['lec-2']);
 
-  // Preferences
   const [preferredDays, setPreferredDays] = useState<string[]>(['Senin', 'Rabu']);
   const [timeSlotPref, setTimeSlotPref] = useState<'Sesi Pagi' | 'Sesi Siang' | 'Sesi Sore'>('Sesi Pagi');
   const [avoidFridayNoon, setAvoidFridayNoon] = useState<boolean>(true);
@@ -58,7 +55,7 @@ export const FormUsulanMKPage: React.FC = () => {
   };
 
   const handleAddClass = () => {
-    const nextChar = String.fromCharCode(65 + classes.length); // A, B, C, D...
+    const nextChar = String.fromCharCode(65 + classes.length);
     const newClass: ClassRombel = {
       id: `cl-${Date.now()}`,
       name: `Kelas ${nextChar}`,
@@ -150,7 +147,6 @@ export const FormUsulanMKPage: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Top Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 mb-1">
@@ -197,13 +193,10 @@ export const FormUsulanMKPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Form Grid: 8 cols Form + 4 cols Validation Gauge */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
-        {/* Left Form: 8 cols */}
         <div className="lg:col-span-8 space-y-6">
 
-          {/* Section 1: Informasi Dasar Mata Kuliah */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -333,7 +326,6 @@ export const FormUsulanMKPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 2: Pembagian Rombel & Estimasi Kapasitas */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -364,7 +356,6 @@ export const FormUsulanMKPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Class rombel list */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {classes.map((cls, idx) => (
                 <div
@@ -402,7 +393,6 @@ export const FormUsulanMKPage: React.FC = () => {
               ))}
             </div>
 
-            {/* Recommended Room Characteristic */}
             <div className="pt-2">
               <label className="block text-xs font-bold text-slate-700 mb-2">
                 Rekomendasi Karakteristik Ruang Perkuliahan
@@ -431,7 +421,6 @@ export const FormUsulanMKPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 3: Tim Pengajar (Dosen Pengampu & Tandem) */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -463,7 +452,6 @@ export const FormUsulanMKPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Dosen Utama Card */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 Dosen Pengampu Utama (PJMK)
@@ -502,7 +490,6 @@ export const FormUsulanMKPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Dosen Tandem */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 Dosen Tandem / Tim Pengampu Pendamping
@@ -539,7 +526,6 @@ export const FormUsulanMKPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 4: Preferensi Jadwal & Batasan Waktu */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -561,7 +547,6 @@ export const FormUsulanMKPage: React.FC = () => {
               </span>
             </div>
 
-            {/* Hari Prioritas Pengajaran */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-2">
                 Hari Prioritas Pengajaran
@@ -587,7 +572,6 @@ export const FormUsulanMKPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Jendela Waktu Sesi */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-2">
                 Jendela Waktu Sesi (Window Preferences)
@@ -646,7 +630,6 @@ export const FormUsulanMKPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Batasan Khusus */}
             <div className="pt-2">
               <label className="block text-xs font-bold text-slate-700 mb-2">
                 Batasan Khusus (Constraint Directives)
@@ -690,9 +673,7 @@ export const FormUsulanMKPage: React.FC = () => {
 
         </div>
 
-        {/* Right Sidebar: Kesiapan Data Usulan (4 cols) */}
         <div className="lg:col-span-4 space-y-5">
-          {/* Readiness Card */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
             <div className="flex items-center justify-between">
               <h4 className="font-extrabold text-sm text-slate-900">Kesiapan Data Usulan</h4>
@@ -701,7 +682,6 @@ export const FormUsulanMKPage: React.FC = () => {
               </span>
             </div>
 
-            {/* Gauge */}
             <div className="flex items-center gap-4 p-4 rounded-xl bg-slate-50 border border-slate-100">
               <div className="relative w-20 h-20 flex items-center justify-center shrink-0">
                 <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
@@ -737,7 +717,6 @@ export const FormUsulanMKPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Checklist */}
             <div className="space-y-3 text-xs">
               <div className="flex items-start gap-2.5">
                 <div className="w-4 h-4 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 mt-0.5">
@@ -783,7 +762,6 @@ export const FormUsulanMKPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Integrasi Solver CP-SAT Card */}
           <div className="bg-gradient-to-br from-blue-900 to-indigo-950 text-white p-5 rounded-2xl shadow-sm space-y-3">
             <div className="flex items-center gap-2">
               <Cpu className="w-4 h-4 text-blue-300" />
@@ -809,7 +787,6 @@ export const FormUsulanMKPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Preview Matriks Waktu Link Button */}
           <button
             onClick={() => setActivePage('jadwal_kuliah')}
             className="w-full p-4 rounded-2xl bg-white border border-slate-200 hover:border-blue-400 shadow-xs flex items-center justify-between text-xs font-bold text-slate-800 hover:text-blue-700 transition-all group"

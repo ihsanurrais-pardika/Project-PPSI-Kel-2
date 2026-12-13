@@ -24,7 +24,6 @@ class ScheduleConflictException(Exception):
         self.conflicts = conflicts
 
 
-# Fungsi murni yang dipanggil ribuan kali per validasi jadwal; hasilnya di-cache (exception tidak di-cache).
 @lru_cache(maxsize=256)
 def normalize_day_name(day: str) -> str:
     key = (day or "").strip().upper()
@@ -405,12 +404,10 @@ def suggest_safe_moves_for_item(
             }
         )
 
-    # 1. Ruang lain yang kosong di hari & jam yang sama (paling minim gangguan)
     cur_start_str = minutes_to_hhmm(cur_start)
     for rm in eligible_rooms:
         try_candidate(cur_day, cur_start_str, rm)
 
-    # 2. Hari & jam lain yang bebas bentrok (utamakan blok non-tumpang-tindih)
     for d in WEEKDAYS_ORDERED:
         for st in PRIMARY_SAFE_STARTS:
             for rm in eligible_rooms:
@@ -429,7 +426,6 @@ def scan_schedule_issues(
     issues: List[Dict[str, Any]] = []
     seen_keys: Set[Tuple[Any, Any, str]] = set()
 
-    # 1. Hard check kapasitas kurang & Soft check kapasitas mepet per item
     for item in snapshot:
         cap = int(item.get("room_capacity") or 0)
         stu = int(item.get("student_count") or 0)
@@ -483,7 +479,6 @@ def scan_schedule_issues(
                 }
             )
 
-    # 2. Pairwise checks (ROOM, LECTURER, ROMBEL, dan SHORT_TRANSIT)
     n = len(snapshot)
     for i in range(n):
         a = snapshot[i]
@@ -503,7 +498,6 @@ def scan_schedule_issues(
             b_s = int(b["start_min"])
             b_e = int(b["end_min"])
 
-            # Ordering kanonik untuk kunci unik
             id_a = a.get("jadwal_id") or a["item_id"]
             id_b = b.get("jadwal_id") or b["item_id"]
             if str(id_a).isdigit() and str(id_b).isdigit():
@@ -586,7 +580,6 @@ def scan_schedule_issues(
                         }
                     )
             else:
-                # Cek soft warning jeda singkat antar-gedung untuk dosen yang sama
                 b_lecs = _real_lecturers(b.get("lecturer_names") or [])
                 shared_lecs = a_lecs & b_lecs
                 bld_a = (a.get("building") or "").strip()
@@ -626,7 +619,6 @@ def scan_schedule_issues(
                             }
                         )
 
-    # Urutkan Hard Conflicts di atas Soft Warnings
     issues.sort(key=lambda x: (0 if x["severity"] == "hard" else 1, x["jenis_bentrok"], str(x["id_1"])))
     return issues
 

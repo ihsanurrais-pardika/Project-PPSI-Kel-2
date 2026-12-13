@@ -86,20 +86,17 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<EditorTab>('move');
 
-  // Form pindah slot manual
   const [dayTitle, setDayTitle] = useState<string>('Senin');
   const [sks, setSks] = useState<number>(2);
   const [startTime, setStartTime] = useState<string>('07:30');
   const [roomId, setRoomId] = useState<string>('');
   const [showCustomTimeAndSks, setShowCustomTimeAndSks] = useState<boolean>(false);
 
-  // Mode tukar jadwal (tab swap atau penawaran otomatis saat bentrok 1 kelas)
   const [swapOpponentId, setSwapOpponentId] = useState<string>('');
   const [swapSearch, setSwapSearch] = useState<string>('');
   const [reason, setReason] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Sinkronisasi state awal saat panel dibuka / targetCourseId berubah
   useEffect(() => {
     if (!isOpen) return;
     const initial =
@@ -123,7 +120,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
     onPreviewOpponentChange?.(null);
   }, [isOpen, targetCourseId]);
 
-  // Sinkronisasi saat Admin mengklik kartu kelas lain di grid kalender/tabel
   useEffect(() => {
     if (!isOpen || !pickedOpponentId) return;
     if (pickedOpponentId === selectedCourseId) return;
@@ -133,7 +129,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
     onTogglePickFromGrid?.(false);
   }, [pickedOpponentId, isOpen, selectedCourseId]);
 
-  // Tutup panel dengan tombol Escape
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -177,7 +172,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
     [rooms, roomId, currentCourse]
   );
 
-  // Cek apakah posisi target berbeda dari jadwal awal kelas
   const hasPositionChanged = useMemo(() => {
     if (!currentCourse) return false;
     const origTiming = extractStartAndEnd(currentCourse);
@@ -192,13 +186,11 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
     );
   }, [currentCourse, rooms, dayTitle, startTime, endTime, selectedRoomObj, roomId, sks]);
 
-  // Ketersediaan seluruh ruang pada Hari + Jam terpilih
   const roomAvailability = useMemo(() => {
     if (!currentCourse) return [];
     return getRoomAvailabilityForSlot(dayTitle, startTime, sks, currentCourse, schedule, rooms);
   }, [dayTitle, startTime, sks, currentCourse, schedule, rooms]);
 
-  // Evaluasi bentrok real-time untuk mode Pindah Manual
   const moveEvaluation = useMemo(() => {
     if (!currentCourse) {
       return {
@@ -228,7 +220,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
     );
   }, [currentCourse, dayTitle, startTime, endTime, selectedRoomObj, schedule, rooms]);
 
-  // Saran slot bebas bentrok saat terjadi tabrakan
   const safeSuggestions = useMemo(() => {
     if (!currentCourse || moveEvaluation.isValid) return [];
     return suggestConflictFreeSlots(
@@ -243,7 +234,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
     );
   }, [currentCourse, moveEvaluation.isValid, dayTitle, startTime, sks, selectedRoomObj, schedule, rooms]);
 
-  // Otomatis tawarkan pertukaran jika bentrok hanya 1 kelas dan kapasitas target tidak masalah
   const suggestedSwapEval = useMemo(() => {
     if (!currentCourse || !moveEvaluation.singleOpponent || moveEvaluation.hasCapacityIssue) {
       return null;
@@ -257,7 +247,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
     );
   }, [currentCourse, moveEvaluation, schedule, rooms, sks]);
 
-  // Daftar kandidat tukar pada tab "Tukar dengan Kelas Lain"
   const { swapCandidates, safeSwapCount, totalSwapMatches } = useMemo(() => {
     if (!currentCourse || activeTab !== 'swap') {
       return { swapCandidates: [], safeSwapCount: 0, totalSwapMatches: 0 };
@@ -282,7 +271,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
         eval: evaluateSwapPair(currentCourse, cand, schedule, rooms, sks),
       }));
 
-    // Urutkan yang aman ditukar terlebih dahulu agar mudah dipilih pengguna awam
     list.sort((a, b) => Number(b.eval.isSafe) - Number(a.eval.isSafe));
     const safeTotal = list.filter((x) => x.eval.isSafe).length;
     return {
@@ -417,7 +405,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
 
   return (
     <>
-      {/* Backdrop ringan agar tabel/kalender di kiri tetap terlihat; saat mode pilih di kalender, klik tembus ke kiri */}
       <div
         onClick={isPickingFromGrid ? undefined : onClose}
         className={`fixed inset-0 z-40 transition-opacity duration-200 ${
@@ -428,7 +415,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
         aria-hidden="true"
       />
 
-      {/* Banner pemandu saat memilih kelas lawan dari grid kiri */}
       {isPickingFromGrid && (
         <div className="fixed top-4 left-4 right-4 lg:right-[530px] z-50 flex items-center justify-between gap-3 bg-blue-950 text-white px-4 py-3 rounded-2xl shadow-lg border border-blue-800">
           <div className="flex items-center gap-2.5 text-xs">
@@ -448,14 +434,12 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
         </div>
       )}
 
-      {/* Right Slide-Over Panel */}
       <aside
         role="dialog"
         aria-modal="false"
         aria-label="Ubah atau Tukar Jadwal Admin"
         className="fixed inset-y-0 right-0 z-50 w-full max-w-[500px] bg-white border-l border-slate-200 shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"
       >
-        {/* Header Bersih */}
         <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-white">
           <div className="min-w-0">
             <h2 className="text-base font-extrabold text-slate-900 leading-tight">
@@ -475,7 +459,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
           </button>
         </div>
 
-        {/* Ringkasan Jadwal Asal (1 strip bersih, tanpa nested card) */}
         <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <select
@@ -515,7 +498,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
           </div>
         </div>
 
-        {/* Mode Switcher Sederhana */}
         <div className="px-5 pt-3 pb-2 border-b border-slate-100 bg-white">
           <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
             <button
@@ -552,11 +534,9 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
           </div>
         </div>
 
-        {/* Konten Scrollable */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
           {activeTab === 'move' ? (
             <>
-              {/* Pilihan Hari: tombol cepat tanpa dropdown */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-2">
                   Hari tujuan
@@ -582,7 +562,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
                 </div>
               </div>
 
-              {/* Pilihan Jam Mulai */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <label className="text-xs font-bold text-slate-700">
@@ -665,7 +644,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
                 </p>
               </div>
 
-              {/* Pilihan Ruang dengan Status Kosong / Dipakai Langsung */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <label htmlFor="select-manual-room" className="text-xs font-bold text-slate-700">
@@ -690,7 +668,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
                 </select>
               </div>
 
-              {/* Zona Notifikasi Cek Bentrok Real-Time */}
               {!hasPositionChanged ? (
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-600 flex items-start gap-2.5">
                   <Sparkles className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
@@ -758,7 +735,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
                     </div>
                   ))}
 
-                  {/* Penawaran Tukar Jadwal Otomatis bila hanya bentrok 1 kelas */}
                   {suggestedSwapEval && moveEvaluation.singleOpponent && (
                     <div className="pt-2 border-t border-rose-200/80 space-y-2.5">
                       <p className="text-xs font-extrabold text-slate-900">
@@ -768,7 +744,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
                     </div>
                   )}
 
-                  {/* Rekomendasi Slot Kosong Terdekat */}
                   {safeSuggestions.length > 0 && (
                     <div className="pt-2 border-t border-rose-200/80 space-y-2">
                       <p className="text-xs font-bold text-slate-800">
@@ -797,7 +772,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
               )}
             </>
           ) : (
-            /* TAB 2: TUKAR LANGSUNG DENGAN KELAS LAIN */
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row gap-2">
                 <div className="relative flex-1">
@@ -908,7 +882,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
             </div>
           )}
 
-          {/* Catatan / Alasan Perubahan Opsional */}
           <div>
             <label htmlFor="manual-change-reason" className="block text-xs font-bold text-slate-700 mb-1.5">
               Catatan perubahan (opsional)
@@ -924,7 +897,6 @@ export const PenyesuaianSksModal: React.FC<PenyesuaianSksModalProps> = ({
           </div>
         </div>
 
-        {/* Sticky Footer Aksi Utama */}
         <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
           <button
             type="button"
