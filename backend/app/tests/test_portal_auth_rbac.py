@@ -16,9 +16,13 @@ if backend_dir not in sys.path:
 from app.auth.service import ACTIVE_SESSIONS, issue_session_token
 from app.db.memory_store import data_store
 from app.main import app, get_store
+from app.tests.klien_peran import KlienPeran
 
 app.dependency_overrides[get_store] = lambda: data_store
 client = TestClient(app)
+klien_admin = KlienPeran(app, "admin")
+klien_wadek = KlienPeran(app, "wadek1")
+klien_mahasiswa = KlienPeran(app, "mahasiswa")
 
 
 class TestAuthLogoutAndRBAC:
@@ -70,7 +74,7 @@ class TestAuthLogoutAndRBAC:
         res_after_logout = client.get("/api/auth/me", headers={"Authorization": f"Bearer {mhs_token}"})
         assert res_after_logout.status_code == 401
 
-    def test_student_cannot_override_department_when_listing_classes(self):
+    def test_student_sees_all_departments_and_can_filter(self):
         data_store.reset_to_csv()
         token = issue_session_token({
             "id": "usr-if",
@@ -78,16 +82,18 @@ class TestAuthLogoutAndRBAC:
             "role": "mahasiswa",
             "departmentCode": "IF",
         })
+        headers = {"Authorization": f"Bearer {token}"}
 
-        response = client.get(
-            "/api/classes?department=TK",
-            headers={"Authorization": f"Bearer {token}"},
-        )
+        # Tanpa filter: mahasiswa melihat kelas semua departemen
+        all_classes = client.get("/api/classes", headers=headers)
+        assert all_classes.status_code == 200
+        assert {"SI", "IF", "TK"} <= {item["department"] for item in all_classes.json()}
 
-        assert response.status_code == 200
-        classes = response.json()
-        assert classes
-        assert {item["department"] for item in classes} == {"IF"}
+        # Dengan filter: mahasiswa IF boleh melihat departemen lain (TK)
+        tk_classes = client.get("/api/classes?department=TK", headers=headers)
+        assert tk_classes.status_code == 200
+        assert tk_classes.json()
+        assert {item["department"] for item in tk_classes.json()} == {"TK"}
 
 
 class TestPortalAndAuditLog:
@@ -96,56 +102,72 @@ class TestPortalAndAuditLog:
 
     def test_portal_schedule_only_visible_after_wd1_approval_and_publish(self):
         # 1. Generate draf jadwal
-        res_gen = client.post("/api/schedule/generate", json={"max_classes": 10, "max_time_seconds": 10.0})
+        res_gen = klien_admin.post("/api/schedule/generate", json={"max_classes": 10, "max_time_seconds": 10.0})
         assert res_gen.status_code == 200
 
         # 2. Sebelum disetujui & dipublikasikan, portal harus mengembalikan published=False
-        res_portal_before = client.get("/api/portal/schedule")
+        res_portal_before = klien_mahasiswa.get("/api/portal/schedule")
         assert res_portal_before.status_code == 200
         assert res_portal_before.json()["published"] is False
         assert res_portal_before.json()["items"] == []
 
         # 3. Ajukan ke WD1 -> Tolak dengan catatan -> Ajukan ulang -> Setujui -> Publikasikan
-        res_sub1 = client.post("/api/schedule/submit-wadek", json={"actor_role": "admin"})
+        res_sub1 = klien_admin.post("/api/schedule/submit-wadek")
         assert res_sub1.status_code == 200
         assert res_sub1.json()["status_versi"] == "MENUNGGU_PERSETUJUAN"
 
-        res_rej = client.post(
+        res_rej = klien_wadek.post(
             "/api/schedule/wadek-decision",
-            json={"approved": False, "note": "Mohon geser jadwal pagi", "actor_role": "wadek1"},
+            json={"approved": False, "note": "Mohon geser jadwal pagi"},
         )
         assert res_rej.status_code == 200
         assert res_rej.json()["status_versi"] == "REVISI"
 
-        res_sub2 = client.post("/api/schedule/submit-wadek", json={"actor_role": "admin"})
+        res_sub2 = klien_admin.post("/api/schedule/submit-wadek")
         assert res_sub2.status_code == 200
 
-        res_app = client.post(
+        res_app = klien_wadek.post(
             "/api/schedule/wadek-decision",
-            json={"approved": True, "note": "Sudah sesuai", "actor_role": "wadek1"},
+            json={"approved": True, "note": "Sudah sesuai"},
         )
         assert res_app.status_code == 200
         assert res_app.json()["status_versi"] == "DISETUJUI"
 
-        res_pub = client.post("/api/schedule/publish", json={"actor_role": "admin"})
+        res_pub = klien_admin.post("/api/schedule/publish")
         assert res_pub.status_code == 200
         assert res_pub.json()["status_versi"] == "RESMI"
 
         # 4. Setelah dipublikasikan, portal mengembalikan jadwal resmi
-        res_portal_after = client.get("/api/portal/schedule")
+        res_portal_after = klien_mahasiswa.get("/api/portal/schedule")
         assert res_portal_after.status_code == 200
         pdata = res_portal_after.json()
         assert pdata["published"] is True
         assert pdata["total"] == 10
 
         # 5. Riwayat keputusan & audit log tercatat
-        res_hist = client.get("/api/schedule/approval-history")
+        res_hist = klien_admin.get("/api/schedule/approval-history")
         assert res_hist.status_code == 200
         assert len(res_hist.json()["history"]) == 2
 
-        res_audit_forb = client.get("/api/audit-logs?actor_role=mahasiswa")
+        res_audit_forb = klien_mahasiswa.get("/api/audit-logs")
         assert res_audit_forb.status_code == 403
 
-        res_audit_ok = client.get("/api/audit-logs?actor_role=admin&category=APPROVAL")
+        res_audit_ok = klien_admin.get("/api/audit-logs?category=APPROVAL")
         assert res_audit_ok.status_code == 200
         assert res_audit_ok.json()["total"] >= 3
+
+
+class TestVerifyPassword:
+    def test_hanya_hash_bcrypt_yang_diterima(self):
+        import bcrypt
+
+        from app.auth.service import verify_password
+
+        hashed = bcrypt.hashpw(b"rahasia123", bcrypt.gensalt(rounds=4)).decode("utf-8")
+        assert verify_password("rahasia123", hashed) is True
+        assert verify_password("salah", hashed) is False
+        # Nilai tersimpan berupa teks biasa tidak boleh diterima walau sama persis
+        assert verify_password("rahasia123", "rahasia123") is False
+        # Hash rusak atau kosong ditolak tanpa error
+        assert verify_password("rahasia123", "$2b$rusak") is False
+        assert verify_password("rahasia123", "") is False

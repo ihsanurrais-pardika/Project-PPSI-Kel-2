@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 
-from app.auth.service import get_optional_session_user, student_department_code
+from app.auth.service import DEPARTMENT_ROLES, ensure_department_access, get_session_user, require_roles
 from app.db.memory_store import data_store
 from app.dependencies import get_store
 from app.modul4_exports import build_offerings_excel, build_offerings_pdf
@@ -22,6 +22,15 @@ from app.schemas.requests import (
 
 router = APIRouter(tags=["Courses & Classes"])
 
+pengelola_kelas = require_roles("admin", *DEPARTMENT_ROLES)
+
+
+def _cek_pemilik_kelas(store, class_id: str, user: Dict[str, Any]) -> None:
+    """Tolak akun departemen yang mengubah kelas milik departemen lain."""
+    existing = store.get_class(class_id)
+    if existing:
+        ensure_department_access(user, existing.department)
+
 
 def _is_faculty_role(user: Optional[Dict[str, Any]]) -> bool:
     """True for Admin FTI and Wadek I who only inspect formally submitted offerings."""
@@ -33,14 +42,9 @@ def _is_faculty_role(user: Optional[Dict[str, Any]]) -> bool:
 @router.get("/api/courses")
 def list_courses(
     store=Depends(get_store),
-    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
     if hasattr(store, "get_courses"):
-        courses = store.get_courses()
-        department = student_department_code(user)
-        if department:
-            courses = [course for course in courses if str(course.get("kode_prodi", "")).upper() == department]
-        return courses
+        return store.get_courses()
     return []
 
 
@@ -76,9 +80,8 @@ def list_classes(
     include_cancelled: bool = Query(False, description="Sertakan kelas yang dibatalkan"),
     submitted_only: Optional[bool] = Query(None, description="Hanya tampilkan kelas dari departemen yang sudah mengajukan"),
     store=Depends(get_store),
-    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
+    user: Dict[str, Any] = Depends(get_session_user),
 ):
-    department = student_department_code(user) or department
     effective_submitted_only = submitted_only if submitted_only is not None else _is_faculty_role(user)
     return store.get_classes(
         department=department,
@@ -94,9 +97,7 @@ def list_classes(
 def list_classes_below_quota(
     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),
     store=Depends(get_store),
-    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
-    department = student_department_code(user) or department
     return store.get_below_quota_classes(department=department)
 
 
@@ -106,9 +107,8 @@ def export_classes_excel(
     semester: Optional[int] = Query(None, description="Filter semester"),
     include_cancelled: bool = Query(False, description="Sertakan kelas dibatalkan"),
     store=Depends(get_store),
-    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
+    user: Dict[str, Any] = Depends(get_session_user),
 ):
-    department = student_department_code(user) or department
     classes = store.get_classes(
         department=department,
         semester=semester,
@@ -141,9 +141,8 @@ def export_classes_pdf(
     semester: Optional[int] = Query(None, description="Filter semester"),
     include_cancelled: bool = Query(False, description="Sertakan kelas dibatalkan"),
     store=Depends(get_store),
-    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
+    user: Dict[str, Any] = Depends(get_session_user),
 ):
-    department = student_department_code(user) or department
     classes = store.get_classes(
         department=department,
         semester=semester,
@@ -175,9 +174,8 @@ def export_classes_csv(
     department: Optional[str] = Query(None, description="Filter prodi: SI, IF, TK"),
     pure_only: bool = Query(False, description="Hanya kode prodi murni tanpa MWU/AND"),
     store=Depends(get_store),
-    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
+    user: Dict[str, Any] = Depends(get_session_user),
 ):
-    department = student_department_code(user) or department
     classes = store.get_classes(department=department, submitted_only=_is_faculty_role(user))
     if pure_only:
         allowed_prefixes = {
@@ -219,12 +217,8 @@ def export_classes_csv(
 def get_class_detail(
     class_id: str,
     store=Depends(get_store),
-    user: Optional[Dict[str, Any]] = Depends(get_optional_session_user),
 ):
     item = store.get_class(class_id)
-    department = student_department_code(user)
-    if item and department and item.department.upper() != department:
-        item = None
     if not item:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -234,7 +228,9 @@ def get_class_detail(
 
 
 @router.post("/api/classes", response_model=ClassItem, status_code=status.HTTP_201_CREATED)
-def create_class(item: ClassItem, store=Depends(get_store)):
+def create_class(item: ClassItem, store=Depends(get_store), user: Dict[str, Any] = Depends(pengelola_kelas)):
+    ensure_department_access(user, item.department)
+    _cek_pemilik_kelas(store, f"{item.course_code.strip().upper()}-{item.class_label.strip()}", user)
     if hasattr(store, "get_class") and store is data_store:
         existing = store.get_class(item.id)
         if existing:
@@ -243,15 +239,23 @@ def create_class(item: ClassItem, store=Depends(get_store)):
                 detail=f"Kelas dengan ID {item.id} sudah ada",
             )
     try:
-        return store.add_class(item)
+        return store.add_class(item, actor_email=user.get("email"))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 @router.put("/api/classes/{class_id}", response_model=ClassItem)
-def adjust_class(class_id: str, req: AdjustClassRequest, store=Depends(get_store)):
+def adjust_class(
+    class_id: str,
+    req: AdjustClassRequest,
+    store=Depends(get_store),
+    user: Dict[str, Any] = Depends(pengelola_kelas),
+):
+    _cek_pemilik_kelas(store, class_id, user)
     try:
-        updated = store.update_class(class_id, req.model_dump(exclude_unset=True))
+        updated = store.update_class(
+            class_id, {**req.model_dump(exclude_unset=True), "actor_email": user.get("email")}
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     if not updated:
@@ -263,9 +267,15 @@ def adjust_class(class_id: str, req: AdjustClassRequest, store=Depends(get_store
 
 
 @router.post("/api/classes/{class_id}/cancel", response_model=ClassItem)
-def cancel_class_soft(class_id: str, req: CancelClassRequest, store=Depends(get_store)):
+def cancel_class_soft(
+    class_id: str,
+    req: CancelClassRequest,
+    store=Depends(get_store),
+    user: Dict[str, Any] = Depends(pengelola_kelas),
+):
+    _cek_pemilik_kelas(store, class_id, user)
     try:
-        return store.cancel_class(class_id, reason=req.reason, actor_email=req.actor_email)
+        return store.cancel_class(class_id, reason=req.reason, actor_email=user.get("email"))
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except ValueError as exc:
@@ -274,17 +284,24 @@ def cancel_class_soft(class_id: str, req: CancelClassRequest, store=Depends(get_
 
 @router.post("/api/classes/{class_id}/restore", response_model=ClassItem)
 def restore_cancelled_class(
-    class_id: str, req: RestoreClassRequest = RestoreClassRequest(), store=Depends(get_store)
+    class_id: str,
+    req: RestoreClassRequest = RestoreClassRequest(),
+    store=Depends(get_store),
+    user: Dict[str, Any] = Depends(pengelola_kelas),
 ):
+    _cek_pemilik_kelas(store, class_id, user)
     try:
-        return store.restore_class(class_id, actor_email=req.actor_email)
+        return store.restore_class(class_id, actor_email=user.get("email"))
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 
 
 @router.delete("/api/classes/{class_id}")
-def cancel_or_delete_class(class_id: str, store=Depends(get_store)):
-    success = store.delete_class(class_id)
+def cancel_or_delete_class(
+    class_id: str, store=Depends(get_store), user: Dict[str, Any] = Depends(pengelola_kelas)
+):
+    _cek_pemilik_kelas(store, class_id, user)
+    success = store.delete_class(class_id, actor_email=user.get("email"))
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -293,7 +310,7 @@ def cancel_or_delete_class(class_id: str, store=Depends(get_store)):
     return {"message": f"Kelas {class_id} berhasil dibatalkan/dihapus", "class_id": class_id}
 
 
-@router.post("/api/classes/reset-csv")
+@router.post("/api/classes/reset-csv", dependencies=[Depends(require_roles("admin"))])
 def reset_classes_to_csv(store=Depends(get_store)):
     count = store.reset_to_csv()
     return {

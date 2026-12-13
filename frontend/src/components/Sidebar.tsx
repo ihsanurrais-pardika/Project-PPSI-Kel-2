@@ -29,7 +29,20 @@ interface MenuSection {
 }
 
 export const Sidebar: React.FC = () => {
-  const { activePage, setActivePage, currentUser, conflicts, scheduleApprovalStatus, logout } = useApp();
+  const { activePage, setActivePage, currentUser, conflicts, scheduleApprovalStatus, latestCPSATResult, logout } = useApp();
+  const isUnsubmittedDraft =
+    !latestCPSATResult ||
+    latestCPSATResult.tahap === 'DRAFT_ADMIN' ||
+    latestCPSATResult.status_versi === 'DRAFT';
+  const wadekSidebarBadge = isUnsubmittedDraft
+    ? undefined
+    : scheduleApprovalStatus === 'Resmi'
+      ? 'Resmi'
+      : scheduleApprovalStatus === 'Disetujui'
+        ? 'Disetujui'
+        : scheduleApprovalStatus === 'Revisi'
+          ? 'Revisi'
+          : 'Menunggu';
 
   const unresolvedConflictsCount = conflicts.filter(c => !c.isResolved).length;
   const hardConflictsCount = conflicts.filter(c => !c.isResolved && c.severity === 'hard').length;
@@ -75,7 +88,7 @@ export const Sidebar: React.FC = () => {
           id: 'approval_wadek',
           label: 'Persetujuan Wadek I',
           icon: CheckCircle2,
-          statusBadge: scheduleApprovalStatus === 'Disetujui' ? 'Disetujui' : 'Menunggu',
+          statusBadge: wadekSidebarBadge,
         },
         { id: 'audit_log', label: 'Riwayat Jadwal & Aktivitas', icon: History },
       ],
@@ -109,7 +122,7 @@ export const Sidebar: React.FC = () => {
     {
       title: 'TINJAUAN AKADEMIK',
       items: [
-        { id: 'approval_wadek', label: 'Persetujuan Jadwal', icon: CheckCircle2, statusBadge: scheduleApprovalStatus === 'Disetujui' || scheduleApprovalStatus === 'Resmi' ? scheduleApprovalStatus : 'Menunggu' },
+        { id: 'approval_wadek', label: 'Persetujuan Jadwal', icon: CheckCircle2, statusBadge: wadekSidebarBadge },
         { id: 'jadwal_kuliah', label: 'Jadwal Kuliah', icon: Calendar },
       ],
     },

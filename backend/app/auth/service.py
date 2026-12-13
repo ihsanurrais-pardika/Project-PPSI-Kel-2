@@ -56,35 +56,6 @@ def get_session_user(authorization: Optional[str] = Header(default=None)) -> Dic
     return ACTIVE_SESSIONS[token]
 
 
-def get_optional_session_user(
-    authorization: Optional[str] = Header(default=None),
-) -> Optional[Dict[str, Any]]:
-    """Resolve a session when supplied, while preserving public read endpoints."""
-    if not authorization:
-        return None
-    token = extract_bearer_token(authorization)
-    if not token or token not in ACTIVE_SESSIONS:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Autentikasi diperlukan atau sesi telah berakhir.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return ACTIVE_SESSIONS[token]
-
-
-def student_department_code(user: Optional[Dict[str, Any]]) -> Optional[str]:
-    """Return the department code captured from the user's database record."""
-    if not user or (user.get("role") or "").strip().lower() != "mahasiswa":
-        return None
-    department = (user.get("departmentCode") or "").strip().upper()
-    if department not in {"SI", "IF", "TK"}:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Jurusan akun mahasiswa tidak valid atau belum terdaftar.",
-        )
-    return department
-
-
 def require_roles(*allowed_roles: str) -> Callable[..., Dict[str, Any]]:
     """Dependency RBAC FastAPI: 401 jika belum login, 403 jika peran tidak diizinkan."""
     allowed = {r.strip().lower() for r in allowed_roles}
@@ -103,6 +74,22 @@ def require_roles(*allowed_roles: str) -> Callable[..., Dict[str, Any]]:
         return user
 
     return _dependency
+
+
+DEPARTMENT_ROLES = ("departemen_si", "departemen_if", "departemen_tk")
+
+
+def ensure_department_access(user: Dict[str, Any], *departments: Optional[str]) -> None:
+    """Akun departemen hanya boleh mengubah data departemennya sendiri (403); peran lain tidak dibatasi."""
+    role = (user.get("role") or "").strip().lower()
+    if role not in DEPARTMENT_ROLES:
+        return
+    own = role.rsplit("_", 1)[1].upper()
+    if any((d or "").strip().upper() != own for d in departments):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Akses ditolak: akun departemen {own} hanya dapat mengubah data departemennya sendiri.",
+        )
 
 
 def count_users_in_db() -> int:
@@ -124,23 +111,23 @@ def count_users_in_db() -> int:
 
 def verify_password(plain_password: str, stored_hash: str) -> bool:
     """
-    Memverifikasi kecocokan password:
-    1. Menguji via bcrypt hash ($2b$ / $2a$ / $2y$)
-    2. Mendukung perbandingan plain text jika stored_hash belum dibcrypt
+    Memverifikasi kecocokan password terhadap hash bcrypt ($2b$ / $2a$ / $2y$).
+    Nilai tersimpan yang bukan hash bcrypt (mis. teks biasa) selalu ditolak.
     """
     if not plain_password or not stored_hash:
         return False
 
-    if stored_hash.startswith(("$2b$", "$2a$", "$2y$")):
-        try:
-            return bcrypt.checkpw(
-                plain_password.encode("utf-8"),
-                stored_hash.encode("utf-8"),
-            )
-        except Exception:
-            pass
+    if not stored_hash.startswith(("$2b$", "$2a$", "$2y$")):
+        return False
 
-    return plain_password == stored_hash
+    try:
+        return bcrypt.checkpw(
+            plain_password.encode("utf-8"),
+            stored_hash.encode("utf-8"),
+        )
+    except (ValueError, TypeError):
+        # Hash rusak/tidak valid
+        return False
 
 
 def normalize_role(peran_db: str) -> str:

@@ -14,6 +14,7 @@ from typing import List, Dict, Optional, Any, Tuple, Union
 
 from app.core.config import ROOT_DIR
 from app.db.connection import get_db_connection
+from app.db import activity_log_file
 from app.schemas.class_dto import ClassItem
 from app.models.domain import (
     CourseClass,
@@ -619,7 +620,19 @@ class MySQLDataStore:
             "TK": ("KADEP_TK", "SUPERADMIN"),
         }
         roles = role_map.get(dept.upper(), ("SUPERADMIN",))
-        uid = self._resolve_actor_user(cursor, roles)
+        # Utamakan akun departemen (Kadep); SUPERADMIN hanya cadangan bila akun departemen belum ada.
+        uid = None
+        for role in roles:
+            cursor.execute(
+                "SELECT id_pengguna FROM pengguna WHERE UPPER(peran) = %s ORDER BY id_pengguna ASC LIMIT 1;",
+                (role,),
+            )
+            row = cursor.fetchone()
+            if row:
+                uid = int(row["id_pengguna"])
+                break
+        if uid is None:
+            uid = self._resolve_actor_user(cursor, roles)
         if uid is None:
             raise RuntimeError("Tabel pengguna kosong. Jalankan seed terlebih dahulu.")
         return uid
@@ -1019,7 +1032,7 @@ class MySQLDataStore:
             ),
         )
 
-    def add_class(self, item: ClassItem) -> ClassItem:
+    def add_class(self, item: ClassItem, actor_email: Optional[str] = None) -> ClassItem:
         dept = normalize_dept(item.department, item.course_code)
         kode_mk = item.course_code.strip().upper()
         kode_kelas = item.class_label.strip() or "A"
@@ -1134,9 +1147,13 @@ class MySQLDataStore:
                     new_id_kelas = int(cursor.lastrowid)
 
                 self._sync_pengampu_kelas(cursor, new_id_kelas, id_prodi, item.lecturer_names, item.lecturer_ids)
+                # Pelaku log = akun yang login; tanpa sesi, dicatat atas nama departemen pemilik kelas
+                actor_id = (
+                    self._resolve_actor_by_email_or_dept(cursor, actor_email, dept) if actor_email else id_pengaju
+                )
                 self._insert_perubahan_kebutuhan(
                     cursor,
-                    id_pengguna=id_pengaju,
+                    id_pengguna=actor_id,
                     kode_prodi=dept,
                     kode_mk=kode_mk,
                     kode_kelas=kode_kelas,
@@ -1262,7 +1279,7 @@ class MySQLDataStore:
 
         return self.get_class(str(id_kelas))
 
-    def delete_class(self, class_id: str) -> bool:
+    def delete_class(self, class_id: str, actor_email: Optional[str] = None) -> bool:
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
@@ -1280,7 +1297,7 @@ class MySQLDataStore:
                 )
                 dept_row = cursor.fetchone()
                 dept = dept_row["kode_prodi"] if dept_row else "SI"
-                actor_id = self._resolve_actor_by_email_or_dept(cursor, None, dept)
+                actor_id = self._resolve_actor_by_email_or_dept(cursor, actor_email, dept)
 
                 cursor.execute("SELECT id_jadwal FROM jadwal_kuliah WHERE id_kelas = %s;", (id_kelas,))
                 jadwal_ids = [int(r["id_jadwal"]) for r in cursor.fetchall()]
@@ -2226,7 +2243,8 @@ class MySQLDataStore:
         )
         rev_row = cursor.fetchone()
 
-        cursor.execute("SELECT COUNT(*) AS total FROM kelas WHERE status_kelas <> 'NON_RUANG';")
+        # Kelas tanpa ruang dan kelas yang dibatalkan tidak ikut dijadwalkan, jadi tidak dihitung
+        cursor.execute("SELECT COUNT(*) AS total FROM kelas WHERE status_kelas NOT IN ('NON_RUANG', 'DIBATALKAN');")
         total_active = int(cursor.fetchone()["total"])
 
         cursor.execute(
@@ -2760,6 +2778,30 @@ class MySQLDataStore:
             "history": history,
         }
 
+    # ── Log aktivitas pengguna: disimpan di berkas server (bukan tabel), pelaku dari sesi login ──
+    def add_activity_log(
+        self,
+        actor_email: str,
+        actor_role: str,
+        category: str,
+        activity: str,
+        description: Optional[str] = None,
+        status: str = "info",
+        actor_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return activity_log_file.add_activity_log(
+            actor_email=actor_email,
+            actor_name=actor_name or "",
+            actor_role=actor_role,
+            category=category,
+            activity=activity,
+            description=description,
+            status=status,
+        )
+
+    def get_activity_logs(self, limit: int = 100, actor_email: Optional[str] = None) -> List[Dict[str, Any]]:
+        return activity_log_file.get_activity_logs(limit=limit, actor_email=actor_email)
+
     def get_audit_logs(self, category: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 200))
         logs: List[Dict[str, Any]] = []
@@ -2813,7 +2855,7 @@ class MySQLDataStore:
 
                 cursor.execute(
                     """
-                    SELECT pk.id_perubahan, pk.jenis_perubahan, pk.nilai_lama, pk.nilai_baru,
+                    SELECT pk.id_perubahan, pk.jenis_aksi, pk.nilai_lama, pk.nilai_baru,
                            pk.alasan, pk.waktu_perubahan, u.nama_lengkap AS actor_name, u.email AS actor_email
                     FROM perubahan_kebutuhan pk
                     LEFT JOIN pengguna u ON pk.id_pengguna = u.id_pengguna
@@ -2826,7 +2868,7 @@ class MySQLDataStore:
                     logs.append({
                         "id": f"need-{r['id_perubahan']}",
                         "category": "DEPARTEMEN",
-                        "action": r.get("jenis_perubahan") or "Perubahan Kebutuhan",
+                        "action": r.get("jenis_aksi") or "Perubahan Kebutuhan",
                         "description": r.get("alasan") or f"{r.get('nilai_lama') or ''} -> {r.get('nilai_baru') or ''}",
                         "actor_name": r.get("actor_name") or "Departemen",
                         "actor_email": r.get("actor_email") or "",
@@ -3396,7 +3438,8 @@ class MySQLDataStore:
             for r in cursor.fetchall()
         ]
 
-        cursor.execute("SELECT COUNT(*) AS total FROM kelas WHERE status_kelas <> 'NON_RUANG';")
+        # Kelas tanpa ruang dan kelas yang dibatalkan tidak ikut dijadwalkan, jadi tidak dihitung
+        cursor.execute("SELECT COUNT(*) AS total FROM kelas WHERE status_kelas NOT IN ('NON_RUANG', 'DIBATALKAN');")
         total_active = int(cursor.fetchone()["total"])
 
         cursor.execute(
@@ -4052,6 +4095,8 @@ class MySQLDataStore:
                 prodi_map = self._get_prodi_map(cursor)
                 id_prodi = prodi_map.get(dept, next(iter(prodi_map.values())))
                 actor_id = self._resolve_actor_by_email_or_dept(cursor, actor_email, dept)
+                # Departemen kelas ditentukan dari prodi pengajunya, jadi pengaju = akun departemen pemilik
+                id_pengaju = self._resolve_pengaju_for_dept(cursor, dept)
 
                 cursor.execute("SELECT id_mk FROM mata_kuliah WHERE kode_mk = %s LIMIT 1;", (code,))
                 mk_row = cursor.fetchone()
@@ -4103,7 +4148,7 @@ class MySQLDataStore:
                             WHERE id_kelas = %s;
                             """,
                             (
-                                actor_id,
+                                id_pengaju,
                                 target_angkatan,
                                 cnt,
                                 status_kelas,
@@ -4126,7 +4171,7 @@ class MySQLDataStore:
                             (
                                 id_semester,
                                 id_mk,
-                                actor_id,
+                                id_pengaju,
                                 lbl,
                                 target_angkatan,
                                 cnt,
@@ -4352,7 +4397,7 @@ class MySQLDataStore:
                         "alasan_pembatalan": None,
                     }
                 )
-                self.add_class(new_item)
+                self.add_class(new_item, actor_email=actor_email)
                 existing_labels.add(lbl)
                 needed -= 1
         elif target_count < old_count:

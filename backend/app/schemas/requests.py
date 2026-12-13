@@ -1,5 +1,8 @@
 """
 Schema Pydantic Request Payload untuk seluruh endpoint API FastAPI SIPRAMA FTI UNAND.
+
+Field actor_email, actor_role, dan email hanya diterima agar klien lama tetap jalan;
+identitas dan peran pelaku selalu diambil dari sesi login.
 """
 
 from typing import List, Optional, Union
@@ -163,7 +166,7 @@ class AutoFixValidationRequest(BaseModel):
 
 
 class PenggantiPayload(BaseModel):
-    email: str
+    email: Optional[str] = None
     id_jadwal: int
     pertemuan_ke: int
     tanggal: str
@@ -174,6 +177,6 @@ class PenggantiPayload(BaseModel):
 
 
 class BatalPenggantiPayload(BaseModel):
-    email: str
+    email: Optional[str] = None
     id_jadwal: int
     pertemuan_ke: int

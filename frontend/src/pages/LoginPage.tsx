@@ -15,132 +15,15 @@ import {
   Cloud,
   HelpCircle,
   Building2,
-  Sparkles,
   X,
   ShieldAlert,
 } from 'lucide-react';
-import { UserRole } from '../types';
-
-interface RegisteredAccount {
-  id: string;
-  email: string;
-  nipOrNim: string;
-  password: string;
-  name: string;
-  role: UserRole;
-  roleLabel: string;
-  department: string;
-  icon: string;
-}
-
-// Master Akun Resmi SIPRAMA FTI UNAND (Sesuai Ketentuan User & PRD)
-const OFFICIAL_ACCOUNTS: RegisteredAccount[] = [
-  {
-    id: 'usr-wadek1',
-    email: 'Wadek1@it.unand.ac.id',
-    nipOrNim: '19750312 200212 1 002',
-    password: 'wadek123',
-    name: 'Dr. Eng. Rahmadi, M.T.',
-    role: 'wadek1',
-    roleLabel: 'Wakil Dekan I (Bidang Akademik)',
-    department: 'Fakultas Teknologi Informasi',
-    icon: '🎓',
-  },
-  {
-    id: 'usr-admin-si',
-    email: 'adminsi@it.unand.ac.id',
-    nipOrNim: '19840915 200812 1 002',
-    password: 'adminsi123',
-    name: 'Ricky Akbar, M.Kom.',
-    role: 'departemen_si',
-    roleLabel: 'Admin Departemen Sistem Informasi',
-    department: 'Departemen Sistem Informasi',
-    icon: '💻',
-  },
-  {
-    id: 'usr-admin-if',
-    email: 'adminif@it.unand.ac.id',
-    nipOrNim: '19760724 200212 1 001',
-    password: 'adminif123',
-    name: 'Dr. Ir. Wahyudi, S.T., M.T.',
-    role: 'departemen_if',
-    roleLabel: 'Admin Departemen Informatika',
-    department: 'Departemen Informatika',
-    icon: '🖥️',
-  },
-  {
-    id: 'usr-admin-tekkom',
-    email: 'admintekkom@it.unand.ac.id',
-    nipOrNim: '19790412 200604 2 001',
-    password: 'admintekkom123',
-    name: 'Dr. Eng. Tati Erlina, M.IT.',
-    role: 'departemen_tk',
-    roleLabel: 'Admin Departemen Teknik Komputer',
-    department: 'Departemen Teknik Komputer',
-    icon: '🔌',
-  },
-  {
-    id: 'usr-dosen',
-    email: 'dosen@it.unand.ac.id',
-    nipOrNim: 'SI-TBD-01',
-    password: 'dosen123',
-    name: 'Dosen SI 01 (Placeholder)',
-    role: 'dosen',
-    roleLabel: 'Dosen Pengampu',
-    department: 'Departemen Sistem Informasi',
-    icon: '📚',
-  },
-  {
-    id: 'usr-mahasiswa',
-    email: 'ihsan@gmail.com',
-    nipOrNim: '2311522001',
-    password: 'mhssi123',
-    name: 'Ihsan',
-    role: 'mahasiswa',
-    roleLabel: 'Mahasiswa Aktif',
-    department: 'Sistem Informasi (BP 23)',
-    icon: '🎒',
-  },
-  {
-    id: 'usr-mahasiswa-if',
-    email: 'mahasiswa.if@gmail.com',
-    nipOrNim: '2411532001',
-    password: 'mhsif123',
-    name: 'Mahasiswa Informatika',
-    role: 'mahasiswa',
-    roleLabel: 'Mahasiswa Informatika',
-    department: 'Departemen Informatika',
-    icon: '🖥️',
-  },
-  {
-    id: 'usr-mahasiswa-tk',
-    email: 'mahasiswa.tk@gmail.com',
-    nipOrNim: '2411512001',
-    password: 'mhstk123',
-    name: 'Mahasiswa Teknik Komputer',
-    role: 'mahasiswa',
-    roleLabel: 'Mahasiswa Teknik Komputer',
-    department: 'Departemen Teknik Komputer',
-    icon: '🔌',
-  },
-  {
-    id: 'usr-admin',
-    email: 'admin@it.unand.ac.id',
-    nipOrNim: '12345678',
-    password: 'admin123',
-    name: 'Admin',
-    role: 'admin',
-    roleLabel: 'Administrator Sistem FTI',
-    department: 'Konsol Operasional Akademik FTI',
-    icon: '👨‍💼',
-  },
-];
 
 export const LoginPage: React.FC = () => {
   const { login, showToast } = useApp();
 
-  const [username, setUsername] = useState('admin@it.unand.ac.id');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -166,7 +49,7 @@ export const LoginPage: React.FC = () => {
 
     try {
       // Request ke Backend API Server (Membaca data riil dari tabel database MySQL Laragon)
-      let response: Response | null = await fetch('/api/auth/login', {
+      let response: Response | null = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: trimmedUser, password: trimmedPw }),
@@ -181,12 +64,18 @@ export const LoginPage: React.FC = () => {
         }).catch(() => null);
       }
 
-      setIsLoading(false);
+      if (!response?.ok) setIsLoading(false);
+
+      // Hanya 400/401 yang berarti kredensial salah. Status lain (mis. proxy 500/502/504 saat backend mati,
+      // atau 503 saat database tidak aktif) berarti sistem sedang tidak dapat diakses.
+      if (response && !response.ok && response.status !== 400 && response.status !== 401) {
+        response = null;
+      }
 
       if (response) {
         if (response.ok) {
           const data = await response.json();
-          login(data.user.role, data.user, data.token);
+          await login(data.user.role, data.user, data.token);
           showToast(data.message || `Login berhasil sebagai ${data.role}`, 'success');
           return;
         } else {
@@ -215,13 +104,6 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const setPresetAccount = (acc: RegisteredAccount) => {
-    setUsername(acc.email);
-    setPassword(acc.password);
-    setErrorMsg('');
-    setShowErrorPopup(false);
-    showToast(`Akun dipilih: ${acc.roleLabel}`, 'info');
-  };
 
 
   return (
@@ -351,61 +233,31 @@ export const LoginPage: React.FC = () => {
         </div>
 
         {/* Right Side: SSO Login Form (6 cols) */}
-        <div className="lg:col-span-6 p-7 md:p-9 flex flex-col justify-between bg-white">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 mb-1">
+        <div className="lg:col-span-6 p-8 md:p-10 flex flex-col bg-white">
+          <div className="flex-1 flex flex-col justify-center py-6">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 mb-2">
               <ShieldCheck className="w-4 h-4 text-blue-700" />
               <span>Masuk ke SIPRAMA</span>
             </div>
-            <h3 className="text-2xl font-bold text-slate-800 tracking-tight">
+            <h3 className="text-2xl md:text-[26px] font-bold text-slate-800 tracking-tight leading-snug">
               Selamat Datang Kembali
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+            <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
               Masuk dengan akun Anda untuk melihat dan mengelola jadwal sesuai peran Anda.
             </p>
 
-            {/* Quick Role Switcher Buttons Sesuai Daftar User */}
-            <div className="mt-4 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5 flex items-center justify-between">
-                <span className="flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-blue-600" />
-                  Pilih Akun Login Cepat:
-                </span>
-                <span className="text-[9px] text-slate-400 font-normal">Klik untuk mengisi otomatis</span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-                {OFFICIAL_ACCOUNTS.map((acc) => {
-                  const isSelected = username.toLowerCase() === acc.email.toLowerCase();
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => setPresetAccount(acc)}
-                      className={`p-1.5 rounded-lg border text-left font-bold transition-all cursor-pointer ${isSelected
-                        ? 'bg-[#082c78] text-white border-blue-900 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                    >
-                      <div className="truncate">{acc.icon} {acc.role === 'wadek1' ? 'Wadek 1' : acc.role === 'departemen_si' ? 'Admin SI' : acc.role === 'departemen_if' ? 'Admin IF' : acc.role === 'departemen_tk' ? 'Admin Tekkom' : acc.role === 'dosen' ? 'Dosen' : acc.role === 'mahasiswa' ? 'Mahasiswa' : 'Admin'}</div>
-                      <div className="text-[9px] opacity-80 font-normal truncate">{acc.email.split('@')[0]}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             {/* Error Message Inline (selain Popup) */}
             {errorMsg && (
-              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+              <div className="mt-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <span className="font-medium leading-relaxed">{errorMsg}</span>
               </div>
             )}
 
             {/* Form Input */}
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+            <form onSubmit={handleSubmit} className="mt-7 space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                   Email / NIP / NIM
                 </label>
                 <div className="relative">
@@ -414,15 +266,15 @@ export const LoginPage: React.FC = () => {
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Wadek1@it.unand.ac.id atau NIP/NIM"
-                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-800"
+                    placeholder="Masukkan email, NIP, atau NIM"
+                    className="w-full pl-9 pr-3 py-3 text-sm rounded-lg border border-slate-200 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-800"
                   />
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-sm font-semibold text-slate-700">
                     Kata Sandi
                   </label>
                   <a
@@ -431,7 +283,7 @@ export const LoginPage: React.FC = () => {
                       e.preventDefault();
                       showToast('Silakan hubungi UPT TIK UNAND untuk verifikasi reset kata sandi.', 'info');
                     }}
-                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-800"
                   >
                     Lupa Password?
                   </a>
@@ -442,8 +294,8 @@ export const LoginPage: React.FC = () => {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-9 pr-9 py-2 text-xs rounded-lg border border-slate-200 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-800"
+                    placeholder="Masukkan kata sandi"
+                    className="w-full pl-9 pr-9 py-3 text-sm rounded-lg border border-slate-200 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-800"
                   />
                   <button
                     type="button"
@@ -455,15 +307,15 @@ export const LoginPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-0.5">
+              <div className="flex items-center justify-between">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="w-3.5 h-3.5 text-blue-700 rounded border-slate-300"
+                    className="w-4 h-4 text-blue-700 rounded border-slate-300"
                   />
-                  <span className="text-xs text-slate-600">
+                  <span className="text-sm text-slate-600">
                     Ingat sesi perangkat ini
                   </span>
                 </label>
@@ -473,7 +325,7 @@ export const LoginPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-2.5 px-4 rounded-xl font-bold text-xs text-white bg-[#082c78] hover:bg-[#0c3999] active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
+                className="w-full py-3 px-4 rounded-xl font-bold text-sm text-white bg-[#082c78] hover:bg-[#0c3999] active:scale-[0.99] shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
               >
                 {isLoading ? (
                   <>
@@ -491,7 +343,7 @@ export const LoginPage: React.FC = () => {
           </div>
 
           {/* Bottom Help */}
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-[11px] text-slate-500">
             <span>UPT TIK UNAND &bull; FTI Kampus Limau Manis</span>
             <span className="text-slate-400">Butuh bantuan? Hubungi admin fakultas</span>
           </div>
