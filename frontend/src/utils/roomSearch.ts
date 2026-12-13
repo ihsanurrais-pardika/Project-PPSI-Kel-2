@@ -1,14 +1,3 @@
-/**
- * Aturan pencarian ruang yang dipakai bersama oleh halaman Inventaris, Ketersediaan, dan Utilisasi Ruang.
- *
- * Pencarian HANYA mencocokkan tiga kolom tabel `ruang`:
- * - kode ruang  (mis. "G-1.2")
- * - nama ruang  (nilai asli kolom nama_ruang, mis. "1.2" — bukan label tampilan "Ruang G 1.2")
- * - gedung      (kode gedung, mis. "G")
- *
- * Kata "Gedung" diabaikan, jadi "g", "gedung g", dan "Gedung G" sama-sama menemukan ruang di Gedung G,
- * tanpa ikut mencocokkan semua ruang hanya karena label "Gedung H" mengandung huruf "g".
- */
 export interface SearchableRoom {
   code: string;
   rawName?: string;
@@ -22,19 +11,28 @@ export function matchesRoomSearch(query: string, room: SearchableRoom): boolean 
   if (!q) return true;
 
   const gedung = gedungCodeOf(room.building);
-  if (/^gedung\b/.test(q)) {
-    const rest = q.replace(/^gedung\s*/, '');
-    return rest === '' || gedung.startsWith(rest);
-  }
+  const cleaned = /^gedung\b/.test(q) ? q.replace(/^gedung\s*/, '').trim() : q;
+  if (!cleaned) return true;
+
+  const code = (room.code || '').toLowerCase();
+  const raw = (room.rawName || '').toLowerCase();
+  const spaced = `${gedung} ${raw}`.trim();
+  const spacedNoDots = spaced.replace(/[-.]+/g, ' ');
+  const rawNoDots = raw.replace(/\.+/g, ' ');
+  const compact = `${gedung}${raw}`.replace(/[\s.-]+/g, '');
+  const compactQuery = cleaned.replace(/[\s.-]+/g, '');
 
   return (
-    (room.code || '').toLowerCase().includes(q) ||
-    (room.rawName || '').toLowerCase().includes(q) ||
-    gedung.includes(q)
+    code.includes(cleaned) ||
+    raw.includes(cleaned) ||
+    rawNoDots.includes(cleaned) ||
+    gedung.includes(cleaned) ||
+    spaced.includes(cleaned) ||
+    spacedNoDots.includes(cleaned) ||
+    (compactQuery.length > 1 && compact.startsWith(compactQuery))
   );
 }
 
-/** Ambil nilai asli kolom nama_ruang dari label tampilan "Ruang G 1.2" bila rawName tidak tersedia. */
 export function rawRoomName(name: string, rawName?: string): string {
   if (rawName) return rawName;
   return (name || '').replace(/^Ruang\s+[A-Za-z]+\s+/i, '').trim();
