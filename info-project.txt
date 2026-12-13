@@ -67,13 +67,13 @@ frontend\src\pages\DashboardAdminPage.tsx
 frontend\src\pages\DepartemenWorkspacePage.tsx
 frontend\src\pages\FormUsulanMKPage.tsx
 frontend\src\pages\GeneratorJadwalPage.tsx
-frontend\src\pages\HeatmapRuangPage.tsx
-frontend\src\pages\InventarisRuangPage.tsx
+frontend\src\pages\KetersediaanRuangPage.tsx
+frontend\src\pages\DataRuangKuliahPage.tsx
 frontend\src\pages\JadwalTerpaduPage.tsx
 frontend\src\pages\KebutuhanDepartemenPage.tsx
 frontend\src\pages\LoginPage.tsx
 frontend\src\pages\PortalAkademikPage.tsx
-frontend\src\pages\UtilisasiHeatmapPage.tsx
+frontend\src\pages\PemakaianRuangPage.tsx
 frontend\src\pages\ValidasiKonflikPage.tsx
 frontend\src\pages\WadekWorkspacePage.tsx
 frontend\src\services\api.ts

@@ -104,6 +104,11 @@ export const InputJam = forwardRef<
   const jamRef = useRef<HTMLInputElement>(null);
   const menitRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  // Isi terbaru kotak jam/menit. State React baru diperbarui setelah render, sedangkan blur bisa terjadi
+  // di tengah ketikan (mis. fokus dipindah ke kolom lain saat onCommit), jadi blur membaca dari sini.
+  const terbaru = useRef({ jam: '', menit: '' });
+  // Nilai terakhir yang sudah diperiksa (onCommit), agar blur tidak memeriksa ulang nilai yang sama
+  const terakhirDicommit = useRef<string | null>(null);
 
   // Sinkron dari luar (mis. nilai awal), tanpa mengganggu yang sedang diketik
   useEffect(() => {
@@ -111,6 +116,8 @@ export const InputJam = forwardRef<
     const [h = '', m = ''] = (value || '').split(':');
     setJam(h);
     setMenit(m);
+    terbaru.current = { jam: h, menit: m };
+    terakhirDicommit.current = value || '';
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
@@ -131,6 +138,7 @@ export const InputJam = forwardRef<
     // Jam di atas 23 tidak ada: abaikan digit kedua yang membuatnya lebih dari 23
     if (h.length === 2 && Number(h) > 23) return;
     setJam(h);
+    terbaru.current = { ...terbaru.current, jam: h };
     onChange(gabung(h, menit));
     if (h.length === 2) {
       menitRef.current?.focus();
@@ -143,10 +151,15 @@ export const InputJam = forwardRef<
     // Menit hanya 00–59: digit pertama di atas 5 tidak diterima
     if (m && Number(m[0]) > 5) return;
     setMenit(m);
+    terbaru.current = { ...terbaru.current, menit: m };
     onChange(gabung(jam, m));
     if (m.length === 2 && jam) {
       const t = final(jam, m);
-      if (jam.length === 1) setJam(jam.padStart(2, '0'));
+      if (jam.length === 1) {
+        setJam(jam.padStart(2, '0'));
+        terbaru.current = { jam: jam.padStart(2, '0'), menit: m };
+      }
+      terakhirDicommit.current = t;
       onCommit(t);
     }
   };
@@ -155,9 +168,19 @@ export const InputJam = forwardRef<
   const handleBlur = (e: React.FocusEvent) => {
     if (readOnly) return;
     if (wrapRef.current?.contains(e.relatedTarget as Node)) return;
-    if (!jam && !menit) return onCommit('');
-    if (menit.length === 2 && jam) return; // sudah diperiksa saat menit lengkap
-    onCommit(final(jam, menit));
+    const { jam: h, menit: m } = terbaru.current;
+    if (!h && !m) {
+      terakhirDicommit.current = '';
+      return onCommit('');
+    }
+    const t = final(h, m);
+    if (m.length === 2 && h && t === terakhirDicommit.current) return; // sudah diperiksa saat menit lengkap
+    if (m.length === 2 && h.length === 1) {
+      setJam(h.padStart(2, '0'));
+      terbaru.current = { jam: h.padStart(2, '0'), menit: m };
+    }
+    terakhirDicommit.current = t;
+    onCommit(t);
   };
 
   const kotak = `w-12 h-9 text-center text-sm font-semibold tabular-nums rounded-lg border placeholder-slate-300 focus:outline-none transition-colors ${
