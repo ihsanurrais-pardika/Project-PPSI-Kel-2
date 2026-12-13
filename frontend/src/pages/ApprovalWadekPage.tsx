@@ -193,6 +193,10 @@ export const ApprovalWadekPage: React.FC = () => {
                       ? 'Jadwal Sudah Terbit'
                       : scheduleApprovalStatus === 'Disetujui'
                       ? 'Terbitkan Jadwal'
+                      : isDraft || latestCPSATResult?.status_versi === 'DRAFT'
+                      ? 'Jadwal Belum Diajukan'
+                      : scheduleApprovalStatus === 'Revisi'
+                      ? 'Jadwal Perlu Revisi'
                       : 'Menunggu Persetujuan Wakil Dekan I'}
                   </span>
                 </button>
