@@ -140,7 +140,7 @@ interface AppContextType {
   auditLogs: AuditLogItem[];
   gaParams: GAParameters;
   cpsatParams: CPSATParameters;
-  scheduleApprovalStatus: 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
+  scheduleApprovalStatus: 'Draf' | 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
   wadekRevisionNote: string;
   isPublishModalOpen: boolean;
   setIsPublishModalOpen: (open: boolean) => void;
@@ -288,7 +288,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [isValidationLoading, setIsValidationLoading] = useState<boolean>(false);
   const [pendingManualEditScheduleId, setPendingManualEditScheduleId] = useState<string | null>(null);
 
-  const [scheduleApprovalStatus, setScheduleApprovalStatus] = useState<'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi'>('Menunggu Persetujuan');
+  const [scheduleApprovalStatus, setScheduleApprovalStatus] = useState<'Draf' | 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi'>('Menunggu Persetujuan');
   const [wadekRevisionNote, setWadekRevisionNote] = useState<string>('');
 
   const [isPublishModalOpen, setIsPublishModalOpen] = useState<boolean>(false);

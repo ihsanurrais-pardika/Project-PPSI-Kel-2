@@ -91,6 +91,8 @@ def map_status_versi_to_ui(status_versi: Optional[str], tahap: Optional[str]) ->
         return "Disetujui"
     if sv == "REVISI" or th == "REVISI_ADMIN":
         return "Revisi"
+    if sv == "DRAFT" or th == "DRAFT_ADMIN":
+        return "Draf"
     return "Menunggu Persetujuan"
 
 

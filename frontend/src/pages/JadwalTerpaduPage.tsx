@@ -723,7 +723,11 @@ export const JadwalTerpaduPage: React.FC = () => {
       : 'Siap Divalidasi Admin';
     let authTone = 'text-amber-700';
 
-    if (scheduleApprovalStatus === 'Resmi') {
+    if (scheduleApprovalStatus === 'Draf') {
+      authTitle = 'Draf';
+      authSub = 'Belum Diajukan ke Wakil Dekan I';
+      authTone = 'text-slate-600';
+    } else if (scheduleApprovalStatus === 'Resmi') {
       authTitle = 'Resmi Diterbitkan';
       authSub = 'Roster Resmi Berlaku';
       authTone = 'text-emerald-700';

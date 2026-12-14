@@ -340,7 +340,7 @@ export interface SolverResultResponse {
   version_number?: number;
   tahap?: string;
   status_versi?: string;
-  approval_status?: 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
+  approval_status?: 'Draf' | 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
   revision_note?: string;
   semester_label?: string;
 }
@@ -362,7 +362,7 @@ export interface WorkflowResponse {
   version_number: number;
   tahap: string;
   status_versi: string;
-  approval_status: 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
+  approval_status: 'Draf' | 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
   revision_note?: string;
 }
 
@@ -632,7 +632,9 @@ export const apiService = {
         : '/api/classes/export-csv';
     const params = new URLSearchParams();
     if (department) params.append('department', department);
-    if (includeCancelled && format !== 'csv') params.append('include_cancelled', 'true');
+    if (format !== 'csv' && (format === 'pdf' || includeCancelled)) {
+      params.append('include_cancelled', 'true');
+    }
     const url = `${API_BASE_URL}${endpoint}${params.toString() ? '?' + params.toString() : ''}`;
     const res = await apiFetch(url);
     if (!res.ok) throw new Error(await parseError(res, 'Gagal mengunduh dokumen ekspor'));
@@ -1300,7 +1302,7 @@ export interface ScheduleVersionSummary {
   version_number: number;
   tahap: string;
   status_versi: string;
-  approval_status: 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
+  approval_status: 'Draf' | 'Menunggu Persetujuan' | 'Disetujui' | 'Revisi' | 'Resmi';
   semester_label: string;
   scheduled_classes: number;
   algorithm: string;
