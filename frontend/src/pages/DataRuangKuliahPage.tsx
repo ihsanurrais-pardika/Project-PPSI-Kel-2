@@ -69,8 +69,13 @@ const buildRoomIdentity = (
   }
   const m = n.match(/^(\d+)\.(\d+)$/);
   if (!m) return { error: 'Nama ruang harus berformat lantai.nomor, mis. 1.7 atau 2.10.' };
+  if (m[1].length !== 1) return { error: 'Angka lantai harus 1 digit (1 atau 2).' };
   const floor = Number(m[1]);
   if (floor < 1 || floor > 2) return { error: `Nama ruang ${n} menunjukkan lantai ${floor}; lantai harus 1 atau 2.` };
+  if (m[2].length > 2) return { error: 'Nomor ruang maksimal 2 digit.' };
+  if (m[2].length === 2 && !m[2].startsWith('1')) {
+    return { error: 'Jika nomor ruang 2 digit, angka depannya harus 1 (contoh: 1.10 - 1.19).' };
+  }
   if (Number(m[2]) === 0) return { error: `Nomor ruang pada ${n} tidak boleh 0.` };
   return { code: `${g}-${n}`, name: n, floor };
 };
@@ -154,6 +159,29 @@ export const DataRuangKuliahPage: React.FC = () => {
 
 
 
+  const resetAddRoomForm = () => {
+    setNewRoom({
+      code: '',
+      name: '',
+      building: 'Gedung H',
+      floor: 1,
+      capacity: 45,
+      facilities: [],
+      isAccessible: true,
+    });
+    setNewCapacityText('45');
+  };
+
+  const closeAddModal = () => {
+    resetAddRoomForm();
+    setIsAddModalOpen(false);
+  };
+
+  const openAddModal = () => {
+    resetAddRoomForm();
+    setIsAddModalOpen(true);
+  };
+
   const handleAddRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     const identity = buildRoomIdentity(newRoom.building || 'Gedung H', newRoom.name || '');
@@ -161,7 +189,7 @@ export const DataRuangKuliahPage: React.FC = () => {
       showToast(identity.error, 'error');
       return;
     }
-    const capacity = parseRoomNumber(newCapacityText, 'Kapasitas', 1, 100);
+    const capacity = parseRoomNumber(newCapacityText, 'Kapasitas', 45, 100);
     if ('error' in capacity) {
       showToast(capacity.error, 'error');
       return;
@@ -198,7 +226,7 @@ export const DataRuangKuliahPage: React.FC = () => {
       showToast(identity.error, 'error');
       return;
     }
-    const capacity = parseRoomNumber(editCapacityText, 'Kapasitas', 1, 100);
+    const capacity = parseRoomNumber(editCapacityText, 'Kapasitas', 45, 100);
     if ('error' in capacity) {
       showToast(capacity.error, 'error');
       return;
@@ -311,7 +339,7 @@ export const DataRuangKuliahPage: React.FC = () => {
             <span>{isExporting ? 'Mengekspor...' : 'Export Data Ruang'}</span>
           </button>
           <button
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={openAddModal}
             className="h-9 flex items-center gap-2 px-3.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -418,7 +446,7 @@ export const DataRuangKuliahPage: React.FC = () => {
                 </div>
               </div>
               <button
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={closeAddModal}
                 className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
@@ -465,7 +493,7 @@ export const DataRuangKuliahPage: React.FC = () => {
                   <input
                     type="number"
                     required
-                    min={1}
+                    min={45}
                     max={100}
                     step={1}
                     inputMode="numeric"
@@ -496,7 +524,7 @@ export const DataRuangKuliahPage: React.FC = () => {
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={closeAddModal}
                   className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
                 >
                   Batal
@@ -553,7 +581,7 @@ export const DataRuangKuliahPage: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Kapasitas Kursi (Mhs)</label>
                 <input
                   type="number"
-                  min={1}
+                  min={45}
                   max={100}
                   required
                   step={1}
