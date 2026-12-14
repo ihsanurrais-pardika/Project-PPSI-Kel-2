@@ -15,6 +15,7 @@ if backend_dir not in sys.path:
 from app.main import app, get_store
 from app.tests.klien_peran import KlienPeran
 from app.db.memory_store import data_store
+from app.db.mysql_store import map_status_versi_to_ui
 
 app.dependency_overrides[get_store] = lambda: data_store
 client = KlienPeran(app, "admin")
@@ -27,6 +28,9 @@ class TestSchedulingAPI:
     def setup_method(self):
         # Reset memory store ke state CSV asli sebelum setiap test
         data_store.reset_to_csv()
+
+    def test_draft_schedule_version_is_not_mapped_to_pending_approval(self):
+        assert map_status_versi_to_ui("DRAFT", "DRAFT_ADMIN") == "Draf"
 
     def test_health_check(self):
         response = client.get("/api/health")
